@@ -324,7 +324,7 @@
       </svg>
       <div id="nodes"></div>
     </div>
-    <div id="hint">Luồng luôn đi từ <b>Start</b> → <b>End</b>, từ trái sang phải</div>
+    <div id="hint">Luồng bắt đầu từ <b>Start</b> (bắt buộc), <b>End</b> là tùy chọn — đi từ trái sang phải</div>
     <div id="tools">
       <button class="btn" id="btnFit" title="Thu phóng vừa màn hình">Căn giữa</button>
       <button class="btn" id="btnLayout" title="Tự sắp xếp trái → phải">Sắp xếp</button>
@@ -543,7 +543,6 @@
 
   function removeNode(id){
     const n=byId(id); if(!n||n.type==='start') return;
-    if(n.type==='end' && state.nodes.filter(x=>x.type==='end').length<=1) return toast('Workflow cần có ít nhất 1 node End','err');
     state.nodes=state.nodes.filter(x=>x.id!==id);
     state.edges=state.edges.filter(e=>e.from!==id&&e.to!==id);
     els.get(id).remove(); els.delete(id);
@@ -928,15 +927,16 @@
     ns.filter(n=>n.type==='loop').forEach(l=>l.meta.bodyNodeIds.forEach(b=>{ if(byId(b)) pairs.push([l.id,b],[b,l.id]); }));
     const walk=(from,rev)=>{const seen=new Set([from]),q=[from];while(q.length){const c=q.shift();for(const [p,r] of pairs){const [a,b]=rev?[r,p]:[p,r];if(a===c&&!seen.has(b)){seen.add(b);q.push(b)}}}return seen};
     const fromStart=walk(start.id,false), toEnd=new Set(ends.flatMap(e=>[...walk(e.id,true)]));   // đường tới BẤT KỲ node End nào
-    const bad=ns.filter(n=>!fromStart.has(n.id)||!toEnd.has(n.id));
+    // End là tùy chọn: không có End thì chỉ cần mọi node nối được từ Start
+    const bad=ns.filter(n=>!fromStart.has(n.id)||(ends.length>0&&!toEnd.has(n.id)));
     const backward=state.edges.filter(isBackward);
     els.forEach(el=>el.classList.remove('warn'));
-    if(!ends.some(e=>fromStart.has(e.id))){
+    if(ends.length && !ends.some(e=>fromStart.has(e.id))){
       bad.forEach(n=>els.get(n.id).classList.add('warn'));
       toast('✗ Chưa có đường đi từ Start đến một node End nào','err');
     } else if(bad.length){
       bad.forEach(n=>els.get(n.id).classList.add('warn'));
-      toast(`✗ ${bad.length} node chưa nằm trên đường Start → End (viền cam)`,'err');
+      toast(ends.length ? `✗ ${bad.length} node chưa nằm trên đường Start → End (viền cam)` : `✗ ${bad.length} node chưa nối từ Start (viền cam)`,'err');
     } else if(backward.length){
       toast('✗ Có cạnh đi ngược (từ phải sang trái)','err');
     } else toast(`✓ Workflow hợp lệ — ${ns.length} node, ${state.edges.length} cạnh`,'ok');
@@ -956,8 +956,7 @@
     state={nodes:[],edges:[],view:{x:0,y:0,k:1},seq:1,counters:{}};
     layer.textContent=''; els.clear(); selected=null;
     const r=canvas.getBoundingClientRect(), cy=Math.max(200,r.height/2-NODE_H/2);
-    addNode('start',70,cy);
-    addNode('end',Math.max(460,r.width-70-NODE_W),cy);
+    addNode('start',70,cy);      // workflow mới chỉ cần Start; End là tùy chọn
     renderPanel(); applyView(); renderEdges(); save(); fit();
   }
 
@@ -1130,7 +1129,7 @@
       state.counters[type]=(state.counters[type]||0)+1;
       state.nodes.push(n); mountNode(n);
     }
-    for(const t of ['start','end']) if(!state.nodes.some(n=>n.type===t)) addNode(t,60,260);
+    if(!state.nodes.some(n=>n.type==='start')) addNode('start',60,260);   // chỉ Start là bắt buộc
     for(const e of def.edges||[]){
       const from=e.SourceNodeId??e.sourceNodeId, to=e.TargetNodeId??e.targetNodeId;
       if(byId(from)&&byId(to)&&!state.edges.some(x=>x.from===from&&x.to===to)){
@@ -1398,7 +1397,7 @@
   /* ===================== Thư viện workflow: tạo / mở / đặt tên / nhân bản / xóa ===================== */
   const uid=()=>'wf-'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
   const curItem=()=>lib.items[lib.currentId];
-  const validState=s=>!!s && Array.isArray(s.nodes) && s.nodes.some(n=>n.type==='start') && s.nodes.some(n=>n.type==='end');
+  const validState=s=>!!s && Array.isArray(s.nodes) && s.nodes.some(n=>n.type==='start');
   const fmtTime=t=>new Date(t).toLocaleString('vi-VN',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
   const byRecent=()=>Object.values(lib.items).sort((a,b)=>b.updated-a.updated);
   const setNameInput=()=>{ const n=curItem()?.name||''; $('#wfName').value=n; document.title=(n?n+' — ':'')+'Workflow Builder'; };
@@ -1429,7 +1428,7 @@
     let n=Object.keys(lib.items).length+1; while(!name && used.has(`Workflow ${n}`)) n++;
     const id=uid(), now=Date.now();
     lib.items[id]={id, name:name||`Workflow ${n}`, created:now, updated:now, state:null};
-    lib.currentId=id; reset(); setNameInput();     // reset() dựng Start/End và tự lưu
+    lib.currentId=id; reset(); setNameInput();     // reset() dựng node Start và tự lưu
     return lib.items[id];
   }
   function duplicateWorkflow(id){
