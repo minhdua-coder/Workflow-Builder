@@ -1509,7 +1509,12 @@
     const pick=h('select',{}, h('option',{value:''}, list.length ? '— choose a created agent —' : '— no agents yet —'),
       list.map(a=>h('option',{value:a.id},`${agName(a)} · ${a.id.slice(0,8)}`)));
     pick.value = rec ? rec.id : '';
-    pick.addEventListener('change',()=>{ if(!pick.value) return; m.agentId=pick.value; commit(); buildPanel(n); });
+    pick.addEventListener('change',()=>{
+      if(!pick.value) return; m.agentId=pick.value;
+      const a=agFind(m.agentId);
+      if(a && a.def.OutputSchema){ m.outputSchema=deriveNodeSchema(a.def.OutputSchema,m.outputSchema); toast('✓ outputSchema copied from the agent','ok'); }
+      commit(); buildPanel(n);
+    });
     const note = rec ? `${rec.def.Identity.SchemaName||'(no SchemaName)'} · ${rec.def.Tools.length} tool(s) · ${rec.def.Model.Key||'no model key'}`
       : m.agentId ? '⚠ This GUID is not defined in the Agents tab (fine if the agent lives elsewhere).'
       : 'Pick an agent from the Agents tab, or type a GUID below.';
@@ -1517,9 +1522,20 @@
       h('div',{class:'agpick'}, pick, h('button',{class:'btn sm',style:'font-size:12px;padding:5px 10px',disabled:!rec,title:rec?'Open this agent in the Agents tab':'Not an agent from the Agents tab',onclick:()=>{ if(rec){ setTab('agents'); agSelect(rec.id); } }},'Open')),
       h('small',{class:rec?'':'note'},note));
   }
+  /** Shown above the outputSchema editor when the chosen agent defines an OutputSchema (the node's schema follows it) */
+  function agentSchemaNote(n){
+    const a=agFind(n.meta.agentId); if(!a || !a.def.OutputSchema) return null;
+    return h('div',{class:'note',style:'margin:2px 0 8px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:#f8fafc'},
+      `Derived from the OutputSchema of agent "${agName(a)}" and kept in sync when that schema changes (manual edits here are overwritten by the next change). `,
+      h('button',{class:'btn',style:'font-size:11.5px;padding:2px 8px;margin-top:4px',onclick:()=>{ n.meta.outputSchema=deriveNodeSchema(a.def.OutputSchema,n.meta.outputSchema); commit(); buildPanel(n); toast('✓ outputSchema re-synced from the agent','ok'); }},'Re-sync now'));
+  }
   function agIdInput(n){
     const i=tin(n.meta,'agentId',{ph:'Agent GUID'});
-    i.addEventListener('change',()=>buildPanel(n));     // after typing: refresh the picker / note
+    i.addEventListener('change',()=>{      // after typing: refresh the picker / note, and take the agent's output schema when it has one
+      const a=agFind(n.meta.agentId);
+      if(a && a.def.OutputSchema){ n.meta.outputSchema=deriveNodeSchema(a.def.OutputSchema,n.meta.outputSchema); commit(); }
+      buildPanel(n);
+    });
     return i;
   }
 
@@ -1748,7 +1764,7 @@
               lbl('bindingMode',tin(m,'bindingMode',{list:'bindingModes'})))]),
           sec('promptPaths',[strList(n.promptPaths,'global.policyNumber','Add path'),
             h('small',{class:'note'},'Values injected into the agent prompt.')]),
-          sec('outputSchema — returned result',schemaEditor(m.outputSchema,true)),
+          sec('outputSchema — returned result',[agentSchemaNote(n),schemaEditor(m.outputSchema,true)]),
           h('datalist',{id:'bindingModes'},h('option',{value:'reference'})));
         break;
 
@@ -1939,6 +1955,41 @@
     if(!isObj(v)) throw new Error('OutputSchema must be a JSON object (a JSON Schema) or null');
     return v;
   }
+  /** JSON Schema (agent OutputSchema) → the node's outputSchema model {schemaId, version, allowAdditionalFields, fields:[{name,type,required,sensitive,description,fields,allowAdditionalFields}]}.
+   *  properties → fields · required[] → required · nested object / array-of-object → child fields · additionalProperties → allowAdditionalFields (top level defaults to false like a new Agent node; nested defaults to true). */
+  function jsonSchemaFields(sch){
+    const props=isObj(sch&&sch.properties) ? sch.properties : {}, req=Array.isArray(sch&&sch.required) ? sch.required : [];
+    return Object.entries(props).map(([name,pr])=>{
+      pr=isObj(pr) ? pr : {};
+      let t=Array.isArray(pr.type) ? pr.type.find(x=>x!=='null') : pr.type;
+      if(!t) t=pr.properties ? 'object' : pr.items ? 'array' : 'string';
+      const f=Object.assign(newField(),{name, type:FIELD_TYPES.includes(t)?t:'string', required:req.includes(name), description:strOr(pr.description)});
+      const inner = f.type==='array' ? (isObj(pr.items)?pr.items:null) : f.type==='object' ? pr : null;
+      if(inner && (inner.type==='object' || isObj(inner.properties))){
+        f.fields=jsonSchemaFields(inner);
+        if(typeof inner.additionalProperties==='boolean') f.allowAdditionalFields=inner.additionalProperties;
+      }
+      return f;
+    });
+  }
+  function deriveNodeSchema(js,prev){
+    const out=newSchema(prev&&prev.schemaId||'agent.output',false);       // keep the node's schemaId / version
+    out.version=Number(prev&&prev.version)||1;
+    out.description=strOr(js.description);
+    out.allowAdditionalFields = typeof js.additionalProperties==='boolean' ? js.additionalProperties : false;
+    out.fields=jsonSchemaFields(js);
+    return out;
+  }
+  /** Copy this agent's OutputSchema into every Agent node (in all saved workflows) that points at its GUID. Returns the number of nodes updated. */
+  function syncAgentNodes(rec){
+    if(!rec.def.OutputSchema) return 0;
+    let c=0;
+    for(const it of Object.values(lib.items)) for(const n of ((it.state&&it.state.nodes)||[])){
+      if(n.type==='agent' && n.meta && String(n.meta.agentId||'').trim().toLowerCase()===rec.id){ n.meta.outputSchema=deriveNodeSchema(rec.def.OutputSchema,n.meta.outputSchema); c++; }
+    }
+    if(c) persist();
+    return c;
+  }
   const AG_KNOWN=['agentid','id','version','identity','agenttype','instructions','outputschema','outputjsonschema','model','channels','skills','tools','knowledge','connectedagents','memory','harness'];
   const agFind=id=>agents.items[String(id||'').trim().toLowerCase()];
   const agName=a=>a.def.Identity.DisplayName||a.def.Identity.SchemaName||'Untitled agent';
@@ -2018,6 +2069,7 @@
     for(const n of norm){
       const id=n.id||genGuid(), old=agents.items[id];
       agents.items[id]=mkRec(id,n,old&&old.created); old?updated++:added++; last=id;
+      if(old){ agents.items[id]._sch=JSON.stringify(n.def.OutputSchema); syncAgentNodes(agents.items[id]); }
     }
     agSelId=last; saveAgents(); setTab('agents');
     toast(`✓ Imported ${norm.length} agent(s): ${added} new`+(updated?`, ${updated} updated (same AgentId)`:''),'ok');
@@ -2076,6 +2128,7 @@
     rec.updated=Date.now(); saveAgents(); renderAgList();
     const t=$('#agTitle'); if(t) t.textContent=agName(rec);
     const ta=$('#agJson'); if(ta && document.activeElement!==ta) ta.value=JSON.stringify(agentToJson(rec),null,2);
+    const sj=JSON.stringify(rec.def.OutputSchema); if(rec._sch!==sj){ rec._sch=sj; syncAgentNodes(rec); }     // schema changed → push it to the Agent nodes using this agent
   }
   /** Replace an agent from edited JSON text (an AgentId in it renames the agent) */
   function applyAgentJson(rec,text){
@@ -2083,6 +2136,7 @@
     const n=normalizeAgent(j);
     if(n.id && n.id!==rec.id){ const e=agChangeId(rec,n.id); if(e) throw new Error(e); }
     rec.def=n.def; rec.extra=n.extra; rec.updated=Date.now(); saveAgents();
+    rec._sch=JSON.stringify(rec.def.OutputSchema); syncAgentNodes(rec);
   }
   /** JSON textarea for fields that stay raw (Channels, Skills, Knowledge, ConnectedAgents, Harness) */
   function jsonField(obj,key){
