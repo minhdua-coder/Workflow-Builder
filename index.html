@@ -83,7 +83,11 @@
   /* edges */
   .edge{fill:none; stroke:var(--ch-300); stroke-width:2.2; transition:stroke .15s}
   .edge.selected{stroke:var(--accent); stroke-width:3}
-  .edge.backward{stroke:var(--bad); stroke-dasharray:6 5}
+  .edge-pill{cursor:pointer; pointer-events:all}
+  .edge-pill rect{fill:#fff; stroke:var(--ch-300); stroke-width:1.2}
+  .edge-pill text{fill:var(--text); font:600 10.5px system-ui; text-anchor:middle; dominant-baseline:central; pointer-events:none}
+  .edge-pill:hover rect{stroke:var(--accent)}
+  .edge-pill.empty rect{stroke:var(--warn); fill:#fff8ec} .edge-pill.empty text{fill:var(--warn)}
   .edge-lbl{fill:var(--muted); font:600 10px system-ui; text-anchor:middle; pointer-events:none}
   .edge-hit{fill:none; stroke:transparent; stroke-width:18; pointer-events:stroke; cursor:pointer}
   .edge-hit:hover + .edge{stroke:var(--accent)}
@@ -341,7 +345,7 @@
       </svg>
       <div id="nodes"></div>
     </div>
-    <div id="hint">Luồng bắt đầu từ <b>Start</b> (bắt buộc), <b>End</b> là tùy chọn — đi từ trái sang phải</div>
+    <div id="hint">Luồng bắt đầu từ <b>Start</b> (bắt buộc), <b>End</b> là tùy chọn</div>
     <div id="tools">
       <button class="btn" id="btnFit" title="Thu phóng vừa màn hình">Căn giữa</button>
       <button class="btn" id="btnLayout" title="Tự sắp xếp trái → phải">Sắp xếp</button>
@@ -354,7 +358,8 @@
     <div id="panelHead">
       <div class="ic" id="panelIc"></div>
       <div><b id="panelTitle"></b><small>Cấu hình node</small></div>
-      <button class="btn" id="panelClose" title="Đóng (Esc)">×</button>
+      <button class="btn" id="panelDup" title="Nhân bản node (Ctrl+D)" style="font-size:12px;padding:5px 10px">Nhân bản</button>
+      <button class="btn" id="panelClose" title="Đóng (Esc)" style="margin-left:0">×</button>
     </div>
     <div id="panelBody"></div>
   </section>
@@ -396,13 +401,31 @@
   const PORT_STEP = 22;       // khoảng cách dọc giữa các chấm đầu ra của Switch
   /** Switch: các chấm đầu ra theo thứ tự = các cổng đã nối (có cạnh) + 1 chấm trống ở cuối để nối thêm. */
   function switchSlots(n){
-    const used=[...new Set(state.edges.filter(e=>e.from===n.id && Number.isInteger(e.port)).map(e=>e.port))].sort((a,b)=>a-b);
-    return [...used, used.length ? used[used.length-1]+1 : 0];
+    const used=[...new Set(state.edges.filter(e=>e.from===n.id && Number.isInteger(e.port)).map(e=>e.port))];
+    let p=0; while(used.includes(p)) p++;                 // chấm trống = cổng (case) nhỏ nhất chưa có cạnh
+    return [...used,p].sort((a,b)=>a-b);
   }
-  const nextPort = n => { const s=switchSlots(n); return s[s.length-1]; };
+  const nextPort = n => { const used=new Set(state.edges.filter(e=>e.from===n.id && Number.isInteger(e.port)).map(e=>e.port)); let p=0; while(used.has(p)) p++; return p; };
+  const blankCase = c => !c || (!String(c.label??'').trim() && !String(c.value??'').trim());
+  /** Cạnh i ↔ case i (SourceHandle output-i). Đảm bảo có đủ case cho mọi cổng đang dùng. */
+  function ensureCases(n){
+    const mx=Math.max(-1,...state.edges.filter(e=>e.from===n.id && Number.isInteger(e.port)).map(e=>e.port));
+    while(n.meta.cases.length<=mx) n.meta.cases.push({label:'',value:''});
+  }
+  /** Bỏ các case trống ở cuối danh sách khi không còn cạnh nào dùng chúng (sau khi xóa cạnh / node đích). */
+  function trimCases(n){
+    const inUse=i=>state.edges.some(e=>e.from===n.id && e.port===i);
+    while(n.meta.cases.length && blankCase(n.meta.cases[n.meta.cases.length-1]) && !inUse(n.meta.cases.length-1)) n.meta.cases.pop();
+  }
+  /** Xóa case i cùng cạnh của nó; các cổng sau đó dịch lên 1 để giữ nguyên quan hệ cạnh ↔ case. */
+  function removeCase(n,i){
+    state.edges=state.edges.filter(e=>!(e.from===n.id && e.port===i));
+    state.edges.forEach(e=>{ if(e.from===n.id && Number.isInteger(e.port) && e.port>i) e.port--; });
+    n.meta.cases.splice(i,1);
+    renderEdges(); save();
+  }
   const sizeOf = n => ({w:NODE_W, h: n && n.type==='switch' ? Math.max(NODE_H, switchSlots(n).length*PORT_STEP+20) : NODE_H});
   const widthOf = n => sizeOf(n).w;
-  const MIN_GAP = 56;          // khoảng cách ngang tối thiểu giữa mép phải src và mép trái dst (trái → phải)
   const STORE = 'workflow-builder-v1';          // khóa cũ (1 workflow) — chỉ dùng để chuyển dữ liệu sang thư viện
   const LIB_KEY = 'workflow-builder-lib-v1';    // thư viện nhiều workflow
   const FLOW_PERIOD = 0.7;      // giây / một chu kỳ vạch chạy (khớp với CSS @keyframes flow)
@@ -474,10 +497,16 @@
   const inBody=(l,c)=>!!l && l.type==='loop' && !!c && l.meta.bodyNodeIds.includes(c.id);
   /** Hai đầu của cạnh. Loop → node con: đi từ cổng "loop". Node con → Loop: đường quay lại (ret) về cổng vào của Loop. */
   function edgeEnds(s,d,e){
-    let a=portPos(s,'out',e&&e.port), b=portPos(d,'in'), ret=false;
+    let a=portPos(s,'out',e&&e.port), b=portPos(d,'in'), ret=false, flip=false;
     if(inBody(s,d)) a=portPos(s,'loop');
     if(inBody(d,s)) ret=true;
-    return {a,b,ret};
+    // Không bắt buộc đích nằm bên phải: tự chọn phía vào/ra. Nếu đích nằm bên trái nguồn thì đi từ mép trái nguồn tới mép phải đích.
+    const fixedSide=n=>n.type==='loop' || n.type==='switch';          // Loop / Switch có chấm cố định ở bên phải
+    if(!ret && !inBody(s,d) && !fixedSide(s) && !fixedSide(d)){
+      const fa={x:s.x, y:a.y}, fb={x:d.x+widthOf(d), y:b.y};
+      if(fa.x-fb.x > b.x-a.x){ a=fa; b=fb; flip=true; }
+    }
+    return {a,b,ret,flip};
   }
   /** Đường quay lại kiểu n8n: từ node con đi ra, chạy ngược về bên trái Loop rồi lên cổng vào của Loop.
    *  Đoạn ngang tự chọn độ cao để KHÔNG cắt node nào (đi dưới hoặc trên toàn bộ node trong vùng đi qua, chọn đường ngắn hơn);
@@ -506,6 +535,7 @@
     const L=pts[pts.length-1]; return d+` L${L[0]},${L[1]}`;
   }
   const bez=(x1,y1,x2,y2)=>{const dx=Math.max(50,Math.abs(x2-x1)*.5);return `M${x1},${y1} C${x1+dx},${y1} ${x2-dx},${y2} ${x2},${y2}`};
+  const bezFlip=(x1,y1,x2,y2)=>{const dx=Math.max(50,Math.abs(x2-x1)*.5);return `M${x1},${y1} C${x1-dx},${y1} ${x2+dx},${y2} ${x2},${y2}`};   // đi từ mép trái sang mép phải (đích nằm bên trái)
 
   /* thư viện: {currentId, items:{id:{id,name,created,updated,state}}} — lưu trong localStorage của trình duyệt */
   let lib = {currentId:null, items:{}};
@@ -594,10 +624,27 @@
     }
   }
 
+  /** Nhân bản một node (cấu hình giữ nguyên, không sao chép cạnh). Ctrl/Cmd+D hoặc nút trong panel. */
+  function duplicateNode(id){
+    const n=byId(id); if(!n) return;
+    if(n.type==='start') return toast('Start chỉ có một — không nhân bản được','err');
+    const c=addNode(n.type, n.x+40, n.y+40);
+    c.name=n.name+' (bản sao)';
+    c.meta=JSON.parse(JSON.stringify(n.meta));
+    if(c.type==='loop') c.meta.bodyNodeIds=[];          // node trong thân vòng lặp không được sao chép theo
+    if(n.promptPaths) c.promptPaths=[...n.promptPaths];
+    els.get(c.id).querySelector('b').textContent=c.name;
+    select({kind:'node',id:c.id},'keep'); renderPanel(true); save();
+    toast(`Đã nhân bản "${n.name}"`,'ok');
+    return c;
+  }
+
   function removeNode(id){
     const n=byId(id); if(!n||n.type==='start') return;
+    const sws=[...new Set(state.edges.filter(e=>e.to===id).map(e=>byId(e.from)).filter(x=>x && x.type==='switch'))];
     state.nodes=state.nodes.filter(x=>x.id!==id);
     state.edges=state.edges.filter(e=>e.from!==id&&e.to!==id);
+    sws.forEach(trimCases);
     els.get(id).remove(); els.delete(id);
     state.nodes.forEach(x=>{ if(x.type==='loop') x.meta.bodyNodeIds=x.meta.bodyNodeIds.filter(b=>b!==id); });
     if(selected && selected.id===id) selected=null;
@@ -622,12 +669,8 @@
       if(loopOutCount(s,kind)>=1) return kind==='loop' ? 'Cổng body chỉ nối tới node ĐẦU TIÊN của thân — các node sau nối tiếp từ node đó' : 'Cổng completed của Loop chỉ nối được tới 1 node';
     }
     if(inBody(d,s)) return null;                    // node con → Loop = đường quay lại (được phép đi ngược)
-    if(!(d.x >= s.x + widthOf(s) + MIN_GAP)) return 'Cạnh chỉ được nối từ TRÁI sang PHẢI\n(đặt node đích nằm bên phải node nguồn)';
     return null;
   }
-
-  /** Cạnh đang đi ngược (đích nằm bên trái cổng ra của nguồn) — xảy ra khi kéo node sau khi đã nối. Đường quay lại của Loop là hợp lệ. */
-  const isBackward = e => { const s=byId(e.from), d=byId(e.to); const {a,b,ret}=edgeEnds(s,d,e); return !ret && b.x < a.x; };
 
   /** Cạnh đi ra từ Switch phải có số cổng riêng, không trùng nhau (dữ liệu cũ / JSON không có SourceHandle → gán lần lượt). */
   function fixPorts(){
@@ -637,6 +680,7 @@
       const taken=new Set();
       for(const e of own) if(Number.isInteger(e.port) && !taken.has(e.port)) taken.add(e.port); else delete e.port;
       let p=0; for(const e of own) if(!Number.isInteger(e.port)){ while(taken.has(p)) p++; e.port=p; taken.add(p); }
+      ensureCases(n);
     }
   }
   /** Dựng lại các chấm đầu ra của Switch: mỗi cạnh một chấm + 1 chấm trống; node cao thêm khi có nhiều chấm. */
@@ -656,31 +700,37 @@
     });
   }
 
+  /** Nhãn hiển thị trên cạnh đi ra từ Switch: "nhãn = giá trị" của case tương ứng. */
+  function edgeLabel(e){
+    const s=byId(e.from);
+    if(!s || s.type!=='switch' || !Number.isInteger(e.port)) return null;
+    const c=s.meta.cases[e.port];
+    let t=c ? [c.label,c.value].map(x=>String(x??'').trim()).filter(Boolean).join(' = ') : '';
+    const empty=!t; if(empty) t='⚠ chưa đặt nhãn / giá trị'; else if(t.length>28) t=t.slice(0,27)+'…';
+    return {text:t, empty};
+  }
+
   function renderEdges(){
     gEdges.textContent='';
     state.nodes.forEach(n=>{ if(n.type==='switch') syncSwitch(n); });
     for(const e of state.edges){
       const s=byId(e.from), d=byId(e.to); if(!s||!d) continue;
-      const {a,b,ret}=edgeEnds(s,d,e);
+      const {a,b,ret,flip}=edgeEnds(s,d,e);
       const rg=ret ? returnGeom(e,s,d,a,b) : null;
-      const dPath=ret ? roundedPath(rg.pts,8) : bez(a.x,a.y,b.x-2,b.y);
+      const dPath=ret ? roundedPath(rg.pts,8) : flip ? bezFlip(a.x,a.y,b.x+2,b.y) : bez(a.x,a.y,b.x-2,b.y);
       const sel = selected && selected.kind==='edge' && selected.id===e.id;
-      const backward = isBackward(e);
       const g=svgEl('g');
       const hit=svgEl('path',{d:dPath,class:'edge-hit','data-edge':e.id});
-      const vis=svgEl('path',{d:dPath,class:'edge'+(sel?' selected':'')+(backward?' backward':''),
-        'marker-end': `url(#${backward?'ar-bad':sel?'ar-sel':'ar'})`});
+      const vis=svgEl('path',{d:dPath,class:'edge'+(sel?' selected':''), 'marker-end': `url(#${sel?'ar-sel':'ar'})`});
       g.append(hit,vis);
-      if(!backward){   // băng truyền: các vạch chạy dọc cạnh theo chiều mũi tên (nguồn → đích)
-        const flow=svgEl('path',{d:dPath,class:'edge-flow'+(sel?' selected':'')});
-        flow.style.animationDelay=`-${((performance.now()/1000)%FLOW_PERIOD).toFixed(3)}s`;  // giữ pha khi vẽ lại
-        g.append(flow);
-      }
+      const flow=svgEl('path',{d:dPath,class:'edge-flow'+(sel?' selected':'')});   // băng truyền: các vạch chạy dọc cạnh theo chiều mũi tên (nguồn → đích)
+      flow.style.animationDelay=`-${((performance.now()/1000)%FLOW_PERIOD).toFixed(3)}s`;  // giữ pha khi vẽ lại
+      g.append(flow);
+      gEdges.appendChild(g);
+      const len=ret ? 0 : vis.getTotalLength();
       if(sel){
-        const dx=Math.max(50,Math.abs(b.x-a.x)*.5);
-        let mx=(a.x+3*(a.x+dx)+3*(b.x-2-dx)+(b.x-2))/8, my=(a.y+b.y)/2;   // điểm giữa đường cong bezier
-        if(ret){ mx=rg.xl+(rg.xr-rg.xl)*.28; my=rg.yb; }                    // đường quay lại: nút xóa nằm trên đoạn ngang
-        const del=svgEl('g',{class:'edge-del','data-edge-del':e.id,transform:`translate(${mx},${my})`});
+        const mp=ret ? {x:rg.xl+(rg.xr-rg.xl)*.28, y:rg.yb} : vis.getPointAtLength(len*.5);   // đường quay lại: nút xóa nằm trên đoạn ngang
+        const del=svgEl('g',{class:'edge-del','data-edge-del':e.id,transform:`translate(${mp.x},${mp.y})`});
         del.append(svgEl('circle',{r:10}), Object.assign(svgEl('text'),{textContent:'×'}));
         g.append(del);
         if(ret){   // tay nắm: kéo lên/xuống để chỉnh độ cao đoạn ngang, bấm đúp để về tự động
@@ -693,12 +743,23 @@
       if(ret){   // nhãn cho đường quay lại Loop (TargetHandle = continue)
         const lt=svgEl('text',{class:'edge-lbl',x:(rg.xl+rg.xr)/2,y:rg.yb-6}); lt.textContent='continue'; g.append(lt);
       }
-      gEdges.appendChild(g);
+      const lab=ret ? null : edgeLabel(e);
+      if(lab){   // Switch: nhãn + giá trị của case hiện trên cạnh (bấm vào để mở panel và sửa)
+        const pt=vis.getPointAtLength(len*.4);
+        const pill=svgEl('g',{class:'edge-pill'+(lab.empty?' empty':''),'data-case-edge':e.id,transform:`translate(${pt.x},${pt.y})`});
+        const tx=svgEl('text',{y:0}); tx.textContent=lab.text; pill.append(tx);
+        g.append(pill);
+        const bb=tx.getBBox();
+        const rc=svgEl('rect',{x:bb.x-6,y:bb.y-3,width:bb.width+12,height:bb.height+6,rx:(bb.height+6)/2});
+        pill.insertBefore(rc,tx);
+      }
     }
   }
 
   function removeEdge(id){
+    const src=byId((state.edges.find(e=>e.id===id)||{}).from);
     state.edges=state.edges.filter(e=>e.id!==id);
+    if(src && src.type==='switch') trimCases(src);
     if(selected&&selected.id===id) selected=null;
     renderEdges(); save();
   }
@@ -714,6 +775,7 @@
 
   /* ===================== Tương tác trên canvas ===================== */
   let drag=null, conn=null, pan=null, rt=null;
+  let pendingFocus=null;      // {id, idx}: sau khi nối từ Switch, panel focus vào nhãn của case vừa thêm
 
   canvas.addEventListener('pointerdown', ev=>{
     if(ev.button!==0) return;
@@ -752,6 +814,12 @@
     if(hdl){ rt={id:hdl.getAttribute('data-edge-handle')}; ev.preventDefault(); return; }
     const delE=t.closest('[data-edge-del]');
     if(delE){ removeEdge(delE.getAttribute('data-edge-del')); return; }
+    const pill=t.closest('[data-case-edge]');
+    if(pill){   // bấm nhãn trên cạnh của Switch → mở panel Switch, trỏ vào case tương ứng
+      const e=state.edges.find(x=>x.id===pill.getAttribute('data-case-edge'));
+      if(e){ pendingFocus={id:e.from, idx:e.port}; select({kind:'node',id:e.from},'keep'); renderPanel(true); }
+      return;
+    }
     const hit=t.closest('[data-edge]');
     if(hit){ select({kind:'edge',id:hit.getAttribute('data-edge')}); return; }
 
@@ -822,7 +890,6 @@
       if(c.type==='loop'||TYPES[c.type].fixed) return 'Cổng body chỉ nối được tới node thường (không phải Start / End / Loop)';
       if(loopOf(c)) return 'Node này đã thuộc một Loop khác';
       if(state.edges.some(e=>e.from===s&&e.to===d)) return 'Hai node này đã được nối';
-      if(!(c.x >= l.x + NODE_W + MIN_GAP)) return 'Cạnh chỉ được nối từ TRÁI sang PHẢI\n(đặt node đích nằm bên phải node nguồn)';
       return null;
     }
     const sl=l ? loopOf(l) : null;      // nguồn là node trong thân vòng lặp: chỉ được nối tiếp trong thân hoặc quay lại Loop
@@ -847,10 +914,12 @@
         const sn=byId(s);
         if(sn.type==='switch') edge.port = (conn.side==='out' && conn.from===s && conn.port!=null) ? conn.port : nextPort(sn);   // chấm đầu ra mà cạnh này xuất phát
         state.edges.push(edge);
+        if(sn.type==='switch') ensureCases(sn);      // kéo tới node mới → tự thêm case mới (người dùng điền nhãn + giá trị)
         // nối tiếp từ một node trong thân vòng lặp tới node thường → node đích cũng thuộc thân (body nhiều node)
         const sl=loopOf(sn), dn=byId(d);
         if(sl && dn.type!=='loop' && !TYPES[dn.type].fixed && !loopOf(dn)) sl.meta.bodyNodeIds=[...sl.meta.bodyNodeIds,d];
-        select({kind:'edge',id:edge.id}); save();
+        if(sn.type==='switch'){ pendingFocus={id:s, idx:edge.port}; select({kind:'node',id:s},'keep'); renderPanel(true); save(); }   // mở panel Switch, trỏ sẵn vào nhãn của case mới
+        else { select({kind:'edge',id:edge.id}); save(); }
       }
     }
     conn=null; preview.setAttribute('d','');
@@ -886,6 +955,11 @@
         if(n && n.type==='start') return toast('Không thể xóa Start');
         removeNode(selected.id);
       } else removeEdge(selected.id);
+    }
+    if((ev.ctrlKey||ev.metaKey) && !ev.altKey && ev.key.toLowerCase()==='d'){   // Ctrl/Cmd+D: nhân bản node đang chọn
+      ev.preventDefault();
+      if(selected && selected.kind==='node') duplicateNode(selected.id);
+      return;
     }
     if(ev.key==='Escape') select(null);
   });
@@ -994,7 +1068,6 @@
     const fromStart=walk(start.id,false), toEnd=new Set(ends.flatMap(e=>[...walk(e.id,true)]));   // đường tới BẤT KỲ node End nào
     // End là tùy chọn: không có End thì chỉ cần mọi node nối được từ Start
     const bad=ns.filter(n=>!fromStart.has(n.id)||(ends.length>0&&!toEnd.has(n.id)));
-    const backward=state.edges.filter(isBackward);
     els.forEach(el=>el.classList.remove('warn'));
     if(ends.length && !ends.some(e=>fromStart.has(e.id))){
       bad.forEach(n=>els.get(n.id).classList.add('warn'));
@@ -1002,8 +1075,6 @@
     } else if(bad.length){
       bad.forEach(n=>els.get(n.id).classList.add('warn'));
       toast(ends.length ? `✗ ${bad.length} node chưa nằm trên đường Start → End (viền cam)` : `✗ ${bad.length} node chưa nối từ Start (viền cam)`,'err');
-    } else if(backward.length){
-      toast('✗ Có cạnh đi ngược (từ phải sang trái)','err');
     } else toast(`✓ Workflow hợp lệ — ${ns.length} node, ${state.edges.length} cạnh`,'ok');
     setTimeout(()=>els.forEach(el=>el.classList.remove('warn')),3500);
   }
@@ -1057,6 +1128,7 @@
     }catch(e){ $('#impErr').textContent='Không nhập được: '+e.message; }
   };
   $('#panelClose').onclick=()=>select(null);
+  $('#panelDup').onclick=()=>{ if(selected && selected.kind==='node') duplicateNode(selected.id); };
   $('#btnFit').onclick=fit;
   $('#btnLayout').onclick=autoLayout;
   $('#btnValidate').onclick=validate;
@@ -1145,7 +1217,7 @@
         md={variables:m.variables.filter(v=>v.name.trim()).map(v=>({name:v.name,valuePath:v.valuePath}))};
         break;
       case 'switch':
-        md={expressionPath:m.expressionPath, cases:m.cases.filter(c=>c.label.trim()||c.value.trim()).map(c=>({label:c.label,value:c.value}))};
+        md={expressionPath:m.expressionPath, cases:m.cases.map(c=>({label:c.label,value:c.value}))};
         if(m.defaultCase) md.defaultCase=m.defaultCase;
         break;
     }
@@ -1240,7 +1312,7 @@
     expandBodies();
     fixPorts();
     renderPanel(); applyView(); renderEdges();
-    if(missingPos || state.edges.some(isBackward)) autoLayout(); else fit();   // chỉ sắp xếp lại khi vị trí thiếu / có cạnh đi ngược
+    if(missingPos) autoLayout(); else fit();   // chỉ sắp xếp lại khi thiếu vị trí
     save();
     return {unknown};
   }
@@ -1318,6 +1390,24 @@
         box.append(r);
       });
       box.append(h('button',{class:'addbtn',onclick:()=>{ arr.push(make()); draw(); commit(); }},'+ '+addText));
+    };
+    draw(); return box;
+  }
+  /** Switch: mỗi hàng = một case ↔ một cạnh đi ra (cùng chỉ số). Sửa nhãn/giá trị cập nhật ngay trên cạnh. */
+  function casesEditor(n){
+    const m=n.meta, box=h('div');
+    const draw=()=>{
+      box.textContent='';
+      m.cases.forEach((c,i)=>{
+        const edge=state.edges.find(e=>e.from===n.id && e.port===i), tgt=edge && byId(edge.to);
+        const r=h('div',{class:'lrow'}); r.style.gridTemplateColumns='minmax(0,1fr) minmax(0,1fr) 26px';
+        const li=tin(c,'label',{ph:'nhãn'}), vi=tin(c,'value',{ph:'giá trị so khớp'});
+        [li,vi].forEach(x=>x.addEventListener('input',renderEdges));
+        r.append(li,vi,h('button',{class:'xbtn',title:'Xóa case (và cạnh của nó)',onclick:()=>{ removeCase(n,i); draw(); commit(); }},'×'));
+        box.append(r,h('small',{class:'note',style:'display:block;margin:-2px 0 8px 2px'},tgt ? `output-${i} → ${tgt.name}` : `output-${i} · chưa nối tới node nào`));
+        if(pendingFocus && pendingFocus.id===n.id && pendingFocus.idx===i){ pendingFocus=null; setTimeout(()=>li.focus(),0); }
+      });
+      box.append(h('button',{class:'addbtn',onclick:()=>{ m.cases.push({label:'',value:''}); draw(); commit(); }},'+ Thêm case'));
     };
     draw(); return box;
   }
@@ -1483,7 +1573,8 @@
           sec('Điều kiện',[lbl('expressionPath',tin(m,'expressionPath',{ph:'$.status'}),'Giá trị dùng để rẽ nhánh'),
             lbl('defaultCase',tin(m,'defaultCase',{ph:'(tuỳ chọn) nhánh mặc định'}))]),
           sec('cases',[
-            listEditor(m.cases,[{key:'label',ph:'nhãn'},{key:'value',ph:'giá trị so khớp'}],()=>({label:'',value:''}),'Thêm case'),
+            casesEditor(n),
+            h('small',{class:'note'},'Kéo từ chấm trống của Switch tới một node → tự thêm case mới; điền nhãn + giá trị khớp, hai thứ này hiện trên cạnh. Case thứ i ↔ SourceHandle output-i.'),
             h('small',{class:'note'},'Chưa có mẫu JSON cho node này — cấu trúc là phỏng đoán, bạn chỉnh lại nếu backend khác.')]));
         break;
 
