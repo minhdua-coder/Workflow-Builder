@@ -213,6 +213,22 @@
   .wfinfo .nm:focus{outline:2px solid color-mix(in srgb,var(--accent) 30%,transparent); border-color:var(--accent); background:#fff}
   .wfact{display:flex; gap:6px; flex:none}
   @media (max-width:600px){ .wfrow{flex-wrap:wrap} .wfact{width:100%} }
+
+  /* ---------- Nhập JSON (dán hoặc chọn file) ---------- */
+  #imp{position:fixed; inset:0; z-index:100; background:rgba(20,25,45,.45); display:grid; place-items:center; padding:16px}
+  #imp[hidden]{display:none}
+  #impCard{width:min(680px,100%); max-height:90vh; background:var(--panel); border-radius:16px; display:flex; flex-direction:column;
+    box-shadow:0 30px 80px -20px rgba(0,0,0,.5); overflow:hidden}
+  #impHead{display:flex; align-items:center; padding:14px 16px; border-bottom:1px solid var(--line)}
+  #impHead b{font-size:15px}
+  #impHead .btn{margin-left:auto; padding:2px 10px; font-size:18px; line-height:1.2}
+  #impBody{display:flex; flex-direction:column; gap:8px; padding:14px 16px}
+  #impText{width:100%; height:300px; resize:vertical; font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; padding:10px; border:1px solid var(--line); border-radius:10px;
+    user-select:text; -webkit-user-select:text; background:#fff; color:var(--text)}
+  #impText:focus{outline:2px solid color-mix(in srgb,var(--accent) 30%,transparent); border-color:var(--accent)}
+  #impErr{color:#b30635; font-size:12px; min-height:16px; white-space:pre-wrap}
+  #impFoot{display:flex; gap:8px; align-items:center; padding:12px 16px; border-top:1px solid var(--line)}
+  #impFoot .sp{flex:1}
   #toast{
     position:absolute; left:50%; top:16px; transform:translate(-50%,-12px); opacity:0; pointer-events:none;
     background:#1e2330; color:#fff; padding:9px 14px; border-radius:11px; font-size:13px; max-width:80%;
@@ -290,7 +306,7 @@
   <span class="spacer"></span>
   <button class="btn" id="btnLib" title="Danh sách workflow đã lưu">📂 Workflows</button>
   <button class="btn" id="btnNew" title="Tạo workflow mới (workflow hiện tại đã được tự lưu)">＋ Mới</button>
-  <button class="btn" id="btnImport" title="Nhập workflow từ file JSON (định dạng workflowDefinition)">Nhập JSON</button>
+  <button class="btn" id="btnImport" title="Nhập workflow bằng cách dán JSON hoặc chọn file (định dạng workflowDefinition)">Nhập JSON</button>
   <input type="file" id="fileImport" accept=".json,application/json" hidden>
   <button class="btn" id="btnExport" title="Tải workflow dạng JSON (workflowDefinition)">Xuất JSON</button>
   <button class="btn danger" id="btnClear">Làm mới</button>
@@ -341,6 +357,22 @@
     </div>
     <div id="panelBody"></div>
   </section>
+</div>
+
+<div id="imp" hidden>
+  <div id="impCard" role="dialog" aria-label="Nhập workflow từ JSON">
+    <div id="impHead"><b>Nhập workflow từ JSON</b><button class="btn" id="impClose" title="Đóng (Esc)">×</button></div>
+    <div id="impBody">
+      <textarea id="impText" spellcheck="false" placeholder="Dán JSON workflow vào đây (Ctrl/Cmd+V) — định dạng workflowDefinition hoặc { nodes, edges }…"></textarea>
+      <div id="impErr"></div>
+    </div>
+    <div id="impFoot">
+      <button class="btn" id="impFile" title="Chọn file .json thay vì dán">Chọn file…</button>
+      <span class="sp"></span>
+      <button class="btn" id="impCancel">Hủy</button>
+      <button class="btn primary" id="impGo" title="Ctrl/Cmd+Enter">Nhập</button>
+    </div>
+  </div>
 </div>
 
 <div id="lib" hidden>
@@ -812,6 +844,7 @@
 
   /* phím Delete */
   window.addEventListener('keydown', ev=>{
+    if(ev.key==='Escape' && !$('#imp').hidden){ $('#imp').hidden=true; return; }
     if(ev.key==='Escape' && !$('#lib').hidden){ closeLib(); return; }
     const typing = ev.target.closest && ev.target.closest('input,textarea,select,[contenteditable]');
     if(typing){ if(ev.key==='Escape') ev.target.blur(); return; }   // đang gõ trong panel: không xóa node
@@ -960,16 +993,36 @@
     renderPanel(); applyView(); renderEdges(); save(); fit();
   }
 
-  $('#btnImport').onclick=()=>$('#fileImport').click();
+  /** Nhập từ đối tượng JSON đã parse — luôn tạo workflow mới, không ghi đè workflow đang mở */
+  function importFromObject(obj, name){
+    if(!obj || !Array.isArray((obj.workflowDefinition||obj).nodes)) throw new Error('không thấy mảng "nodes"');
+    newWorkflow(name || undefined);
+    const r=importWorkflow(obj);
+    toast(`✓ Đã nhập thành workflow mới "${curItem().name}"\n${state.nodes.length} node, ${state.edges.length} cạnh`+(r.unknown?`\n(${r.unknown} node có nodeType lạ → chuyển thành Tool)`:''),'ok');
+  }
+  const openImp=()=>{ $('#impErr').textContent=''; $('#imp').hidden=false; $('#impText').focus(); };
+  const closeImp=()=>{ $('#imp').hidden=true; };
+  function submitImp(){
+    const txt=$('#impText').value.trim();
+    if(!txt){ $('#impErr').textContent='Chưa có nội dung — hãy dán JSON hoặc chọn file.'; return; }
+    try{
+      importFromObject(JSON.parse(txt));
+      $('#impText').value=''; closeImp();
+    }catch(e){ $('#impErr').textContent='Không nhập được: '+e.message; }
+  }
+  $('#btnImport').onclick=openImp;
+  $('#impClose').onclick=closeImp; $('#impCancel').onclick=closeImp;
+  $('#imp').addEventListener('pointerdown',e=>{ if(e.target.id==='imp') closeImp(); });   // bấm nền mờ để đóng
+  $('#impGo').onclick=submitImp;
+  $('#impText').addEventListener('input',()=>{ $('#impErr').textContent=''; });
+  $('#impText').addEventListener('keydown',e=>{ if(e.key==='Enter' && (e.ctrlKey||e.metaKey)){ e.preventDefault(); submitImp(); } });
+  $('#impFile').onclick=()=>$('#fileImport').click();
   $('#fileImport').onchange=async ev=>{
     const f=ev.target.files[0]; ev.target.value=''; if(!f) return;
     try{
-      const obj=JSON.parse(await f.text());
-      if(!Array.isArray((obj.workflowDefinition||obj).nodes)) throw new Error('không thấy mảng "nodes"');
-      newWorkflow(f.name.replace(/\.json$/i,'').trim() || undefined);      // nhập thành workflow mới, không ghi đè workflow đang mở
-      const r=importWorkflow(obj);
-      toast(`✓ Đã nhập thành workflow mới "${curItem().name}"\n${state.nodes.length} node, ${state.edges.length} cạnh`+(r.unknown?`\n(${r.unknown} node có nodeType lạ → chuyển thành Tool)`:''),'ok');
-    }catch(e){ toast('Không nhập được: '+e.message,'err'); }
+      importFromObject(JSON.parse(await f.text()), f.name.replace(/\.json$/i,'').trim());
+      closeImp();
+    }catch(e){ $('#impErr').textContent='Không nhập được: '+e.message; }
   };
   $('#panelClose').onclick=()=>select(null);
   $('#btnFit').onclick=fit;
