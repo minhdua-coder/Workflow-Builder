@@ -574,6 +574,26 @@
   const loopKids = l => l.meta.bodyNodeIds.map(byId).filter(c=>c && c.type!=='loop' && !TYPES[c.type].fixed);
   const loopOf = c => state.nodes.find(l=>l.type==='loop' && l.meta.bodyNodeIds.includes(c.id));
 
+  /** Thân vòng lặp nhiều node: mọi node nối tiếp từ node đầu của thân (cổng body) cho tới khi quay về Loop đều thuộc bodyNodeIds. */
+  function expandBodies(){
+    const regular=n=>n && n.type!=='loop' && !TYPES[n.type].fixed;
+    for(const l of state.nodes.filter(n=>n.type==='loop')){
+      const known=[...new Set(l.meta.bodyNodeIds.filter(b=>byId(b)))];
+      const exits=new Set(state.edges.filter(e=>e.from===l.id && !known.includes(e.to)).map(e=>e.to));   // đích của cổng completed
+      const first=state.edges.filter(e=>e.from===l.id && known.includes(e.to)).map(e=>e.to);
+      const order=[], q=[...first, ...known];     // xếp theo thứ tự chạy: node đầu của thân → các node nối tiếp
+      while(q.length){
+        const c=q.shift(); if(order.includes(c)) continue;
+        order.push(c);
+        for(const e of state.edges) if(e.from===c){
+          const t=byId(e.to);
+          if(regular(t) && !exits.has(t.id) && !order.includes(t.id) && (!loopOf(t) || loopOf(t)===l)) q.unshift(t.id);   // đi sâu theo chuỗi trước
+        }
+      }
+      l.meta.bodyNodeIds=order;
+    }
+  }
+
   function removeNode(id){
     const n=byId(id); if(!n||n.type==='start') return;
     state.nodes=state.nodes.filter(x=>x.id!==id);
@@ -599,7 +619,7 @@
     if(!pair && state.edges.some(e=>e.from===dstId&&e.to===srcId)) return 'Đã có cạnh theo chiều ngược lại';
     if(s.type==='loop' && !inBody(d,s)){            // mỗi đầu ra của Loop chỉ nối tới 1 node: loop (tới node con) · done (tới node tiếp theo)
       const kind=inBody(s,d)?'loop':'done';
-      if(loopOutCount(s,kind)>=1) return `Cổng ${kind==='loop'?'body':'completed'} của Loop chỉ nối được tới 1 node`;
+      if(loopOutCount(s,kind)>=1) return kind==='loop' ? 'Cổng body chỉ nối tới node ĐẦU TIÊN của thân — các node sau nối tiếp từ node đó' : 'Cổng completed của Loop chỉ nối được tới 1 node';
     }
     if(inBody(d,s)) return null;                    // node con → Loop = đường quay lại (được phép đi ngược)
     if(!(d.x >= s.x + widthOf(s) + MIN_GAP)) return 'Cạnh chỉ được nối từ TRÁI sang PHẢI\n(đặt node đích nằm bên phải node nguồn)';
@@ -797,13 +817,18 @@
   function connectError(s,d){
     const l=byId(s), c=byId(d);
     if(conn && conn.side==='out' && l && c && l.type==='loop' && inBody(l,c)) return 'Node này nằm trong vòng lặp — hãy nối từ cổng body (chấm dưới)';
-    if(conn && conn.side==='loop' && l && c && l.type==='loop' && loopOutCount(l,'loop')>=1) return 'Cổng body của Loop chỉ nối được tới 1 node';
+    if(conn && conn.side==='loop' && l && c && l.type==='loop' && loopOutCount(l,'loop')>=1) return 'Cổng body chỉ nối tới node ĐẦU TIÊN của thân — các node sau nối tiếp từ node đó';
     if(conn && conn.side==='loop' && l && c && l.type==='loop' && !inBody(l,c)){
       if(c.type==='loop'||TYPES[c.type].fixed) return 'Cổng body chỉ nối được tới node thường (không phải Start / End / Loop)';
       if(loopOf(c)) return 'Node này đã thuộc một Loop khác';
       if(state.edges.some(e=>e.from===s&&e.to===d)) return 'Hai node này đã được nối';
       if(!(c.x >= l.x + NODE_W + MIN_GAP)) return 'Cạnh chỉ được nối từ TRÁI sang PHẢI\n(đặt node đích nằm bên phải node nguồn)';
       return null;
+    }
+    const sl=l ? loopOf(l) : null;      // nguồn là node trong thân vòng lặp: chỉ được nối tiếp trong thân hoặc quay lại Loop
+    if(sl && c && c.id!==sl.id){
+      if(c.type==='loop' || TYPES[c.type].fixed) return 'Node trong vòng lặp chỉ nối tiếp tới node khác trong thân, hoặc quay lại Loop (continue)';
+      const dl=loopOf(c); if(dl && dl!==sl) return 'Node này đã thuộc một Loop khác';
     }
     return canConnect(s,d);
   }
@@ -822,6 +847,9 @@
         const sn=byId(s);
         if(sn.type==='switch') edge.port = (conn.side==='out' && conn.from===s && conn.port!=null) ? conn.port : nextPort(sn);   // chấm đầu ra mà cạnh này xuất phát
         state.edges.push(edge);
+        // nối tiếp từ một node trong thân vòng lặp tới node thường → node đích cũng thuộc thân (body nhiều node)
+        const sl=loopOf(sn), dn=byId(d);
+        if(sl && dn.type!=='loop' && !TYPES[dn.type].fixed && !loopOf(dn)) sl.meta.bodyNodeIds=[...sl.meta.bodyNodeIds,d];
         select({kind:'edge',id:edge.id}); save();
       }
     }
@@ -1209,6 +1237,7 @@
         state.edges.push(edge);
       }
     }
+    expandBodies();
     fixPorts();
     renderPanel(); applyView(); renderEdges();
     if(missingPos || state.edges.some(isBackward)) autoLayout(); else fit();   // chỉ sắp xếp lại khi vị trí thiếu / có cạnh đi ngược
@@ -1431,7 +1460,7 @@
             h('div',{class:'grid2'}, lbl('itemAlias',tin(m,'itemAlias')), lbl('indexAlias',tin(m,'indexAlias'))),
             lbl('maxIterations',tin(m,'maxIterations',{number:true,min:1})),
             chk(m,'continueOnIterationError','continueOnIterationError — vòng lặp lỗi thì bỏ qua và chạy tiếp (true/false)')]),
-          sec('bodyNodeIds — node chạy trong mỗi vòng',pick),
+          sec('bodyNodeIds — node chạy trong mỗi vòng',[pick,h('small',{class:'note'},'Thân có thể gồm nhiều node: nối body → node 1 → node 2 → … → quay lại Loop (continue). Node nối tiếp từ một node trong thân sẽ tự được thêm vào đây.')]),
           h('datalist',{id:'loopModes'},h('option',{value:'SequentialForEach'})));
         break; }
 
