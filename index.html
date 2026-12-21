@@ -141,6 +141,11 @@
   /* Switch: several output dots — connected dots are solid, the empty dot is hollow (drag to connect more) */
   .node .port.out.used{background:var(--ch-300)}
   .node .port.out.free{border-style:dashed}
+  /* Switch "default" dot: always present, fixed at the bottom, not tied to a case (SourceHandle "default") */
+  .node .port.out.dflt{border-color:var(--warn); border-style:solid; background:#fff; transform:scale(.8)}
+  .node .port.out.dflt.used{background:var(--warn)}
+  .node:hover .port.out.dflt, .node.selected .port.out.dflt{border-color:var(--warn); box-shadow:0 0 0 4px color-mix(in srgb,var(--warn) 25%,transparent), 0 0 14px 2px var(--warn)}
+  .node .plabel.pl-dflt{color:var(--warn); font-weight:600}
   /* Loop (ForEach): small node; the "completed" (top) and "body" (bottom) outputs sit on the right and are labelled */
   .node.loop .port.out{top:18px}
   .node.loop .port.loopout{right:-8px; left:auto; top:46px}
@@ -503,11 +508,11 @@
   // Loop (ForEach) is a container: it has its own size; nodes in bodyNodeIds sit inside the frame
   const LABEL_ROOM = 44;      // room for the label under a node
   const PORT_STEP = 22;       // vertical gap between the Switch output dots
-  /** Switch: output dots in order = connected ports (with an edge) + 1 empty dot to connect more. */
+  /** Switch: output dots in order = connected ports (with an edge) + 1 empty dot to connect more + the fixed "default" dot (port 'default'). */
   function switchSlots(n){
     const used=[...new Set(state.edges.filter(e=>e.from===n.id && Number.isInteger(e.port)).map(e=>e.port))];
     let p=0; while(used.includes(p)) p++;                 // empty dot = the smallest port (case) that has no edge yet
-    return [...used,p].sort((a,b)=>a-b);
+    return [...[...used,p].sort((a,b)=>a-b),'default'];   // the "default" dot is always the last one and never goes away
   }
   const nextPort = n => { const used=new Set(state.edges.filter(e=>e.from===n.id && Number.isInteger(e.port)).map(e=>e.port)); let p=0; while(used.has(p)) p++; return p; };
   const blankCase = c => !c || (!String(c.label??'').trim() && !String(c.value??'').trim());
@@ -782,8 +787,12 @@
       const own=state.edges.filter(e=>e.from===n.id);
       if(n.type!=='switch'){ own.forEach(e=>{ delete e.port; }); continue; }
       const taken=new Set();
-      for(const e of own) if(Number.isInteger(e.port) && !taken.has(e.port)) taken.add(e.port); else delete e.port;
-      let p=0; for(const e of own) if(!Number.isInteger(e.port)){ while(taken.has(p)) p++; e.port=p; taken.add(p); }
+      let hasDefault=false;      // at most one edge can leave from the fixed "default" dot
+      for(const e of own){
+        if(e.port==='default' && !hasDefault){ hasDefault=true; continue; }
+        if(Number.isInteger(e.port) && !taken.has(e.port)) taken.add(e.port); else delete e.port;
+      }
+      let p=0; for(const e of own) if(e.port!=='default' && !Number.isInteger(e.port)){ while(taken.has(p)) p++; e.port=p; taken.add(p); }
       ensureCases(n);
     }
   }
@@ -793,20 +802,24 @@
     const sl=switchSlots(n), used=new Set(state.edges.filter(e=>e.from===n.id).map(e=>e.port));
     const sig=sl.map(p=>p+(used.has(p)?'u':'f')).join(',');
     if(el._sig===sig) return; el._sig=sig;
-    el.querySelectorAll('.port.out').forEach(x=>x.remove());
+    el.querySelectorAll('.port.out,.plabel').forEach(x=>x.remove());
     const h=sizeOf(n).h; el.style.height=h+'px';
     sl.forEach((p,i)=>{
       const d=document.createElement('div');
-      d.className='port out '+(used.has(p)?'used':'free'); d.dataset.side='out'; d.dataset.port=p;
-      d.title=used.has(p)?'Output already connected':'Drag from this dot to connect another node';
-      d.style.top=(h/2+(i-(sl.length-1)/2)*PORT_STEP)+'px';
+      const dflt=p==='default', top=h/2+(i-(sl.length-1)/2)*PORT_STEP;
+      d.className='port out '+(used.has(p)?'used':'free')+(dflt?' dflt':''); d.dataset.side='out'; d.dataset.port=p;
+      d.title=dflt ? (used.has(p)?'Default output already connected':'Default output — taken when no case matches. Drag from this dot to connect a node')
+                   : (used.has(p)?'Output already connected':'Drag from this dot to connect another node');
+      d.style.top=top+'px';
       el.appendChild(d);
+      if(dflt){ const lb=document.createElement('div'); lb.className='plabel pl-dflt'; lb.textContent='default'; lb.style.top=(top-7)+'px'; el.appendChild(lb); }
     });
   }
 
   /** Label shown on an edge leaving a Switch: "label = value" of the matching case. */
   function edgeLabel(e){
     const s=byId(e.from);
+    if(s && s.type==='switch' && e.port==='default') return {text:'default', empty:false, dflt:true};
     if(!s || s.type!=='switch' || !Number.isInteger(e.port)) return null;
     const c=s.meta.cases[e.port];
     let t=c ? [c.label,c.value].map(x=>String(x??'').trim()).filter(Boolean).join(' = ') : '';
@@ -891,10 +904,10 @@
       const node=byId(port.closest('.node').dataset.id);
       const side=port.dataset.side;       // 'in' | 'out' (done) | 'loop'
       if(node.type==='switch' && side==='out' && port.classList.contains('used')){   // each dot connects to only 1 node
-        toast('This output is already connected to a node.\nDrag from the empty dot below to add another.','err');
+        toast(port.dataset.port==='default' ? 'The default output is already connected to a node.' : 'This output is already connected to a node.\nDrag from the empty dot below to add another.','err');
         select({kind:'node',id:node.id},'hide'); ev.preventDefault(); return;
       }
-      const pnum=port.dataset.port!=null ? Number(port.dataset.port) : undefined;
+      const pnum=port.dataset.port==='default' ? 'default' : port.dataset.port!=null ? Number(port.dataset.port) : undefined;
       const p=portPos(node,side,pnum);
       conn={from:node.id, side, port:pnum, p};
       document.body.classList.add('connecting');
@@ -1143,10 +1156,11 @@
     const cy=260, gapX=104, rowH=NODE_H+LABEL_ROOM+20;
     let maxY=cy;
     for(const [col,list] of Object.entries(cols)){
-      const swIn=n=>state.edges.find(e=>Number.isInteger(e.port) && e.to===n.id);   // the edge into n that starts from a Switch dot
+      const swIn=n=>state.edges.find(e=>e.port!=null && e.to===n.id);   // the edge into n that starts from a Switch dot
+      const rank=e=>e.port==='default' ? Infinity : e.port;               // the default dot is the last one
       list.sort((a,b)=>{
         const ea=swIn(a), eb=swIn(b);
-        if(ea && eb && ea.from===eb.from) return ea.port-eb.port;       // same Switch: ordered by output dot
+        if(ea && eb && ea.from===eb.from) return ea.port===eb.port ? 0 : rank(ea)<rank(eb) ? -1 : 1;       // same Switch: ordered by output dot
         return (loopOf(a)?1:0)-(loopOf(b)?1:0) || a.y-b.y;               // nodes running inside a loop go lower (the "body" port is at the bottom)
       });
       list.forEach((n,i)=>{ n.x=60+col*(NODE_W+gapX); n.y=Math.round(cy+(i-(list.length-1)/2)*rowH-NODE_H/2); maxY=Math.max(maxY,n.y); });
@@ -1403,12 +1417,12 @@
     return d;
   }
 
-  /** SourceHandle / TargetHandle of an edge. Loop: body (into the loop body) · completed (out of the loop) · continue (child node back to the Loop). Switch: output-N. */
+  /** SourceHandle / TargetHandle of an edge. Loop: body (into the loop body) · completed (out of the loop) · continue (child node back to the Loop). Switch: output-N, or "default" for the fixed default dot. */
   function edgeHandles(e){
     const s=byId(e.from), d=byId(e.to);
     if(s && s.type==='loop') return {src: inBody(s,d)?'body':'completed', tgt:null};
     if(d && d.type==='loop' && inBody(d,s)) return {src:null, tgt:'continue'};
-    return {src: Number.isInteger(e.port) ? 'output-'+e.port : null, tgt:null};
+    return {src: e.port==='default' ? 'default' : Number.isInteger(e.port) ? 'output-'+e.port : null, tgt:null};
   }
 
   function buildDefinition(){
@@ -1444,7 +1458,9 @@
       if(byId(from)&&byId(to)&&!state.edges.some(x=>x.from===from&&x.to===to)){
         const edge={id:e.EdgeId??e.edgeId??`edge-${from}-${to}`, from, to};
         const sh=String(e.SourceHandle??e.sourceHandle??''), th=String(e.TargetHandle??e.targetHandle??'').toLowerCase();
-        const hm=/(\d+)$/.exec(sh); if(hm) edge.port=Number(hm[1]);
+        const hm=/(\d+)$/.exec(sh);
+        if(byId(from).type==='switch' && sh.toLowerCase()==='default') edge.port='default';
+        else if(hm) edge.port=Number(hm[1]);
         // Loop: SourceHandle "body" / TargetHandle "continue" tell us which nodes belong to the loop body
         const fn=byId(from), tn=byId(to);
         if(fn.type==='loop' && sh.toLowerCase()==='body' && !fn.meta.bodyNodeIds.includes(to)) fn.meta.bodyNodeIds.push(to);
@@ -1608,6 +1624,10 @@
         if(pendingFocus && pendingFocus.id===n.id && pendingFocus.idx===i){ pendingFocus=null; setTimeout(()=>li.focus(),0); }
       });
       box.append(h('button',{class:'addbtn',onclick:()=>{ m.cases.push({label:'',value:''}); draw(); commit(); }},'+ Add case'));
+      const de=state.edges.find(e=>e.from===n.id && e.port==='default'), dt=de && byId(de.to);
+      box.append(h('div',{style:'margin-top:10px;padding:7px 9px;border:1px solid var(--warn);border-radius:8px;background:#fffaf0;font-size:12px'},
+        h('b',{},'default'),' — fixed output (SourceHandle "default"), used when no case matches',
+        h('div',{class:'note'},dt ? `default → ${dt.name}` : 'Not connected — drag from the orange "default" dot at the bottom of the node')));
     };
     draw(); return box;
   }
@@ -1775,7 +1795,7 @@
             lbl('defaultCase',tin(m,'defaultCase',{ph:'(optional) default branch'}))]),
           sec('cases',[
             casesEditor(n),
-            h('small',{class:'note'},'Drag from the empty dot of the Switch to a node → a new case is added automatically; fill in its label + match value, both are shown on the edge. Case i ↔ SourceHandle output-i.'),
+            h('small',{class:'note'},'Drag from the empty dot of the Switch to a node → a new case is added automatically; fill in its label + match value, both are shown on the edge. Case i ↔ SourceHandle output-i. The orange "default" dot at the bottom is always there (SourceHandle "default").'),
             h('small',{class:'note'},'No JSON sample exists for this node — the structure is a guess; adjust it if your backend differs.')]));
         break;
 
