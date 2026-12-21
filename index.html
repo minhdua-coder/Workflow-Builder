@@ -84,6 +84,7 @@
   .edge{fill:none; stroke:var(--ch-300); stroke-width:2.2; transition:stroke .15s}
   .edge.selected{stroke:var(--accent); stroke-width:3}
   .edge.backward{stroke:var(--bad); stroke-dasharray:6 5}
+  .edge-lbl{fill:var(--muted); font:600 10px system-ui; text-anchor:middle; pointer-events:none}
   .edge-hit{fill:none; stroke:transparent; stroke-width:18; pointer-events:stroke; cursor:pointer}
   .edge-hit:hover + .edge{stroke:var(--accent)}
   .edge-del circle{fill:#fff; stroke:var(--accent); stroke-width:1.5}
@@ -553,8 +554,8 @@
         `<div class="ic">${cfg.icon}</div>` +
         `<div class="lbl"><b></b><small>${cfg.sub}</small></div>` +
         '<button class="del" title="Xóa node">×</button>' +
-        '<div class="port out" data-side="out" title="done — chạy tiếp sau khi lặp xong"></div><span class="plabel pl-done">done</span>' +
-        '<div class="port loopout" data-side="loop" title="loop — nối tới node chạy trong mỗi vòng"></div><span class="plabel pl-loop">loop</span>';
+        '<div class="port out" data-side="out" title="completed — chạy tiếp sau khi lặp xong"></div><span class="plabel pl-done">completed</span>' +
+        '<div class="port loopout" data-side="loop" title="body — nối tới node chạy trong mỗi vòng"></div><span class="plabel pl-loop">body</span>';
     } else el.innerHTML =
       (n.type!=='start' ? '<div class="port in" data-side="in"></div>' : '') +
       `<div class="ic">${cfg.icon}</div>` +
@@ -598,7 +599,7 @@
     if(!pair && state.edges.some(e=>e.from===dstId&&e.to===srcId)) return 'Đã có cạnh theo chiều ngược lại';
     if(s.type==='loop' && !inBody(d,s)){            // mỗi đầu ra của Loop chỉ nối tới 1 node: loop (tới node con) · done (tới node tiếp theo)
       const kind=inBody(s,d)?'loop':'done';
-      if(loopOutCount(s,kind)>=1) return `Cổng ${kind} của Loop chỉ nối được tới 1 node`;
+      if(loopOutCount(s,kind)>=1) return `Cổng ${kind==='loop'?'body':'completed'} của Loop chỉ nối được tới 1 node`;
     }
     if(inBody(d,s)) return null;                    // node con → Loop = đường quay lại (được phép đi ngược)
     if(!(d.x >= s.x + widthOf(s) + MIN_GAP)) return 'Cạnh chỉ được nối từ TRÁI sang PHẢI\n(đặt node đích nằm bên phải node nguồn)';
@@ -668,6 +669,9 @@
           const tt=svgEl('title'); tt.textContent='Kéo lên/xuống để chỉnh đường quay lại · bấm đúp để tự động'; hd.append(tt);
           g.append(hd);
         }
+      }
+      if(ret){   // nhãn cho đường quay lại Loop (TargetHandle = continue)
+        const lt=svgEl('text',{class:'edge-lbl',x:(rg.xl+rg.xr)/2,y:rg.yb-6}); lt.textContent='continue'; g.append(lt);
       }
       gEdges.appendChild(g);
     }
@@ -792,10 +796,10 @@
   /** Kéo từ cổng "loop" tới một node thường nằm trong khung → coi như node đó thuộc body (ghi nhận khi thả). */
   function connectError(s,d){
     const l=byId(s), c=byId(d);
-    if(conn && conn.side==='out' && l && c && l.type==='loop' && inBody(l,c)) return 'Node này nằm trong vòng lặp — hãy nối từ cổng loop (chấm dưới)';
-    if(conn && conn.side==='loop' && l && c && l.type==='loop' && loopOutCount(l,'loop')>=1) return 'Cổng loop của Loop chỉ nối được tới 1 node';
+    if(conn && conn.side==='out' && l && c && l.type==='loop' && inBody(l,c)) return 'Node này nằm trong vòng lặp — hãy nối từ cổng body (chấm dưới)';
+    if(conn && conn.side==='loop' && l && c && l.type==='loop' && loopOutCount(l,'loop')>=1) return 'Cổng body của Loop chỉ nối được tới 1 node';
     if(conn && conn.side==='loop' && l && c && l.type==='loop' && !inBody(l,c)){
-      if(c.type==='loop'||TYPES[c.type].fixed) return 'Cổng loop chỉ nối được tới node thường (không phải Start / End / Loop)';
+      if(c.type==='loop'||TYPES[c.type].fixed) return 'Cổng body chỉ nối được tới node thường (không phải Start / End / Loop)';
       if(loopOf(c)) return 'Node này đã thuộc một Loop khác';
       if(state.edges.some(e=>e.from===s&&e.to===d)) return 'Hai node này đã được nối';
       if(!(c.x >= l.x + NODE_W + MIN_GAP)) return 'Cạnh chỉ được nối từ TRÁI sang PHẢI\n(đặt node đích nằm bên phải node nguồn)';
@@ -1045,7 +1049,7 @@
       case 'http'  : return {url:'', method:'GET', headers:[], queryBindings:[], body:'', responsePath:'$',
                              executionPolicy:{maxRetries:2, retryDelayMs:100}, globalOutputs:[]};
       case 'agent' : return {outputSchema:newSchema('agent.output',false), bindingMode:'reference', agentId:'', agentRevisionNo:1};
-      case 'loop'  : return {mode:'SequentialForEach', collectionPath:'$.data', itemAlias:'item', indexAlias:'index', maxIterations:100, bodyNodeIds:[]};
+      case 'loop'  : return {mode:'SequentialForEach', collectionPath:'$.data', itemAlias:'item', indexAlias:'index', maxIterations:100, continueOnIterationError:false, bodyNodeIds:[]};
       case 'tool'  : return {toolRegistryId:'', argumentBindings:[]};
       case 'setvar': return {variables:[]};
       case 'switch': return {expressionPath:'', cases:[], defaultCase:''};
@@ -1091,7 +1095,7 @@
         break;
       case 'http':
         md={url:m.url, method:m.method, headers:m.headers.filter(h=>h.name.trim()).map(h=>({name:h.name,value:h.value}))};
-        if(m.queryBindings.length) md.queryBindings=kvToObj(m.queryBindings);
+        md.queryBindings=kvToObj(m.queryBindings);   // luôn xuất, {} khi rỗng
         if(m.method!=='GET' && m.body.trim()){
           try{ md.body=JSON.parse(m.body); }catch(e){ throw new Error(`"${n.id}": body không phải JSON hợp lệ`); }
         }
@@ -1104,7 +1108,7 @@
         break;
       case 'loop':
         md={mode:m.mode, collectionPath:m.collectionPath, itemAlias:m.itemAlias, indexAlias:m.indexAlias,
-            maxIterations:Number(m.maxIterations)||0, bodyNodeIds:[...m.bodyNodeIds]};
+            maxIterations:Number(m.maxIterations)||0, continueOnIterationError:!!m.continueOnIterationError, bodyNodeIds:[...m.bodyNodeIds]};
         break;
       case 'tool':
         md={toolRegistryId:m.toolRegistryId, argumentBindings:kvToObj(m.argumentBindings)};
@@ -1144,7 +1148,8 @@
           agentId:md.agentId||'', agentRevisionNo:md.agentRevisionNo??1}); break;
       case 'loop':
         Object.assign(d,{mode:md.mode||d.mode, collectionPath:md.collectionPath||'', itemAlias:md.itemAlias||'', indexAlias:md.indexAlias||'',
-          maxIterations:md.maxIterations??100, bodyNodeIds:[...(md.bodyNodeIds||[])]}); break;
+          maxIterations:md.maxIterations??100, continueOnIterationError:md.continueOnIterationError===true||md.continueOnIterationError==='true',
+          bodyNodeIds:[...(md.bodyNodeIds||[])]}); break;
       case 'tool':
         Object.assign(d,{toolRegistryId:md.toolRegistryId||'', argumentBindings:objToKv(md.argumentBindings)}); break;
       case 'setvar':
@@ -1155,14 +1160,22 @@
     return d;
   }
 
+  /** SourceHandle / TargetHandle của cạnh. Loop: body (vào thân vòng lặp) · completed (ra khỏi vòng lặp) · continue (node con quay lại Loop). Switch: output-N. */
+  function edgeHandles(e){
+    const s=byId(e.from), d=byId(e.to);
+    if(s && s.type==='loop') return {src: inBody(s,d)?'body':'completed', tgt:null};
+    if(d && d.type==='loop' && inBody(d,s)) return {src:null, tgt:'continue'};
+    return {src: Number.isInteger(e.port) ? 'output-'+e.port : null, tgt:null};
+  }
+
   function buildDefinition(){
     const v=state.view;
     return {workflowDefinition:{
       version:'2.0',
       viewport:{x:Math.round(v.x), y:Math.round(v.y), zoom:+v.k.toFixed(2)},
       nodes:state.nodes.map(nodeToJson),
-      edges:state.edges.map(e=>({EdgeId:e.id, EdgeType:'balanced', SourceNodeId:e.from, TargetNodeId:e.to,
-        SourceHandle: Number.isInteger(e.port) ? 'output-'+e.port : null, TargetHandle:null}))   // Switch: SourceHandle cho biết đầu ra nào (output-0, output-1…)
+      edges:state.edges.map(e=>{ const h=edgeHandles(e);   // Switch: output-0, output-1… · Loop: body / completed / continue
+        return {EdgeId:e.id, EdgeType:'balanced', SourceNodeId:e.from, TargetNodeId:e.to, SourceHandle:h.src, TargetHandle:h.tgt}; })
     }};
   }
 
@@ -1187,7 +1200,12 @@
       const from=e.SourceNodeId??e.sourceNodeId, to=e.TargetNodeId??e.targetNodeId;
       if(byId(from)&&byId(to)&&!state.edges.some(x=>x.from===from&&x.to===to)){
         const edge={id:e.EdgeId??e.edgeId??`edge-${from}-${to}`, from, to};
-        const hm=/(\d+)$/.exec(String(e.SourceHandle??e.sourceHandle??'')); if(hm) edge.port=Number(hm[1]);
+        const sh=String(e.SourceHandle??e.sourceHandle??''), th=String(e.TargetHandle??e.targetHandle??'').toLowerCase();
+        const hm=/(\d+)$/.exec(sh); if(hm) edge.port=Number(hm[1]);
+        // Loop: SourceHandle "body" / TargetHandle "continue" cho biết node con thuộc thân vòng lặp
+        const fn=byId(from), tn=byId(to);
+        if(fn.type==='loop' && sh.toLowerCase()==='body' && !fn.meta.bodyNodeIds.includes(to)) fn.meta.bodyNodeIds.push(to);
+        if(tn.type==='loop' && th==='continue' && !tn.meta.bodyNodeIds.includes(from)) tn.meta.bodyNodeIds.push(from);
         state.edges.push(edge);
       }
     }
@@ -1411,7 +1429,8 @@
             lbl('mode',tin(m,'mode',{list:'loopModes'})),
             lbl('collectionPath',tin(m,'collectionPath',{ph:'$.data'}),'JSONPath tới mảng cần lặp'),
             h('div',{class:'grid2'}, lbl('itemAlias',tin(m,'itemAlias')), lbl('indexAlias',tin(m,'indexAlias'))),
-            lbl('maxIterations',tin(m,'maxIterations',{number:true,min:1}))]),
+            lbl('maxIterations',tin(m,'maxIterations',{number:true,min:1})),
+            chk(m,'continueOnIterationError','continueOnIterationError — vòng lặp lỗi thì bỏ qua và chạy tiếp (true/false)')]),
           sec('bodyNodeIds — node chạy trong mỗi vòng',pick),
           h('datalist',{id:'loopModes'},h('option',{value:'SequentialForEach'})));
         break; }
