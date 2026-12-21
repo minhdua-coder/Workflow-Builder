@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="vi">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Workflow Builder</title>
 <style>
-  /* AIA Qi Design System — design.aia.com (Colour: digital red 500, digital charcoal tints, secondary salmon/purple/warm grey; Spacing: lưới mềm 4px) */
+  /* AIA Qi Design System — design.aia.com (Colour: digital red 500, digital charcoal tints, secondary salmon/purple/warm grey; Spacing: soft 4px grid) */
   :root{
     --red-500:#e00842; --red-600:#b30635; --red-700:#860528;
     --ch-50:#f5f6f7; --ch-100:#ebeced; --ch-200:#d6d8da; --ch-300:#adb1b5; --ch-400:#858b91; --ch-500:#666e75; --ch-600:#333d47; --ch-800:#1f252b;
@@ -101,7 +101,7 @@
   .edge-handle:hover rect{fill:var(--accent)} .edge-handle:hover text{fill:#fff}
   .preview{fill:none; stroke:var(--accent); stroke-width:2.4; stroke-dasharray:7 6; pointer-events:none}
   .preview.bad{stroke:var(--bad)}
-  /* hiệu ứng băng truyền: dashoffset giảm dần → vạch trượt theo hướng vẽ path (nguồn → đích) */
+  /* conveyor-belt effect: dashoffset decreases → dashes slide along the path direction (source → target) */
   .edge-flow{
     fill:none; stroke:var(--red-500); stroke-width:2.2; stroke-dasharray:6 10; opacity:.85; pointer-events:none;
     animation:flow .7s linear infinite;
@@ -111,7 +111,7 @@
   @media (prefers-reduced-motion:reduce){ .edge-flow{animation:none} }
 
   /* nodes */
-  /* node kiểu n8n: ô vuông bo góc chứa icon, nhãn + mô tả nằm bên dưới */
+  /* n8n-style node: rounded square holding the icon, label + description underneath */
   .node{
     --c:#64748b;
     position:absolute; width:64px; height:64px; display:grid; place-items:center;
@@ -138,15 +138,15 @@
   }
   .node .lbl small{display:block; color:var(--muted); font-size:10.5px; margin-top:1px}
   .node.selected .lbl b{color:var(--c)}
-  /* Switch: nhiều chấm đầu ra — chấm đã nối đặc, chấm trống rỗng (kéo để nối thêm) */
+  /* Switch: several output dots — connected dots are solid, the empty dot is hollow (drag to connect more) */
   .node .port.out.used{background:var(--ch-300)}
   .node .port.out.free{border-style:dashed}
-  /* Loop (ForEach): node nhỏ, đầu ra "done" (trên) và "loop" (dưới) nằm bên phải, có nhãn */
+  /* Loop (ForEach): small node; the "completed" (top) and "body" (bottom) outputs sit on the right and are labelled */
   .node.loop .port.out{top:18px}
   .node.loop .port.loopout{right:-8px; left:auto; top:46px}
   .node .plabel{position:absolute; left:calc(100% + 11px); font-size:10px; line-height:14px; color:var(--muted); pointer-events:none; letter-spacing:.2px}
   .node .pl-done{top:11px} .node .pl-loop{top:39px}
-  /* Start = trigger: đầu trái tròn; End: đầu phải tròn */
+  /* Start = trigger: rounded left end; End: rounded right end */
   .node.t-start{border-radius:32px 14px 14px 32px}
   .node.t-end{border-radius:14px 32px 32px 14px}
   .node.warn{border-color:var(--warn); box-shadow:0 0 0 4px rgba(217,119,6,.2)}
@@ -164,7 +164,7 @@
     background:#fff; border:2.5px solid var(--ch-300); cursor:crosshair; z-index:3;
     opacity:1; transform:scale(.55); transition:opacity .15s, transform .15s, box-shadow .15s, background .15s, border-color .15s;
   }
-  .port::after{content:""; position:absolute; inset:-9px; border-radius:50%}   /* vùng bấm rộng hơn */
+  .port::after{content:""; position:absolute; inset:-9px; border-radius:50%}   /* larger hit area */
   .port.in{left:-8px} .port.out{right:-8px}
   .node:hover .port, .node.selected .port{
     opacity:1; transform:scale(1); border-color:var(--c);
@@ -198,7 +198,7 @@
   #wfName:hover{border-color:var(--line); background:#fafbfe}
   #wfName:focus{outline:2px solid color-mix(in srgb,var(--accent) 30%,transparent); border-color:var(--accent); background:#fff}
 
-  /* ---------- Thư viện workflow ---------- */
+  /* ---------- Workflow library ---------- */
   #lib{position:fixed; inset:0; z-index:100; background:rgba(20,25,45,.45); display:grid; place-items:center; padding:16px}
   #libCard{width:min(620px,100%); max-height:min(640px,90vh); background:var(--panel); border-radius:16px; display:flex; flex-direction:column;
     box-shadow:0 30px 80px -20px rgba(0,0,0,.5); overflow:hidden}
@@ -219,7 +219,7 @@
   .wfact{display:flex; gap:6px; flex:none}
   @media (max-width:600px){ .wfrow{flex-wrap:wrap} .wfact{width:100%} }
 
-  /* ---------- Nhập JSON (dán hoặc chọn file) ---------- */
+  /* ---------- Import JSON (paste or choose a file) ---------- */
   #imp{position:fixed; inset:0; z-index:100; background:rgba(20,25,45,.45); display:grid; place-items:center; padding:16px}
   #imp[hidden]{display:none}
   #impCard{width:min(680px,100%); max-height:90vh; background:var(--panel); border-radius:16px; display:flex; flex-direction:column;
@@ -242,7 +242,31 @@
   #toast.show{opacity:1; transform:translate(-50%,0)}
   #toast.ok{background:#14532d} #toast.err{background:#7f1d1d}
 
-  /* ---------- Panel cấu hình node ---------- */
+  /* ---------- Export JSON (view / copy / download) ---------- */
+  #exp{position:fixed; inset:0; z-index:100; background:rgba(20,25,45,.45); display:grid; place-items:center; padding:16px}
+  #exp[hidden]{display:none}
+  #expCard{width:min(680px,100%); max-height:90vh; background:var(--panel); border-radius:16px; display:flex; flex-direction:column;
+    box-shadow:0 30px 80px -20px rgba(0,0,0,.5); overflow:hidden}
+  #expHead{display:flex; align-items:center; padding:14px 16px; border-bottom:1px solid var(--line)}
+  #expHead b{font-size:15px}
+  #expHead .btn{margin-left:auto; padding:2px 10px; font-size:18px; line-height:1.2}
+  #expBody{display:flex; flex-direction:column; gap:8px; padding:14px 16px}
+  #expText{width:100%; height:300px; resize:vertical; font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; padding:10px; border:1px solid var(--line); border-radius:10px;
+    user-select:text; -webkit-user-select:text; background:#fff; color:var(--text)}
+  #expText:focus{outline:2px solid color-mix(in srgb,var(--accent) 30%,transparent); border-color:var(--accent)}
+  #expMsg{color:var(--muted); font-size:12px; min-height:16px; white-space:pre-wrap}
+  #expFoot{display:flex; gap:8px; align-items:center; padding:12px 16px; border-top:1px solid var(--line)}
+  #expFoot .sp{flex:1}
+  #toast{
+    position:absolute; left:50%; top:16px; transform:translate(-50%,-12px); opacity:0; pointer-events:none;
+    background:#1e2330; color:#fff; padding:9px 14px; border-radius:11px; font-size:13px; max-width:80%;
+    box-shadow:0 10px 30px -10px rgba(0,0,0,.5); transition:all .22s; z-index:50; white-space:pre-line; text-align:center;
+  }
+  #toast.show{opacity:1; transform:translate(-50%,0)}
+  #toast.ok{background:#14532d} #toast.err{background:#7f1d1d}
+
+
+  /* ---------- Node config panel ---------- */
   [hidden]{display:none !important}
   #app{position:relative}
   #panel{
@@ -288,9 +312,9 @@
   .sub > small{display:block; color:var(--muted); font-size:11px; margin-bottom:4px}
   .pick{display:flex; flex-direction:column; gap:4px; max-height:180px; overflow:auto}
   .pick label{display:flex; gap:7px; align-items:center; font-size:12.5px; padding:4px 6px; border:1px solid var(--line); border-radius:8px; cursor:pointer}
-  #jsonPrev{margin:6px 0 0; padding:10px; background:#0f172a; color:#e2e8f0; border-radius:10px; font:11px/1.5 ui-monospace,Consolas,monospace;
-    max-height:300px; overflow:auto; white-space:pre; user-select:text; -webkit-user-select:text}
-  #jsonPrev.err{color:#fca5a5; white-space:pre-wrap}
+  #panel #jsonEdit{margin:6px 0 0; min-height:240px; font:11.5px/1.5 ui-monospace,Consolas,monospace}
+  .jsonbar{display:flex; gap:8px; justify-content:flex-end; margin-top:8px}
+  #jsonErr{min-height:14px; white-space:pre-wrap} #jsonErr.err{color:#b30635} #jsonErr.ok{color:#15803d}
 
   @media (max-width:1100px){
     #panel{position:absolute; right:0; top:0; bottom:0; box-shadow:-14px 0 30px -18px rgba(0,0,0,.35)}
@@ -306,29 +330,30 @@
 
 <header>
   <h1 title="Workflow Builder">⚙️</h1>
-  <input id="wfName" type="text" spellcheck="false" maxlength="80" placeholder="Tên workflow" title="Đặt tên workflow (tự động lưu)">
+  <input id="wfName" type="text" spellcheck="false" maxlength="80" placeholder="Workflow name" title="Rename the workflow (auto-saved)">
   <span class="stat" id="stat"></span>
   <span class="spacer"></span>
-  <button class="btn" id="btnLib" title="Danh sách workflow đã lưu">📂 Workflows</button>
-  <button class="btn" id="btnNew" title="Tạo workflow mới (workflow hiện tại đã được tự lưu)">＋ Mới</button>
-  <button class="btn" id="btnImport" title="Nhập workflow bằng cách dán JSON hoặc chọn file (định dạng workflowDefinition)">Nhập JSON</button>
+  <button class="btn" id="btnLib" title="Saved workflows">📂 Workflows</button>
+  <button class="btn" id="btnNew" title="Create a new workflow (the current one is auto-saved)">＋ New</button>
+  <button class="btn" id="btnImport" title="Import a workflow by pasting JSON or choosing a file (workflowDefinition format)">Import JSON</button>
   <input type="file" id="fileImport" accept=".json,application/json" hidden>
-  <button class="btn" id="btnExport" title="Tải workflow dạng JSON (workflowDefinition)">Xuất JSON</button>
-  <button class="btn danger" id="btnClear">Làm mới</button>
-  <button class="btn primary" id="btnValidate">✓ Kiểm tra</button>
+  <button class="btn" id="btnExport" title="View, copy or download the workflow JSON (workflowDefinition)">Export JSON</button>
+  <button class="btn danger" id="btnClear">Reset</button>
+  <button class="btn primary" id="btnValidate">✓ Validate</button>
 </header>
 
 <div id="app">
   <aside>
-    <h2>Thành phần</h2>
+    <h2>Components</h2>
     <div id="palette"></div>
     <div class="tip">
-      <b>Cách dùng</b><br>
-      • Kéo thả (hoặc bấm) một thành phần vào màn hình.<br>
-      • Rê chuột lên node → hiện chấm sáng ở 2 bên.<br>
-      • Kéo từ chấm này sang node khác để nối.<br>
-      • <b>Bấm vào node</b> để mở panel cấu hình.<br>
-      • Chọn rồi nhấn <kbd>Delete</kbd> để xóa.
+      <b>How to use</b><br>
+      • Drag (or click) a component onto the canvas.<br>
+      • Hover a node → glowing dots appear on both sides.<br>
+      • Drag from a dot to another node to connect them.<br>
+      • <b>Click a node</b> to open its config panel.<br>
+      • Select, then press <kbd>Delete</kbd> to remove.<br>
+      • <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicates the selected node.
     </div>
   </aside>
 
@@ -345,10 +370,10 @@
       </svg>
       <div id="nodes"></div>
     </div>
-    <div id="hint">Luồng bắt đầu từ <b>Start</b> (bắt buộc), <b>End</b> là tùy chọn</div>
+    <div id="hint">The flow starts at <b>Start</b> (required); <b>End</b> is optional</div>
     <div id="tools">
-      <button class="btn" id="btnFit" title="Thu phóng vừa màn hình">Căn giữa</button>
-      <button class="btn" id="btnLayout" title="Tự sắp xếp trái → phải">Sắp xếp</button>
+      <button class="btn" id="btnFit" title="Zoom to fit the canvas">Fit</button>
+      <button class="btn" id="btnLayout" title="Auto-arrange the nodes">Arrange</button>
       <div id="zoomInfo">100%</div>
     </div>
     <div id="toast"></div>
@@ -357,36 +382,52 @@
   <section id="panel" hidden>
     <div id="panelHead">
       <div class="ic" id="panelIc"></div>
-      <div><b id="panelTitle"></b><small>Cấu hình node</small></div>
-      <button class="btn" id="panelDup" title="Nhân bản node (Ctrl+D)" style="font-size:12px;padding:5px 10px">Nhân bản</button>
-      <button class="btn" id="panelClose" title="Đóng (Esc)" style="margin-left:0">×</button>
+      <div><b id="panelTitle"></b><small>Node config</small></div>
+      <button class="btn" id="panelDup" title="Duplicate node (Ctrl+D)" style="font-size:12px;padding:5px 10px">Duplicate</button>
+      <button class="btn" id="panelClose" title="Close (Esc)" style="margin-left:0">×</button>
     </div>
     <div id="panelBody"></div>
   </section>
 </div>
 
+<div id="exp" hidden>
+  <div id="expCard" role="dialog" aria-label="Export workflow JSON">
+    <div id="expHead"><b>Export workflow JSON</b><button class="btn" id="expClose" title="Close (Esc)">×</button></div>
+    <div id="expBody">
+      <textarea id="expText" readonly spellcheck="false"></textarea>
+      <div id="expMsg"></div>
+    </div>
+    <div id="expFoot">
+      <button class="btn" id="expDownload" title="Save as a .json file">Download .json</button>
+      <span class="sp"></span>
+      <button class="btn" id="expDone">Close</button>
+      <button class="btn primary" id="expCopy">Copy JSON</button>
+    </div>
+  </div>
+</div>
+
 <div id="imp" hidden>
-  <div id="impCard" role="dialog" aria-label="Nhập workflow từ JSON">
-    <div id="impHead"><b>Nhập workflow từ JSON</b><button class="btn" id="impClose" title="Đóng (Esc)">×</button></div>
+  <div id="impCard" role="dialog" aria-label="Import workflow from JSON">
+    <div id="impHead"><b>Import workflow from JSON</b><button class="btn" id="impClose" title="Close (Esc)">×</button></div>
     <div id="impBody">
-      <textarea id="impText" spellcheck="false" placeholder="Dán JSON workflow vào đây (Ctrl/Cmd+V) — định dạng workflowDefinition hoặc { nodes, edges }…"></textarea>
+      <textarea id="impText" spellcheck="false" placeholder="Paste workflow JSON here (Ctrl/Cmd+V) — workflowDefinition or { nodes, edges } format…"></textarea>
       <div id="impErr"></div>
     </div>
     <div id="impFoot">
-      <button class="btn" id="impFile" title="Chọn file .json thay vì dán">Chọn file…</button>
+      <button class="btn" id="impFile" title="Choose a .json file instead of pasting">Choose file…</button>
       <span class="sp"></span>
-      <button class="btn" id="impCancel">Hủy</button>
-      <button class="btn primary" id="impGo" title="Ctrl/Cmd+Enter">Nhập</button>
+      <button class="btn" id="impCancel">Cancel</button>
+      <button class="btn primary" id="impGo" title="Ctrl/Cmd+Enter">Import</button>
     </div>
   </div>
 </div>
 
 <div id="lib" hidden>
-  <div id="libCard" role="dialog" aria-label="Danh sách workflow">
-    <div id="libHead"><b>Workflow của bạn</b><button class="btn" id="libClose" title="Đóng (Esc)">×</button></div>
+  <div id="libCard" role="dialog" aria-label="Workflow list">
+    <div id="libHead"><b>Your workflows</b><button class="btn" id="libClose" title="Close (Esc)">×</button></div>
     <div id="libTools">
-      <input id="libSearch" type="search" placeholder="Tìm theo tên…" spellcheck="false">
-      <button class="btn primary" id="libNew">＋ Workflow mới</button>
+      <input id="libSearch" type="search" placeholder="Search by name…" spellcheck="false">
+      <button class="btn primary" id="libNew">＋ New workflow</button>
     </div>
     <div id="libList"></div>
   </div>
@@ -394,30 +435,30 @@
 
 <script>
 (() => {
-  /* ===================== Cấu hình ===================== */
+  /* ===================== Config ===================== */
   const NODE_H = 64, NODE_W = 64;
-  // Loop (ForEach) là khung chứa: kích thước riêng, các node trong bodyNodeIds nằm gọn bên trong khung
-  const LABEL_ROOM = 44;      // chỗ cho nhãn dưới node
-  const PORT_STEP = 22;       // khoảng cách dọc giữa các chấm đầu ra của Switch
-  /** Switch: các chấm đầu ra theo thứ tự = các cổng đã nối (có cạnh) + 1 chấm trống ở cuối để nối thêm. */
+  // Loop (ForEach) is a container: it has its own size; nodes in bodyNodeIds sit inside the frame
+  const LABEL_ROOM = 44;      // room for the label under a node
+  const PORT_STEP = 22;       // vertical gap between the Switch output dots
+  /** Switch: output dots in order = connected ports (with an edge) + 1 empty dot to connect more. */
   function switchSlots(n){
     const used=[...new Set(state.edges.filter(e=>e.from===n.id && Number.isInteger(e.port)).map(e=>e.port))];
-    let p=0; while(used.includes(p)) p++;                 // chấm trống = cổng (case) nhỏ nhất chưa có cạnh
+    let p=0; while(used.includes(p)) p++;                 // empty dot = the smallest port (case) that has no edge yet
     return [...used,p].sort((a,b)=>a-b);
   }
   const nextPort = n => { const used=new Set(state.edges.filter(e=>e.from===n.id && Number.isInteger(e.port)).map(e=>e.port)); let p=0; while(used.has(p)) p++; return p; };
   const blankCase = c => !c || (!String(c.label??'').trim() && !String(c.value??'').trim());
-  /** Cạnh i ↔ case i (SourceHandle output-i). Đảm bảo có đủ case cho mọi cổng đang dùng. */
+  /** Edge i ↔ case i (SourceHandle output-i). Make sure every port in use has a case. */
   function ensureCases(n){
     const mx=Math.max(-1,...state.edges.filter(e=>e.from===n.id && Number.isInteger(e.port)).map(e=>e.port));
     while(n.meta.cases.length<=mx) n.meta.cases.push({label:'',value:''});
   }
-  /** Bỏ các case trống ở cuối danh sách khi không còn cạnh nào dùng chúng (sau khi xóa cạnh / node đích). */
+  /** Drop blank trailing cases that no edge uses any more (after an edge / target node is removed). */
   function trimCases(n){
     const inUse=i=>state.edges.some(e=>e.from===n.id && e.port===i);
     while(n.meta.cases.length && blankCase(n.meta.cases[n.meta.cases.length-1]) && !inUse(n.meta.cases.length-1)) n.meta.cases.pop();
   }
-  /** Xóa case i cùng cạnh của nó; các cổng sau đó dịch lên 1 để giữ nguyên quan hệ cạnh ↔ case. */
+  /** Remove case i with its edge; later ports shift down by 1 so edge ↔ case stays aligned. */
   function removeCase(n,i){
     state.edges=state.edges.filter(e=>!(e.from===n.id && e.port===i));
     state.edges.forEach(e=>{ if(e.from===n.id && Number.isInteger(e.port) && e.port>i) e.port--; });
@@ -426,9 +467,9 @@
   }
   const sizeOf = n => ({w:NODE_W, h: n && n.type==='switch' ? Math.max(NODE_H, switchSlots(n).length*PORT_STEP+20) : NODE_H});
   const widthOf = n => sizeOf(n).w;
-  const STORE = 'workflow-builder-v1';          // khóa cũ (1 workflow) — chỉ dùng để chuyển dữ liệu sang thư viện
-  const LIB_KEY = 'workflow-builder-lib-v1';    // thư viện nhiều workflow
-  const FLOW_PERIOD = 0.7;      // giây / một chu kỳ vạch chạy (khớp với CSS @keyframes flow)
+  const STORE = 'workflow-builder-v1';          // legacy key (single workflow) — only used to migrate data into the library
+  const LIB_KEY = 'workflow-builder-lib-v1';    // multi-workflow library
+  const FLOW_PERIOD = 0.7;      // seconds per dash cycle (matches the CSS @keyframes flow)
 
   const svgIcon = p => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
   const ICONS = {
@@ -442,22 +483,22 @@
     tool  : svgIcon('<path d="M14.7 6.3a4 4 0 0 0-5.3 5.1l-5.9 5.9a2 2 0 0 0 2.8 2.8l5.9-5.9a4 4 0 0 0 5.1-5.3l-2.5 2.5-2.4-.6-.6-2.4z"/>'),
   };
   const TYPES = {
-    // màu lấy từ bảng màu AIA: charcoal 600, digital red 500, purple 500/700, salmon 500/700, warm grey 500/600
-    start :{label:'Start',        sub:'Bắt đầu',        icon:ICONS.start,  color:'#333d47', fixed:true},
-    end   :{label:'End',          sub:'Kết thúc',       icon:ICONS.end,    color:'#e00842', fixed:true},
-    http  :{label:'HTTP',         sub:'Gọi API',        icon:ICONS.http,   color:'#5856d6'},
-    agent :{label:'Agent',        sub:'Tác tử AI',      icon:ICONS.agent,  color:'#e26276'},
-    setvar:{label:'Set Variable', sub:'Gán biến',       icon:ICONS.setvar, color:'#79736f'},
-    loop  :{label:'Loop',         sub:'Lặp dữ liệu',    icon:ICONS.loop,   color:'#4645ab'},
-    switch:{label:'Switch',       sub:'Rẽ nhánh',       icon:ICONS.switch, color:'#c64a67'},
-    tool  :{label:'Tool',         sub:'Công cụ',        icon:ICONS.tool,   color:'#666e75'},
+    // colors taken from the AIA palette: charcoal 600, digital red 500, purple 500/700, salmon 500/700, warm grey 500/600
+    start :{label:'Start',        sub:'Entry point',    icon:ICONS.start,  color:'#333d47', fixed:true},
+    end   :{label:'End',          sub:'Finish',         icon:ICONS.end,    color:'#e00842', fixed:true},
+    http  :{label:'HTTP',         sub:'Call an API',    icon:ICONS.http,   color:'#5856d6'},
+    agent :{label:'Agent',        sub:'AI agent',       icon:ICONS.agent,  color:'#e26276'},
+    setvar:{label:'Set Variable', sub:'Assign vars',    icon:ICONS.setvar, color:'#79736f'},
+    loop  :{label:'Loop',         sub:'Iterate',        icon:ICONS.loop,   color:'#4645ab'},
+    switch:{label:'Switch',       sub:'Branch',         icon:ICONS.switch, color:'#c64a67'},
+    tool  :{label:'Tool',         sub:'MCP tool',       icon:ICONS.tool,   color:'#666e75'},
   };
-  const PALETTE = ['http','agent','setvar','loop','switch','tool','end'];   // End có thể có nhiều node trong một workflow
+  const PALETTE = ['http','agent','setvar','loop','switch','tool','end'];   // a workflow can contain several End nodes
   // nodeType trong JSON (nodeCode = "workflow." + nodeType)
   const NODE_TYPE = {start:'start', end:'end', http:'http', agent:'agent', setvar:'set_variable', loop:'loop', switch:'switch', tool:'mcp_tool'};
   for(const k in TYPES) TYPES[k].nt = NODE_TYPE[k];
 
-  /* ===================== Trạng thái ===================== */
+  /* ===================== State ===================== */
   let state = { nodes:[], edges:[], view:{x:0,y:0,k:1}, seq:1, counters:{} };
   let selected = null;                // {kind:'node'|'edge', id}
   const els = new Map();              // nodeId -> element
@@ -467,7 +508,7 @@
   const SVGNS='http://www.w3.org/2000/svg';
   const svgEl=(t,a={})=>{const e=document.createElementNS(SVGNS,t);for(const k in a)e.setAttribute(k,a[k]);return e};
 
-  /* ===================== Tiện ích ===================== */
+  /* ===================== Utilities ===================== */
   const byId = id => state.nodes.find(n=>n.id===id);
   function toast(msg, kind=''){
     const t=$('#toast'); t.textContent=msg; t.className='show '+kind;
@@ -484,45 +525,45 @@
     canvas.style.backgroundSize=`${24*v.k}px ${24*v.k}px`;
     $('#zoomInfo').textContent=Math.round(v.k*100)+'%';
   }
-  /** Loop có 1 đầu vào (trái) và 2 đầu ra bên phải: "done" (trên) và "loop" (dưới → các node chạy trong mỗi vòng). */
+  /** Loop has 1 input (left) and 2 outputs on the right: "completed" (top) and "body" (bottom → nodes that run on each iteration). */
   function portPos(n,side,port){
     const x = side==='in' ? n.x : n.x+widthOf(n);
     if(n.type==='loop' && side!=='in') return {x, y:n.y+(side==='loop' ? NODE_H-18 : 18)};
-    if(n.type==='switch' && side==='out'){      // nhiều chấm ra, xếp dọc và căn giữa theo chiều cao node
+    if(n.type==='switch' && side==='out'){      // several output dots, stacked vertically and centered on the node height
       const sl=switchSlots(n); let i=sl.indexOf(port); if(i<0) i=sl.length-1;
       return {x, y:n.y+sizeOf(n).h/2+(i-(sl.length-1)/2)*PORT_STEP};
     }
     return {x, y:n.y+sizeOf(n).h/2};
   }
   const inBody=(l,c)=>!!l && l.type==='loop' && !!c && l.meta.bodyNodeIds.includes(c.id);
-  /** Hai đầu của cạnh. Loop → node con: đi từ cổng "loop". Node con → Loop: đường quay lại (ret) về cổng vào của Loop. */
+  /** Both ends of an edge. Loop → child node: leaves from the "body" port. Child node → Loop: return path (ret) into the Loop input. */
   function edgeEnds(s,d,e){
     let a=portPos(s,'out',e&&e.port), b=portPos(d,'in'), ret=false, flip=false;
     if(inBody(s,d)) a=portPos(s,'loop');
     if(inBody(d,s)) ret=true;
-    // Không bắt buộc đích nằm bên phải: tự chọn phía vào/ra. Nếu đích nằm bên trái nguồn thì đi từ mép trái nguồn tới mép phải đích.
-    const fixedSide=n=>n.type==='loop' || n.type==='switch';          // Loop / Switch có chấm cố định ở bên phải
+    // The target does not have to be on the right: the side is picked automatically. If the target is left of the source, go from the source's left edge to the target's right edge.
+    const fixedSide=n=>n.type==='loop' || n.type==='switch';          // Loop / Switch have fixed dots on the right
     if(!ret && !inBody(s,d) && !fixedSide(s) && !fixedSide(d)){
       const fa={x:s.x, y:a.y}, fb={x:d.x+widthOf(d), y:b.y};
       if(fa.x-fb.x > b.x-a.x){ a=fa; b=fb; flip=true; }
     }
     return {a,b,ret,flip};
   }
-  /** Đường quay lại kiểu n8n: từ node con đi ra, chạy ngược về bên trái Loop rồi lên cổng vào của Loop.
-   *  Đoạn ngang tự chọn độ cao để KHÔNG cắt node nào (đi dưới hoặc trên toàn bộ node trong vùng đi qua, chọn đường ngắn hơn);
-   *  người dùng có thể kéo tay thanh điều chỉnh khi chọn cạnh (e.routeY). */
+  /** n8n-style return path: leaves the child node, runs back to the left of the Loop, then up into the Loop input.
+   *  The horizontal run picks its height so it does NOT cross any node (below or above every node in range, whichever is shorter);
+   *  the user can drag the handle when the edge is selected (e.routeY). */
   function returnGeom(e,s,l,a,b){
     const xl=l.x-22, xr=a.x+14, lo=Math.min(xl,xr)-6, hi=Math.max(xl,xr)+6;
     let yb=e && Number.isFinite(e.routeY) ? e.routeY : null;
     if(yb==null){
       const inSpan=state.nodes.filter(n=>n.x-8<hi && n.x+widthOf(n)+8>lo);
-      const bottom=Math.max(...inSpan.map(n=>n.y+sizeOf(n).h+LABEL_ROOM))+16;      // dưới mọi node (kể cả nhãn)
-      const top=Math.min(...inSpan.map(n=>n.y))-16;                                  // trên mọi node
+      const bottom=Math.max(...inSpan.map(n=>n.y+sizeOf(n).h+LABEL_ROOM))+16;      // below every node (labels included)
+      const top=Math.min(...inSpan.map(n=>n.y))-16;                                  // above every node
       yb = (Math.abs(bottom-a.y)+Math.abs(bottom-b.y)) <= (Math.abs(a.y-top)+Math.abs(b.y-top)) ? bottom : top;
     }
     return {yb, xl, xr, pts:[[a.x,a.y],[xr,a.y],[xr,yb],[xl,yb],[xl,b.y],[b.x-2,b.y]]};
   }
-  /** Đường gấp khúc có bo góc bán kính r. */
+  /** Polyline with rounded corners of radius r. */
   function roundedPath(pts,r){
     let d=`M${pts[0][0]},${pts[0][1]}`;
     for(let i=1;i<pts.length-1;i++){
@@ -535,21 +576,21 @@
     const L=pts[pts.length-1]; return d+` L${L[0]},${L[1]}`;
   }
   const bez=(x1,y1,x2,y2)=>{const dx=Math.max(50,Math.abs(x2-x1)*.5);return `M${x1},${y1} C${x1+dx},${y1} ${x2-dx},${y2} ${x2},${y2}`};
-  const bezFlip=(x1,y1,x2,y2)=>{const dx=Math.max(50,Math.abs(x2-x1)*.5);return `M${x1},${y1} C${x1-dx},${y1} ${x2+dx},${y2} ${x2},${y2}`};   // đi từ mép trái sang mép phải (đích nằm bên trái)
+  const bezFlip=(x1,y1,x2,y2)=>{const dx=Math.max(50,Math.abs(x2-x1)*.5);return `M${x1},${y1} C${x1-dx},${y1} ${x2+dx},${y2} ${x2},${y2}`};   // from the left edge to the right edge (target is on the left)
 
-  /* thư viện: {currentId, items:{id:{id,name,created,updated,state}}} — lưu trong localStorage của trình duyệt */
+  /* library: {currentId, items:{id:{id,name,created,updated,state}}} — stored in the browser's localStorage */
   let lib = {currentId:null, items:{}};
   let lastSaved = 0, persistFailed = false;
 
   function persist(){
     try{ localStorage.setItem(LIB_KEY, JSON.stringify(lib)); lastSaved=Date.now(); persistFailed=false; }
-    catch(e){ if(!persistFailed){ persistFailed=true; toast('Không lưu được vào trình duyệt (bộ nhớ bị chặn hoặc đầy).\nHãy dùng "Xuất JSON" để giữ bản sao.','err'); } }
+    catch(e){ if(!persistFailed){ persistFailed=true; toast('Could not save to the browser (storage is blocked or full).\nUse "Export JSON" to keep a copy.','err'); } }
   }
   function updateStat(){
-    const t = lastSaved ? ' · đã lưu '+new Date(lastSaved).toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'}) : '';
-    $('#stat').textContent = `${state.nodes.length} node · ${state.edges.length} cạnh${t}`;
+    const t = lastSaved ? ' · saved '+new Date(lastSaved).toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit'}) : '';
+    $('#stat').textContent = `${state.nodes.length} nodes · ${state.edges.length} edges${t}`;
   }
-  /** Tự lưu workflow đang mở. viewOnly=true: chỉ đổi pan/zoom nên không cập nhật "sửa lần cuối". */
+  /** Auto-save the open workflow. viewOnly=true: only pan/zoom changed, so "last edited" is not updated. */
   function save(viewOnly){
     const it=lib.items[lib.currentId];
     if(it){ it.state=state; if(!viewOnly) it.updated=Date.now(); }
@@ -583,15 +624,15 @@
         '<div class="port in" data-side="in"></div>' +
         `<div class="ic">${cfg.icon}</div>` +
         `<div class="lbl"><b></b><small>${cfg.sub}</small></div>` +
-        '<button class="del" title="Xóa node">×</button>' +
-        '<div class="port out" data-side="out" title="completed — chạy tiếp sau khi lặp xong"></div><span class="plabel pl-done">completed</span>' +
-        '<div class="port loopout" data-side="loop" title="body — nối tới node chạy trong mỗi vòng"></div><span class="plabel pl-loop">body</span>';
+        '<button class="del" title="Delete node">×</button>' +
+        '<div class="port out" data-side="out" title="completed — continues here after the loop finishes"></div><span class="plabel pl-done">completed</span>' +
+        '<div class="port loopout" data-side="loop" title="body — connect to the node that runs on every iteration"></div><span class="plabel pl-loop">body</span>';
     } else el.innerHTML =
       (n.type!=='start' ? '<div class="port in" data-side="in"></div>' : '') +
       `<div class="ic">${cfg.icon}</div>` +
       `<div class="lbl"><b></b><small>${cfg.sub}</small></div>` +
-      (n.type!=='start' ? '<button class="del" title="Xóa node">×</button>' : '') +
-      (n.type!=='end' && n.type!=='switch' ? '<div class="port out" data-side="out"></div>' : '');   // Switch: chấm ra được dựng động (syncSwitch)
+      (n.type!=='start' ? '<button class="del" title="Delete node">×</button>' : '') +
+      (n.type!=='end' && n.type!=='switch' ? '<div class="port out" data-side="out"></div>' : '');   // Switch: output dots are built dynamically (syncSwitch)
     el.querySelector('b').textContent = n.name || cfg.label;
     layer.appendChild(el);
     els.set(n.id,el);
@@ -600,42 +641,42 @@
   }
   function placeNode(n){ const el=els.get(n.id); el.style.left=n.x+'px'; el.style.top=n.y+'px'; }
 
-  /* ---------- Loop (ForEach): node nhỏ có 2 đầu ra — done (trên) và loop (dưới → các node chạy mỗi vòng) ---------- */
+  /* ---------- Loop (ForEach): small node with 2 outputs — completed (top) and body (bottom → nodes that run each iteration) ---------- */
   const loopKids = l => l.meta.bodyNodeIds.map(byId).filter(c=>c && c.type!=='loop' && !TYPES[c.type].fixed);
   const loopOf = c => state.nodes.find(l=>l.type==='loop' && l.meta.bodyNodeIds.includes(c.id));
 
-  /** Thân vòng lặp nhiều node: mọi node nối tiếp từ node đầu của thân (cổng body) cho tới khi quay về Loop đều thuộc bodyNodeIds. */
+  /** Multi-node loop body: every node chained after the first body node (body port) until the path returns to the Loop belongs to bodyNodeIds. */
   function expandBodies(){
     const regular=n=>n && n.type!=='loop' && !TYPES[n.type].fixed;
     for(const l of state.nodes.filter(n=>n.type==='loop')){
       const known=[...new Set(l.meta.bodyNodeIds.filter(b=>byId(b)))];
-      const exits=new Set(state.edges.filter(e=>e.from===l.id && !known.includes(e.to)).map(e=>e.to));   // đích của cổng completed
+      const exits=new Set(state.edges.filter(e=>e.from===l.id && !known.includes(e.to)).map(e=>e.to));   // targets of the completed port
       const first=state.edges.filter(e=>e.from===l.id && known.includes(e.to)).map(e=>e.to);
-      const order=[], q=[...first, ...known];     // xếp theo thứ tự chạy: node đầu của thân → các node nối tiếp
+      const order=[], q=[...first, ...known];     // in execution order: first body node → the nodes chained after it
       while(q.length){
         const c=q.shift(); if(order.includes(c)) continue;
         order.push(c);
         for(const e of state.edges) if(e.from===c){
           const t=byId(e.to);
-          if(regular(t) && !exits.has(t.id) && !order.includes(t.id) && (!loopOf(t) || loopOf(t)===l)) q.unshift(t.id);   // đi sâu theo chuỗi trước
+          if(regular(t) && !exits.has(t.id) && !order.includes(t.id) && (!loopOf(t) || loopOf(t)===l)) q.unshift(t.id);   // follow the chain depth-first
         }
       }
       l.meta.bodyNodeIds=order;
     }
   }
 
-  /** Nhân bản một node (cấu hình giữ nguyên, không sao chép cạnh). Ctrl/Cmd+D hoặc nút trong panel. */
+  /** Duplicate a node (config is kept, edges are not copied). Ctrl/Cmd+D or the panel button. */
   function duplicateNode(id){
     const n=byId(id); if(!n) return;
-    if(n.type==='start') return toast('Start chỉ có một — không nhân bản được','err');
+    if(n.type==='start') return toast('There is only one Start — it cannot be duplicated','err');
     const c=addNode(n.type, n.x+40, n.y+40);
-    c.name=n.name+' (bản sao)';
+    c.name=n.name+' (copy)';
     c.meta=JSON.parse(JSON.stringify(n.meta));
-    if(c.type==='loop') c.meta.bodyNodeIds=[];          // node trong thân vòng lặp không được sao chép theo
+    if(c.type==='loop') c.meta.bodyNodeIds=[];          // the nodes in the loop body are not copied along
     if(n.promptPaths) c.promptPaths=[...n.promptPaths];
     els.get(c.id).querySelector('b').textContent=c.name;
     select({kind:'node',id:c.id},'keep'); renderPanel(true); save();
-    toast(`Đã nhân bản "${n.name}"`,'ok');
+    toast(`Duplicated "${n.name}"`,'ok');
     return c;
   }
 
@@ -651,28 +692,28 @@
     renderPanel(); renderEdges(); save();
   }
 
-  /* ===================== Cạnh ===================== */
-  /** Số cạnh đang đi ra từ một đầu ra của Loop: 'loop' = tới node con (trong body) · 'done' = tới node khác. */
+  /* ===================== Edges ===================== */
+  /** Number of edges leaving a Loop output: 'loop' = to a child node (in the body) · 'done' = to any other node. */
   const loopOutCount=(l,kind)=>state.edges.filter(e=>e.from===l.id && inBody(l,byId(e.to))===(kind==='loop')).length;
-  /** Trả về chuỗi lỗi nếu không nối được, null nếu hợp lệ. */
+  /** Returns an error string if the connection is not allowed, null if it is valid. */
   function canConnect(srcId,dstId){
-    if(srcId===dstId) return 'Không thể nối node với chính nó';
+    if(srcId===dstId) return 'A node cannot be connected to itself';
     const s=byId(srcId), d=byId(dstId);
-    if(!s||!d) return 'Node không tồn tại';
-    if(s.type==='end')  return 'End không có đầu ra';
-    if(d.type==='start')return 'Start không có đầu vào';
-    if(state.edges.some(e=>e.from===srcId&&e.to===dstId)) return 'Hai node này đã được nối';
-    const pair = inBody(s,d) || inBody(d,s);      // Loop ↔ node con: được phép có cả đi và về
-    if(!pair && state.edges.some(e=>e.from===dstId&&e.to===srcId)) return 'Đã có cạnh theo chiều ngược lại';
-    if(s.type==='loop' && !inBody(d,s)){            // mỗi đầu ra của Loop chỉ nối tới 1 node: loop (tới node con) · done (tới node tiếp theo)
+    if(!s||!d) return 'Node does not exist';
+    if(s.type==='end')  return 'End has no output';
+    if(d.type==='start')return 'Start has no input';
+    if(state.edges.some(e=>e.from===srcId&&e.to===dstId)) return 'These two nodes are already connected';
+    const pair = inBody(s,d) || inBody(d,s);      // Loop ↔ child node: both directions are allowed
+    if(!pair && state.edges.some(e=>e.from===dstId&&e.to===srcId)) return 'An edge in the opposite direction already exists';
+    if(s.type==='loop' && !inBody(d,s)){            // each Loop output connects to only 1 node: body (to the first child node) · completed (to the next node)
       const kind=inBody(s,d)?'loop':'done';
-      if(loopOutCount(s,kind)>=1) return kind==='loop' ? 'Cổng body chỉ nối tới node ĐẦU TIÊN của thân — các node sau nối tiếp từ node đó' : 'Cổng completed của Loop chỉ nối được tới 1 node';
+      if(loopOutCount(s,kind)>=1) return kind==='loop' ? 'The body port connects only to the FIRST node of the body — later nodes chain from that node' : 'The Loop\'s completed port can connect to only 1 node';
     }
-    if(inBody(d,s)) return null;                    // node con → Loop = đường quay lại (được phép đi ngược)
+    if(inBody(d,s)) return null;                    // child node → Loop = return path (going backwards is allowed)
     return null;
   }
 
-  /** Cạnh đi ra từ Switch phải có số cổng riêng, không trùng nhau (dữ liệu cũ / JSON không có SourceHandle → gán lần lượt). */
+  /** Edges leaving a Switch need their own unique port numbers (old data / JSON without SourceHandle → assigned in order). */
   function fixPorts(){
     for(const n of state.nodes){
       const own=state.edges.filter(e=>e.from===n.id);
@@ -683,7 +724,7 @@
       ensureCases(n);
     }
   }
-  /** Dựng lại các chấm đầu ra của Switch: mỗi cạnh một chấm + 1 chấm trống; node cao thêm khi có nhiều chấm. */
+  /** Rebuild the Switch output dots: one per edge + 1 empty dot; the node grows taller as dots are added. */
   function syncSwitch(n){
     const el=els.get(n.id); if(!el) return;
     const sl=switchSlots(n), used=new Set(state.edges.filter(e=>e.from===n.id).map(e=>e.port));
@@ -694,19 +735,19 @@
     sl.forEach((p,i)=>{
       const d=document.createElement('div');
       d.className='port out '+(used.has(p)?'used':'free'); d.dataset.side='out'; d.dataset.port=p;
-      d.title=used.has(p)?'Đầu ra đã nối':'Kéo từ chấm này để nối thêm một node';
+      d.title=used.has(p)?'Output already connected':'Drag from this dot to connect another node';
       d.style.top=(h/2+(i-(sl.length-1)/2)*PORT_STEP)+'px';
       el.appendChild(d);
     });
   }
 
-  /** Nhãn hiển thị trên cạnh đi ra từ Switch: "nhãn = giá trị" của case tương ứng. */
+  /** Label shown on an edge leaving a Switch: "label = value" of the matching case. */
   function edgeLabel(e){
     const s=byId(e.from);
     if(!s || s.type!=='switch' || !Number.isInteger(e.port)) return null;
     const c=s.meta.cases[e.port];
     let t=c ? [c.label,c.value].map(x=>String(x??'').trim()).filter(Boolean).join(' = ') : '';
-    const empty=!t; if(empty) t='⚠ chưa đặt nhãn / giá trị'; else if(t.length>28) t=t.slice(0,27)+'…';
+    const empty=!t; if(empty) t='⚠ label / value not set'; else if(t.length>28) t=t.slice(0,27)+'…';
     return {text:t, empty};
   }
 
@@ -723,28 +764,28 @@
       const hit=svgEl('path',{d:dPath,class:'edge-hit','data-edge':e.id});
       const vis=svgEl('path',{d:dPath,class:'edge'+(sel?' selected':''), 'marker-end': `url(#${sel?'ar-sel':'ar'})`});
       g.append(hit,vis);
-      const flow=svgEl('path',{d:dPath,class:'edge-flow'+(sel?' selected':'')});   // băng truyền: các vạch chạy dọc cạnh theo chiều mũi tên (nguồn → đích)
-      flow.style.animationDelay=`-${((performance.now()/1000)%FLOW_PERIOD).toFixed(3)}s`;  // giữ pha khi vẽ lại
+      const flow=svgEl('path',{d:dPath,class:'edge-flow'+(sel?' selected':'')});   // conveyor belt: dashes run along the edge in the arrow direction (source → target)
+      flow.style.animationDelay=`-${((performance.now()/1000)%FLOW_PERIOD).toFixed(3)}s`;  // keep the phase when redrawing
       g.append(flow);
       gEdges.appendChild(g);
       const len=ret ? 0 : vis.getTotalLength();
       if(sel){
-        const mp=ret ? {x:rg.xl+(rg.xr-rg.xl)*.28, y:rg.yb} : vis.getPointAtLength(len*.5);   // đường quay lại: nút xóa nằm trên đoạn ngang
+        const mp=ret ? {x:rg.xl+(rg.xr-rg.xl)*.28, y:rg.yb} : vis.getPointAtLength(len*.5);   // return path: the delete button sits on the horizontal run
         const del=svgEl('g',{class:'edge-del','data-edge-del':e.id,transform:`translate(${mp.x},${mp.y})`});
         del.append(svgEl('circle',{r:10}), Object.assign(svgEl('text'),{textContent:'×'}));
         g.append(del);
-        if(ret){   // tay nắm: kéo lên/xuống để chỉnh độ cao đoạn ngang, bấm đúp để về tự động
+        if(ret){   // handle: drag up/down to adjust the height of the horizontal run, double-click to reset to automatic
           const hd=svgEl('g',{class:'edge-handle','data-edge-handle':e.id,transform:`translate(${rg.xl+(rg.xr-rg.xl)*.6},${rg.yb})`});
           hd.append(svgEl('rect',{x:-13,y:-8,width:26,height:16,rx:8}), Object.assign(svgEl('text'),{textContent:'⇕'}));
-          const tt=svgEl('title'); tt.textContent='Kéo lên/xuống để chỉnh đường quay lại · bấm đúp để tự động'; hd.append(tt);
+          const tt=svgEl('title'); tt.textContent='Drag up/down to adjust the return path · double-click to reset'; hd.append(tt);
           g.append(hd);
         }
       }
-      if(ret){   // nhãn cho đường quay lại Loop (TargetHandle = continue)
+      if(ret){   // label for the Loop return path (TargetHandle = continue)
         const lt=svgEl('text',{class:'edge-lbl',x:(rg.xl+rg.xr)/2,y:rg.yb-6}); lt.textContent='continue'; g.append(lt);
       }
       const lab=ret ? null : edgeLabel(e);
-      if(lab){   // Switch: nhãn + giá trị của case hiện trên cạnh (bấm vào để mở panel và sửa)
+      if(lab){   // Switch: the case label + value are shown on the edge (click to open the panel and edit)
         const pt=vis.getPointAtLength(len*.4);
         const pill=svgEl('g',{class:'edge-pill'+(lab.empty?' empty':''),'data-case-edge':e.id,transform:`translate(${pt.x},${pt.y})`});
         const tx=svgEl('text',{y:0}); tx.textContent=lab.text; pill.append(tx);
@@ -764,7 +805,7 @@
     renderEdges(); save();
   }
 
-  /** panelMode: (bỏ trống) cập nhật panel theo lựa chọn · 'hide' đóng panel · 'keep' giữ nguyên panel đang hiển thị */
+  /** panelMode: (empty) update the panel for the selection · 'hide' closes the panel · 'keep' leaves the current panel as is */
   function select(sel,panelMode){
     selected=sel;
     els.forEach((el,id)=>el.classList.toggle('selected', !!sel && sel.kind==='node' && sel.id===id));
@@ -773,49 +814,49 @@
     if(panelMode==='hide') hidePanel(); else renderPanel();
   }
 
-  /* ===================== Tương tác trên canvas ===================== */
+  /* ===================== Canvas interaction ===================== */
   let drag=null, conn=null, pan=null, rt=null;
-  let pendingFocus=null;      // {id, idx}: sau khi nối từ Switch, panel focus vào nhãn của case vừa thêm
+  let pendingFocus=null;      // {id, idx}: after connecting from a Switch, the panel focuses the label of the new case
 
   canvas.addEventListener('pointerdown', ev=>{
     if(ev.button!==0) return;
     const t=ev.target;
 
-    // 1) bắt đầu nối từ một chấm
+    // 1) start connecting from a dot
     const port=t.closest('.port');
     if(port){
       const node=byId(port.closest('.node').dataset.id);
       const side=port.dataset.side;       // 'in' | 'out' (done) | 'loop'
-      if(node.type==='switch' && side==='out' && port.classList.contains('used')){   // mỗi chấm chỉ nối 1 node
-        toast('Đầu ra này đã nối tới 1 node.\nKéo từ chấm trống bên dưới để nối thêm.','err');
+      if(node.type==='switch' && side==='out' && port.classList.contains('used')){   // each dot connects to only 1 node
+        toast('This output is already connected to a node.\nDrag from the empty dot below to add another.','err');
         select({kind:'node',id:node.id},'hide'); ev.preventDefault(); return;
       }
       const pnum=port.dataset.port!=null ? Number(port.dataset.port) : undefined;
       const p=portPos(node,side,pnum);
       conn={from:node.id, side, port:pnum, p};
       document.body.classList.add('connecting');
-      select({kind:'node',id:node.id},'hide');      // kéo từ chấm nối: không mở / đóng panel để khỏi che canvas
+      select({kind:'node',id:node.id},'hide');      // dragging from a dot: do not open / close the panel so it doesn't cover the canvas
       updatePreview(ev);
       ev.preventDefault(); return;
     }
-    // 2) xóa node
+    // 2) delete a node
     if(t.closest('.del')){ removeNode(t.closest('.node').dataset.id); return; }
-    // 3) kéo node
+    // 3) drag a node
     const nodeEl=t.closest('.node');
     if(nodeEl){
       const n=byId(nodeEl.dataset.id), w=toWorld(ev.clientX,ev.clientY);
       drag={id:n.id, ox:w.x-n.x, oy:w.y-n.y, sx:ev.clientX, sy:ev.clientY, moved:false};
       nodeEl.classList.add('dragging');
-      select({kind:'node',id:n.id},'keep');          // panel chỉ đổi khi nhả chuột mà không kéo (xem pointerup)
+      select({kind:'node',id:n.id},'keep');          // the panel only changes on release without dragging (see pointerup)
       ev.preventDefault(); return;
     }
-    // 4) nút xóa cạnh / chọn cạnh
+    // 4) edge delete button / select an edge
     const hdl=t.closest('[data-edge-handle]');
     if(hdl){ rt={id:hdl.getAttribute('data-edge-handle')}; ev.preventDefault(); return; }
     const delE=t.closest('[data-edge-del]');
     if(delE){ removeEdge(delE.getAttribute('data-edge-del')); return; }
     const pill=t.closest('[data-case-edge]');
-    if(pill){   // bấm nhãn trên cạnh của Switch → mở panel Switch, trỏ vào case tương ứng
+    if(pill){   // click a label on a Switch edge → open the Switch panel at the matching case
       const e=state.edges.find(x=>x.id===pill.getAttribute('data-case-edge'));
       if(e){ pendingFocus={id:e.from, idx:e.port}; select({kind:'node',id:e.from},'keep'); renderPanel(true); }
       return;
@@ -823,7 +864,7 @@
     const hit=t.closest('[data-edge]');
     if(hit){ select({kind:'edge',id:hit.getAttribute('data-edge')}); return; }
 
-    // 5) nền: bỏ chọn + kéo để pan
+    // 5) background: deselect + drag to pan
     select(null);
     pan={sx:ev.clientX, sy:ev.clientY, vx:state.view.x, vy:state.view.y};
     canvas.classList.add('panning');
@@ -832,8 +873,8 @@
   window.addEventListener('pointermove', ev=>{
     if(drag){
       if(!drag.moved){
-        if(Math.hypot(ev.clientX-drag.sx,ev.clientY-drag.sy)<4) return;   // ngưỡng: rung tay khi bấm không tính là kéo
-        drag.moved=true; hidePanel();                                     // bắt đầu kéo node → ẩn panel cho khỏi vướng
+        if(Math.hypot(ev.clientX-drag.sx,ev.clientY-drag.sy)<4) return;   // threshold: a small hand tremor while clicking does not count as a drag
+        drag.moved=true; hidePanel();                                     // started dragging a node → hide the panel so it stays out of the way
       }
       const n=byId(drag.id), w=toWorld(ev.clientX,ev.clientY);
       n.x=Math.round(w.x-drag.ox); n.y=Math.round(w.y-drag.oy);
@@ -850,7 +891,7 @@
   window.addEventListener('pointerup', ev=>{
     if(drag){
       els.get(drag.id)?.classList.remove('dragging');
-      if(drag.moved) save(); else renderPanel();     // bấm (không kéo) vào node → mở panel cấu hình
+      if(drag.moved) save(); else renderPanel();     // click (no drag) on a node → open the config panel
       drag=null;
     }
     if(rt){ rt=null; save(); }
@@ -863,14 +904,14 @@
     const nel=el && el.closest && el.closest('.node');
     return nel ? nel.dataset.id : null;
   }
-  /** Với kéo từ chấm "out": nguồn = node gốc. Kéo từ chấm "in": đảo chiều để luôn là trái → phải. */
-  const orient=(otherId)=> conn.side==='in' ? [otherId,conn.from] : [conn.from,otherId];   // 'out' (done) và 'loop' đều là đầu ra
+  /** Dragging from an "out" dot: source = the origin node. Dragging from an "in" dot: reverse so the edge always goes source → target. */
+  const orient=(otherId)=> conn.side==='in' ? [otherId,conn.from] : [conn.from,otherId];   // both 'out' (completed) and 'loop' (body) are outputs
 
   function updatePreview(ev){
     const w=toWorld(ev.clientX,ev.clientY);
     const p=conn.p;
     preview.setAttribute('d', conn.side!=='in' ? bez(p.x,p.y,w.x,w.y) : bez(w.x,w.y,p.x,p.y));
-    // tô màu node đang rê tới
+    // highlight the node being hovered
     const over=nodeUnder(ev);
     let bad=false;
     els.forEach((el,id)=>el.classList.remove('drop-ok','drop-bad'));
@@ -881,21 +922,21 @@
     preview.classList.toggle('bad',bad);
   }
 
-  /** Kéo từ cổng "loop" tới một node thường nằm trong khung → coi như node đó thuộc body (ghi nhận khi thả). */
+  /** Dragging from the "body" port to a regular node inside the frame → that node becomes part of the body (recorded on drop). */
   function connectError(s,d){
     const l=byId(s), c=byId(d);
-    if(conn && conn.side==='out' && l && c && l.type==='loop' && inBody(l,c)) return 'Node này nằm trong vòng lặp — hãy nối từ cổng body (chấm dưới)';
-    if(conn && conn.side==='loop' && l && c && l.type==='loop' && loopOutCount(l,'loop')>=1) return 'Cổng body chỉ nối tới node ĐẦU TIÊN của thân — các node sau nối tiếp từ node đó';
+    if(conn && conn.side==='out' && l && c && l.type==='loop' && inBody(l,c)) return 'This node is inside the loop — connect it from the body port (lower dot)';
+    if(conn && conn.side==='loop' && l && c && l.type==='loop' && loopOutCount(l,'loop')>=1) return 'The body port connects only to the FIRST node of the body — later nodes chain from that node';
     if(conn && conn.side==='loop' && l && c && l.type==='loop' && !inBody(l,c)){
-      if(c.type==='loop'||TYPES[c.type].fixed) return 'Cổng body chỉ nối được tới node thường (không phải Start / End / Loop)';
-      if(loopOf(c)) return 'Node này đã thuộc một Loop khác';
-      if(state.edges.some(e=>e.from===s&&e.to===d)) return 'Hai node này đã được nối';
+      if(c.type==='loop'||TYPES[c.type].fixed) return 'The body port connects only to regular nodes (not Start / End / Loop)';
+      if(loopOf(c)) return 'This node already belongs to another Loop';
+      if(state.edges.some(e=>e.from===s&&e.to===d)) return 'These two nodes are already connected';
       return null;
     }
-    const sl=l ? loopOf(l) : null;      // nguồn là node trong thân vòng lặp: chỉ được nối tiếp trong thân hoặc quay lại Loop
+    const sl=l ? loopOf(l) : null;      // the source is a node in the loop body: it may only continue within the body or go back to the Loop
     if(sl && c && c.id!==sl.id){
-      if(c.type==='loop' || TYPES[c.type].fixed) return 'Node trong vòng lặp chỉ nối tiếp tới node khác trong thân, hoặc quay lại Loop (continue)';
-      const dl=loopOf(c); if(dl && dl!==sl) return 'Node này đã thuộc một Loop khác';
+      if(c.type==='loop' || TYPES[c.type].fixed) return 'A node inside a loop can only continue to another node in the body, or go back to the Loop (continue)';
+      const dl=loopOf(c); if(dl && dl!==sl) return 'This node already belongs to another Loop';
     }
     return canConnect(s,d);
   }
@@ -906,19 +947,19 @@
       const [s,d]=orient(over); const err=connectError(s,d);
       if(err) toast(err,'err');
       else{
-        if(conn.side==='loop'){   // nối từ cổng loop: node đích trở thành node con, được xếp vào trong khung
+        if(conn.side==='loop'){   // connecting from the body port: the target becomes a child node and is placed inside the frame
           const l=byId(s);
           if(!inBody(l,byId(d))) l.meta.bodyNodeIds=[...l.meta.bodyNodeIds,d];
         }
         const edge={id:`edge-${s}-${d}`, from:s, to:d};
         const sn=byId(s);
-        if(sn.type==='switch') edge.port = (conn.side==='out' && conn.from===s && conn.port!=null) ? conn.port : nextPort(sn);   // chấm đầu ra mà cạnh này xuất phát
+        if(sn.type==='switch') edge.port = (conn.side==='out' && conn.from===s && conn.port!=null) ? conn.port : nextPort(sn);   // the output dot this edge starts from
         state.edges.push(edge);
-        if(sn.type==='switch') ensureCases(sn);      // kéo tới node mới → tự thêm case mới (người dùng điền nhãn + giá trị)
-        // nối tiếp từ một node trong thân vòng lặp tới node thường → node đích cũng thuộc thân (body nhiều node)
+        if(sn.type==='switch') ensureCases(sn);      // dragged to a new node → a new case is added automatically (the user fills in label + value)
+        // chained from a node in the loop body to a regular node → the target joins the body too (multi-node body)
         const sl=loopOf(sn), dn=byId(d);
         if(sl && dn.type!=='loop' && !TYPES[dn.type].fixed && !loopOf(dn)) sl.meta.bodyNodeIds=[...sl.meta.bodyNodeIds,d];
-        if(sn.type==='switch'){ pendingFocus={id:s, idx:edge.port}; select({kind:'node',id:s},'keep'); renderPanel(true); save(); }   // mở panel Switch, trỏ sẵn vào nhãn của case mới
+        if(sn.type==='switch'){ pendingFocus={id:s, idx:edge.port}; select({kind:'node',id:s},'keep'); renderPanel(true); save(); }   // open the Switch panel with the cursor already in the new case's label
         else { select({kind:'edge',id:edge.id}); save(); }
       }
     }
@@ -928,12 +969,12 @@
     renderEdges();
   }
 
-  canvas.addEventListener('dblclick', ev=>{      // bấm đúp tay nắm → trả đường quay lại về chế độ tự động
+  canvas.addEventListener('dblclick', ev=>{      // double-click the handle → return path goes back to automatic mode
     const hd=ev.target.closest && ev.target.closest('[data-edge-handle]'); if(!hd) return;
     const e=state.edges.find(x=>x.id===hd.getAttribute('data-edge-handle')); if(e){ delete e.routeY; renderEdges(); save(); }
   });
 
-  /* zoom bằng con lăn, giữ nguyên điểm dưới con trỏ */
+  /* zoom with the mouse wheel, keeping the point under the cursor fixed */
   canvas.addEventListener('wheel', ev=>{
     ev.preventDefault();
     const v=state.view, r=canvas.getBoundingClientRect();
@@ -943,20 +984,21 @@
     applyView(); save(true);
   },{passive:false});
 
-  /* phím Delete */
+  /* keyboard shortcuts */
   window.addEventListener('keydown', ev=>{
+    if(ev.key==='Escape' && !$('#exp').hidden){ closeExp(); return; }
     if(ev.key==='Escape' && !$('#imp').hidden){ $('#imp').hidden=true; return; }
     if(ev.key==='Escape' && !$('#lib').hidden){ closeLib(); return; }
     const typing = ev.target.closest && ev.target.closest('input,textarea,select,[contenteditable]');
-    if(typing){ if(ev.key==='Escape') ev.target.blur(); return; }   // đang gõ trong panel: không xóa node
+    if(typing){ if(ev.key==='Escape') ev.target.blur(); return; }   // typing in the panel: do not delete the node
     if((ev.key==='Delete'||ev.key==='Backspace') && selected){
       if(selected.kind==='node'){
         const n=byId(selected.id);
-        if(n && n.type==='start') return toast('Không thể xóa Start');
+        if(n && n.type==='start') return toast('Start cannot be deleted');
         removeNode(selected.id);
       } else removeEdge(selected.id);
     }
-    if((ev.ctrlKey||ev.metaKey) && !ev.altKey && ev.key.toLowerCase()==='d'){   // Ctrl/Cmd+D: nhân bản node đang chọn
+    if((ev.ctrlKey||ev.metaKey) && !ev.altKey && ev.key.toLowerCase()==='d'){   // Ctrl/Cmd+D: duplicate the selected node
       ev.preventDefault();
       if(selected && selected.kind==='node') duplicateNode(selected.id);
       return;
@@ -964,7 +1006,7 @@
     if(ev.key==='Escape') select(null);
   });
 
-  /* ===================== Palette (kéo thả / bấm) ===================== */
+  /* ===================== Palette (drag & drop / click) ===================== */
   const pal=$('#palette'); pal.style.display='grid'; pal.style.gap='8px';
   for(const t of PALETTE){
     const c=TYPES[t], d=document.createElement('div');
@@ -1001,7 +1043,7 @@
         select({kind:'node',id:n.id},'hide'); save();
       }
     } else {
-      // bấm thường: thả vào giữa vùng nhìn thấy, so le để không đè lên nhau
+      // plain click: drop in the middle of the visible area, staggered so nodes don't overlap
       const r=canvas.getBoundingClientRect();
       const c=toWorld(r.left+r.width/2,r.top+r.height/2);
       const k=state.nodes.length%6;
@@ -1009,7 +1051,7 @@
     }
   });
 
-  /* ===================== Chức năng header ===================== */
+  /* ===================== Header actions ===================== */
   function fit(){
     if(!state.nodes.length) return;
     const xs=state.nodes.flatMap(n=>[n.x,n.x+sizeOf(n).w]), ys=state.nodes.flatMap(n=>[n.y,n.y+sizeOf(n).h+(n.type==='loop'?0:LABEL_ROOM-8)]);
@@ -1022,100 +1064,122 @@
 
   function autoLayout(){
     const ns=state.nodes;
-    // đường quay lại (node con → Loop) không tham gia xếp tầng, nếu không sẽ thành vòng lặp vô hạn
+    // return paths (child node → Loop) do not take part in layering, otherwise it would loop forever
     const fwd=state.edges.filter(e=>{ const f=byId(e.from), t=byId(e.to); return f&&t&&!inBody(t,f); });
     const L={}; ns.forEach(n=>L[n.id]=0);
     const linked=new Set(state.edges.flatMap(e=>[e.from,e.to]));
     for(let i=0;i<ns.length;i++) for(const e of fwd) L[e.to]=Math.max(L[e.to],L[e.from]+1);
     const start=ns.find(n=>n.type==='start'), ends=ns.filter(n=>n.type==='end');
-    const loose=ns.filter(n=>!linked.has(n.id)&&!TYPES[n.type].fixed);   // node chưa nối: xếp riêng 1 hàng bên dưới
+    const loose=ns.filter(n=>!linked.has(n.id)&&!TYPES[n.type].fixed);   // unconnected nodes: placed in their own row below
     const flow=ns.filter(n=>!loose.includes(n));
     L[start.id]=0;
     const maxMid=Math.max(0,...flow.filter(n=>n.type!=='end').map(n=>L[n.id]));
-    ends.forEach(e=>L[e.id]=maxMid+1);   // mọi node End nằm chung cột cuối
+    ends.forEach(e=>L[e.id]=maxMid+1);   // all End nodes share the last column
     const cols={}; flow.forEach(n=>(cols[L[n.id]]??=[]).push(n));
     const cy=260, gapX=104, rowH=NODE_H+LABEL_ROOM+20;
     let maxY=cy;
     for(const [col,list] of Object.entries(cols)){
-      const swIn=n=>state.edges.find(e=>Number.isInteger(e.port) && e.to===n.id);   // cạnh vào n xuất phát từ một chấm của Switch
+      const swIn=n=>state.edges.find(e=>Number.isInteger(e.port) && e.to===n.id);   // the edge into n that starts from a Switch dot
       list.sort((a,b)=>{
         const ea=swIn(a), eb=swIn(b);
-        if(ea && eb && ea.from===eb.from) return ea.port-eb.port;       // cùng một Switch: xếp theo thứ tự chấm đầu ra
-        return (loopOf(a)?1:0)-(loopOf(b)?1:0) || a.y-b.y;               // node chạy trong vòng lặp nằm dưới (cổng "loop" ở phía dưới)
+        if(ea && eb && ea.from===eb.from) return ea.port-eb.port;       // same Switch: ordered by output dot
+        return (loopOf(a)?1:0)-(loopOf(b)?1:0) || a.y-b.y;               // nodes running inside a loop go lower (the "body" port is at the bottom)
       });
       list.forEach((n,i)=>{ n.x=60+col*(NODE_W+gapX); n.y=Math.round(cy+(i-(list.length-1)/2)*rowH-NODE_H/2); maxY=Math.max(maxY,n.y); });
     }
-    // node con của Loop xếp thành một hàng riêng ngay dưới Loop, đường quay lại chạy bên dưới hàng đó
+    // Loop child nodes form their own row right below the Loop; the return path runs beneath that row
     for(const l of ns) if(l.type==='loop'){
       const kids=loopKids(l).filter(c=>linked.has(c.id));
-      const seen={};   // nhiều node con cùng một cột → xếp nối tiếp xuống dưới
+      const seen={};   // several child nodes in the same column → stacked downwards
       kids.forEach(c=>{ const k=(seen[c.x]=(seen[c.x]||0)+1); c.y=l.y+rowH*k; maxY=Math.max(maxY,c.y); });
     }
     loose.forEach((n,i)=>{ n.x=60+i*(NODE_W+gapX); n.y=maxY+NODE_H+110; });
     els.forEach(el=>el.classList.add('animating'));
     ns.forEach(placeNode);
-    // vẽ lại cạnh trong lúc node di chuyển
+    // redraw edges while the nodes move
     const t0=performance.now(); (function tick(){ renderEdges(); if(performance.now()-t0<520) requestAnimationFrame(tick); else { els.forEach(el=>el.classList.remove('animating')); fit(); } })();
     save();
   }
 
   function validate(){
     const ns=state.nodes, start=ns.find(n=>n.type==='start'), ends=ns.filter(n=>n.type==='end');
-    // cạnh thật + liên kết ngầm Loop ↔ node nằm trong bodyNodeIds (node body được coi là nằm trên đường đi của Loop)
+    // real edges + implicit Loop ↔ node links from bodyNodeIds (body nodes count as lying on the Loop's path)
     const pairs=state.edges.map(e=>[e.from,e.to]);
     ns.filter(n=>n.type==='loop').forEach(l=>l.meta.bodyNodeIds.forEach(b=>{ if(byId(b)) pairs.push([l.id,b],[b,l.id]); }));
     const walk=(from,rev)=>{const seen=new Set([from]),q=[from];while(q.length){const c=q.shift();for(const [p,r] of pairs){const [a,b]=rev?[r,p]:[p,r];if(a===c&&!seen.has(b)){seen.add(b);q.push(b)}}}return seen};
-    const fromStart=walk(start.id,false), toEnd=new Set(ends.flatMap(e=>[...walk(e.id,true)]));   // đường tới BẤT KỲ node End nào
-    // End là tùy chọn: không có End thì chỉ cần mọi node nối được từ Start
+    const fromStart=walk(start.id,false), toEnd=new Set(ends.flatMap(e=>[...walk(e.id,true)]));   // path to ANY End node
+    // End is optional: without an End, every node only needs to be reachable from Start
     const bad=ns.filter(n=>!fromStart.has(n.id)||(ends.length>0&&!toEnd.has(n.id)));
     els.forEach(el=>el.classList.remove('warn'));
     if(ends.length && !ends.some(e=>fromStart.has(e.id))){
       bad.forEach(n=>els.get(n.id).classList.add('warn'));
-      toast('✗ Chưa có đường đi từ Start đến một node End nào','err');
+      toast('✗ There is no path from Start to any End node','err');
     } else if(bad.length){
       bad.forEach(n=>els.get(n.id).classList.add('warn'));
-      toast(ends.length ? `✗ ${bad.length} node chưa nằm trên đường Start → End (viền cam)` : `✗ ${bad.length} node chưa nối từ Start (viền cam)`,'err');
-    } else toast(`✓ Workflow hợp lệ — ${ns.length} node, ${state.edges.length} cạnh`,'ok');
+      toast(ends.length ? `✗ ${bad.length} node(s) are not on a Start → End path (orange outline)` : `✗ ${bad.length} node(s) are not connected from Start (orange outline)`,'err');
+    } else toast(`✓ Workflow is valid — ${ns.length} nodes, ${state.edges.length} edges`,'ok');
     setTimeout(()=>els.forEach(el=>el.classList.remove('warn')),3500);
   }
 
-  function exportJson(){
-    let data;
-    try{ data=buildDefinition(); }catch(e){ return toast('Không xuất được: '+e.message,'err'); }
-    const a=document.createElement('a');
-    a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
-    const slug=(curItem()?.name||'workflow').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/đ/gi,'d').replace(/[^a-zA-Z0-9]+/g,'-').replace(/^-+|-+$/g,'').toLowerCase()||'workflow';
-    a.download=slug+'.json'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  const fileSlug=()=>(curItem()?.name||'workflow').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/gi,'d').replace(/[^a-zA-Z0-9]+/g,'-').replace(/^-+|-+$/g,'').toLowerCase()||'workflow';
+  /** Copy text to the clipboard; falls back to selecting the given textarea + execCommand when the Clipboard API is unavailable. */
+  async function copyText(text, fallbackEl){
+    try{ await navigator.clipboard.writeText(text); return true; }
+    catch(e){
+      try{ const ta=fallbackEl||h('textarea',{}); if(!fallbackEl) document.body.append(ta); ta.value=text; ta.focus(); ta.select();
+        const ok=document.execCommand('copy'); if(!fallbackEl) ta.remove(); return ok; }
+      catch(_){ return false; }
+    }
   }
+  function openExp(){
+    let data;
+    try{ data=buildDefinition(); }catch(e){ return toast('Cannot export: '+e.message,'err'); }
+    $('#expText').value=JSON.stringify(data,null,2);
+    $('#expMsg').textContent=`${state.nodes.length} nodes · ${state.edges.length} edges`;
+    $('#exp').hidden=false; $('#expText').focus(); $('#expText').select();
+  }
+  const closeExp=()=>{ $('#exp').hidden=true; };
+  $('#expClose').onclick=closeExp; $('#expDone').onclick=closeExp;
+  $('#exp').addEventListener('pointerdown',e=>{ if(e.target.id==='exp') closeExp(); });   // click the backdrop to close
+  $('#expCopy').onclick=async()=>{
+    const ok=await copyText($('#expText').value,$('#expText'));
+    $('#expMsg').textContent = ok ? '✓ Copied to clipboard' : 'Copy failed — select the text and press Ctrl/Cmd+C';
+    if(ok) toast('✓ JSON copied to clipboard','ok');
+  };
+  $('#expDownload').onclick=()=>{
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([$('#expText').value],{type:'application/json'}));
+    a.download=fileSlug()+'.json'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  };
 
   function reset(){
     state={nodes:[],edges:[],view:{x:0,y:0,k:1},seq:1,counters:{}};
     layer.textContent=''; els.clear(); selected=null;
     const r=canvas.getBoundingClientRect(), cy=Math.max(200,r.height/2-NODE_H/2);
-    addNode('start',70,cy);      // workflow mới chỉ cần Start; End là tùy chọn
+    addNode('start',70,cy);      // a new workflow only needs Start; End is optional
     renderPanel(); applyView(); renderEdges(); save(); fit();
   }
 
-  /** Nhập từ đối tượng JSON đã parse — luôn tạo workflow mới, không ghi đè workflow đang mở */
+  /** Import from a parsed JSON object — always creates a new workflow, never overwrites the open one */
   function importFromObject(obj, name){
-    if(!obj || !Array.isArray((obj.workflowDefinition||obj).nodes)) throw new Error('không thấy mảng "nodes"');
+    if(!obj || !Array.isArray((obj.workflowDefinition||obj).nodes)) throw new Error('no "nodes" array found');
     newWorkflow(name || undefined);
     const r=importWorkflow(obj);
-    toast(`✓ Đã nhập thành workflow mới "${curItem().name}"\n${state.nodes.length} node, ${state.edges.length} cạnh`+(r.unknown?`\n(${r.unknown} node có nodeType lạ → chuyển thành Tool)`:''),'ok');
+    toast(`✓ Imported as new workflow "${curItem().name}"\n${state.nodes.length} nodes, ${state.edges.length} edges`+(r.unknown?`\n(${r.unknown} node(s) with an unknown nodeType → converted to Tool)`:''),'ok');
   }
   const openImp=()=>{ $('#impErr').textContent=''; $('#imp').hidden=false; $('#impText').focus(); };
   const closeImp=()=>{ $('#imp').hidden=true; };
   function submitImp(){
     const txt=$('#impText').value.trim();
-    if(!txt){ $('#impErr').textContent='Chưa có nội dung — hãy dán JSON hoặc chọn file.'; return; }
+    if(!txt){ $('#impErr').textContent='Nothing to import — paste JSON or choose a file.'; return; }
     try{
       importFromObject(JSON.parse(txt));
       $('#impText').value=''; closeImp();
-    }catch(e){ $('#impErr').textContent='Không nhập được: '+e.message; }
+    }catch(e){ $('#impErr').textContent='Could not import: '+e.message; }
   }
   $('#btnImport').onclick=openImp;
   $('#impClose').onclick=closeImp; $('#impCancel').onclick=closeImp;
-  $('#imp').addEventListener('pointerdown',e=>{ if(e.target.id==='imp') closeImp(); });   // bấm nền mờ để đóng
+  $('#imp').addEventListener('pointerdown',e=>{ if(e.target.id==='imp') closeImp(); });   // click the dimmed backdrop to close
   $('#impGo').onclick=submitImp;
   $('#impText').addEventListener('input',()=>{ $('#impErr').textContent=''; });
   $('#impText').addEventListener('keydown',e=>{ if(e.key==='Enter' && (e.ctrlKey||e.metaKey)){ e.preventDefault(); submitImp(); } });
@@ -1125,17 +1189,17 @@
     try{
       importFromObject(JSON.parse(await f.text()), f.name.replace(/\.json$/i,'').trim());
       closeImp();
-    }catch(e){ $('#impErr').textContent='Không nhập được: '+e.message; }
+    }catch(e){ $('#impErr').textContent='Could not import: '+e.message; }
   };
   $('#panelClose').onclick=()=>select(null);
   $('#panelDup').onclick=()=>{ if(selected && selected.kind==='node') duplicateNode(selected.id); };
   $('#btnFit').onclick=fit;
   $('#btnLayout').onclick=autoLayout;
   $('#btnValidate').onclick=validate;
-  $('#btnExport').onclick=exportJson;
-  $('#btnClear').onclick=()=>{ if(confirm('Xóa toàn bộ nội dung của workflow này và bắt đầu lại?\n(Tên workflow được giữ nguyên)')) reset(); };
+  $('#btnExport').onclick=openExp;
+  $('#btnClear').onclick=()=>{ if(confirm('Clear everything in this workflow and start over?\n(The workflow name is kept)')) reset(); };
 
-  /* ===================== Metadata của node & chuyển đổi JSON ===================== */
+  /* ===================== Node metadata & JSON conversion ===================== */
   const FIELD_TYPES=['string','number','integer','boolean','object','array'];
   const HTTP_METHODS=['GET','POST','PUT','PATCH','DELETE'];
   const newField=()=>({name:'',type:'string',required:false,sensitive:false,description:'',fields:[],allowAdditionalFields:true});
@@ -1162,7 +1226,7 @@
     if(n.type==='agent') n.promptPaths = n.promptPaths||[];
   }
 
-  /* ---- helpers chuyển đổi ---- */
+  /* ---- conversion helpers ---- */
   const coerce=v=>{ const t=String(v).trim(); if(t==='true')return true; if(t==='false')return false; if(t!==''&&!isNaN(t))return Number(t); return v; };
   const kvToObj=(rows,typed)=>Object.fromEntries(rows.filter(r=>r.key.trim()).map(r=>[r.key.trim(), typed?coerce(r.value):r.value]));
   const objToKv=o=>Object.entries(o||{}).map(([key,v])=>({key, value: typeof v==='string' ? v : JSON.stringify(v)}));
@@ -1185,7 +1249,7 @@
     allowAdditionalFields: s && 'allowAdditionalFields' in s ? !!s.allowAdditionalFields : def.allowAdditionalFields,
     fields:(s?.fields||[]).map(fieldIn)});
 
-  /** Node nội bộ → JSON đúng định dạng workflowDefinition.nodes[] */
+  /** Internal node → JSON in the workflowDefinition.nodes[] format */
   function nodeToJson(n){
     const cfg=TYPES[n.type], m=n.meta; let md={};
     switch(n.type){
@@ -1195,9 +1259,9 @@
         break;
       case 'http':
         md={url:m.url, method:m.method, headers:m.headers.filter(h=>h.name.trim()).map(h=>({name:h.name,value:h.value}))};
-        md.queryBindings=kvToObj(m.queryBindings);   // luôn xuất, {} khi rỗng
+        md.queryBindings=kvToObj(m.queryBindings);   // always exported, {} when empty
         if(m.method!=='GET' && m.body.trim()){
-          try{ md.body=JSON.parse(m.body); }catch(e){ throw new Error(`"${n.id}": body không phải JSON hợp lệ`); }
+          try{ md.body=JSON.parse(m.body); }catch(e){ throw new Error(`"${n.id}": body is not valid JSON`); }
         }
         md.responsePath=m.responsePath;
         md.executionPolicy={maxRetries:Number(m.executionPolicy.maxRetries)||0, retryDelayMs:Number(m.executionPolicy.retryDelayMs)||0};
@@ -1227,7 +1291,7 @@
     return j;
   }
 
-  /** metadata JSON → meta nội bộ */
+  /** metadata JSON → internal meta */
   function metaFromJson(type,md){
     const d=defaultMeta(type); md=md||{};
     switch(type){
@@ -1260,7 +1324,7 @@
     return d;
   }
 
-  /** SourceHandle / TargetHandle của cạnh. Loop: body (vào thân vòng lặp) · completed (ra khỏi vòng lặp) · continue (node con quay lại Loop). Switch: output-N. */
+  /** SourceHandle / TargetHandle of an edge. Loop: body (into the loop body) · completed (out of the loop) · continue (child node back to the Loop). Switch: output-N. */
   function edgeHandles(e){
     const s=byId(e.from), d=byId(e.to);
     if(s && s.type==='loop') return {src: inBody(s,d)?'body':'completed', tgt:null};
@@ -1281,7 +1345,7 @@
 
   function importWorkflow(obj){
     const def=obj.workflowDefinition||obj;
-    if(!Array.isArray(def.nodes)) throw new Error('không thấy mảng "nodes"');
+    if(!Array.isArray(def.nodes)) throw new Error('no "nodes" array found');
     state={nodes:[],edges:[],view:{x:0,y:0,k:1},seq:1,counters:{}};
     layer.textContent=''; els.clear(); selected=null;
     const rev=Object.fromEntries(Object.entries(TYPES).map(([k,c])=>[c.nt,k]));
@@ -1295,14 +1359,14 @@
       state.counters[type]=(state.counters[type]||0)+1;
       state.nodes.push(n); mountNode(n);
     }
-    if(!state.nodes.some(n=>n.type==='start')) addNode('start',60,260);   // chỉ Start là bắt buộc
+    if(!state.nodes.some(n=>n.type==='start')) addNode('start',60,260);   // only Start is required
     for(const e of def.edges||[]){
       const from=e.SourceNodeId??e.sourceNodeId, to=e.TargetNodeId??e.targetNodeId;
       if(byId(from)&&byId(to)&&!state.edges.some(x=>x.from===from&&x.to===to)){
         const edge={id:e.EdgeId??e.edgeId??`edge-${from}-${to}`, from, to};
         const sh=String(e.SourceHandle??e.sourceHandle??''), th=String(e.TargetHandle??e.targetHandle??'').toLowerCase();
         const hm=/(\d+)$/.exec(sh); if(hm) edge.port=Number(hm[1]);
-        // Loop: SourceHandle "body" / TargetHandle "continue" cho biết node con thuộc thân vòng lặp
+        // Loop: SourceHandle "body" / TargetHandle "continue" tell us which nodes belong to the loop body
         const fn=byId(from), tn=byId(to);
         if(fn.type==='loop' && sh.toLowerCase()==='body' && !fn.meta.bodyNodeIds.includes(to)) fn.meta.bodyNodeIds.push(to);
         if(tn.type==='loop' && th==='continue' && !tn.meta.bodyNodeIds.includes(from)) tn.meta.bodyNodeIds.push(from);
@@ -1312,12 +1376,12 @@
     expandBodies();
     fixPorts();
     renderPanel(); applyView(); renderEdges();
-    if(missingPos) autoLayout(); else fit();   // chỉ sắp xếp lại khi thiếu vị trí
+    if(missingPos) autoLayout(); else fit();   // only re-arrange when positions are missing
     save();
     return {unknown};
   }
 
-  /* ===================== Panel cấu hình ===================== */
+  /* ===================== Config panel ===================== */
   const panel=$('#panel'), pbody=$('#panelBody');
   let panelId=null, curNode=null;
 
@@ -1326,7 +1390,7 @@
   function renderPanel(force){
     const n = selected && selected.kind==='node' ? byId(selected.id) : null;
     if(!n){ panel.hidden=true; panelId=null; curNode=null; return; }
-    if(!force && panelId===n.id && !panel.hidden) return;      // bấm lại cùng node: giữ nguyên, không mất focus
+    if(!force && panelId===n.id && !panel.hidden) return;      // clicking the same node again: keep the panel as is and don't lose focus
     const st=pbody.scrollTop, same=panelId===n.id;
     panelId=n.id; panel.hidden=false; buildPanel(n);
     pbody.scrollTop = same ? st : 0;
@@ -1345,9 +1409,37 @@
   }
 
   function refreshJson(n){
-    const pre=$('#jsonPrev'); if(!pre) return;
-    try{ pre.textContent=JSON.stringify(nodeToJson(n),null,2); pre.classList.remove('err'); }
-    catch(e){ pre.textContent='⚠ '+e.message; pre.classList.add('err'); }
+    const ta=$('#jsonEdit'); if(!ta) return;
+    try{ if(document.activeElement!==ta) ta.value=JSON.stringify(nodeToJson(n),null,2); }   // don't overwrite while the user is typing in it
+    catch(e){ const er=$('#jsonErr'); er.textContent='⚠ '+e.message; er.className='note err'; }
+  }
+  /** Apply edited node JSON. Accepts the full node object ({displayName, metadata, promptPaths, position, nodeId}) or just the metadata object. */
+  function applyNodeJson(n,text){
+    let j; try{ j=JSON.parse(text); }catch(e){ throw new Error('Invalid JSON: '+e.message); }
+    if(!j || typeof j!=='object' || Array.isArray(j)) throw new Error('Expected a JSON object');
+    const full=['metadata','nodeType','displayName','promptPaths','position','nodeId'].some(k=>k in j);
+    const nt=TYPES[n.type].nt;
+    if(full && j.nodeType && j.nodeType!==nt) throw new Error(`nodeType must be "${nt}" — a node's type cannot be changed`);
+    const md=full ? (j.metadata ?? {}) : j;
+    if(!md || typeof md!=='object' || Array.isArray(md)) throw new Error('"metadata" must be an object');
+    if(full && j.nodeId && j.nodeId!==n.id && byId(j.nodeId)) throw new Error(`nodeId "${j.nodeId}" already exists`);
+    const meta=metaFromJson(n.type,md);          // keys that are left out fall back to their defaults
+    n.meta=meta;
+    if(full){
+      if(typeof j.displayName==='string') n.name=j.displayName;
+      if(n.type==='agent' && Array.isArray(j.promptPaths)) n.promptPaths=j.promptPaths.map(String);
+      const pos=j.position||{}, x=pos.X??pos.x, y=pos.Y??pos.y;
+      if(Number.isFinite(x) && Number.isFinite(y)){ n.x=Math.round(x); n.y=Math.round(y); placeNode(n); }
+    }
+    if(n.type==='loop'){      // body nodes must exist, be regular nodes, and belong to a single Loop
+      n.meta.bodyNodeIds=[...new Set(n.meta.bodyNodeIds)].filter(b=>b!==n.id && byId(b) && byId(b).type!=='loop' && !TYPES[byId(b).type].fixed);
+      state.nodes.forEach(x=>{ if(x!==n && x.type==='loop') x.meta.bodyNodeIds=x.meta.bodyNodeIds.filter(b=>!n.meta.bodyNodeIds.includes(b)); });
+    }
+    if(n.type==='switch') ensureCases(n);
+    els.get(n.id).querySelector('b').textContent=n.name || TYPES[n.type].label;
+    if(full && j.nodeId && j.nodeId!==n.id) renameNode(n.id,j.nodeId);   // also rebuilds the panel
+    else buildPanel(n);
+    renderEdges(); save();
   }
   function commit(){
     const n=curNode; if(!n) return;
@@ -1377,7 +1469,7 @@
   }
   const sec=(title,kids,open=true)=>{ const d=h('details',{},h('summary',{},title),kids); if(open) d.open=true; return d; };
 
-  /** Danh sách hàng: cols = [{key, ph, type:'select'?, opts}] */
+  /** List of rows: cols = [{key, ph, type:'select'?, opts}] */
   function listEditor(arr,cols,make,addText){
     const box=h('div');
     const draw=()=>{
@@ -1386,14 +1478,14 @@
         const r=h('div',{class:'lrow'});
         r.style.gridTemplateColumns=`repeat(${cols.length},minmax(0,1fr)) 26px`;
         cols.forEach(c=>r.append(c.opts ? sel(row,c.key,c.opts) : tin(row,c.key,{ph:c.ph})));
-        r.append(h('button',{class:'xbtn',title:'Xóa dòng',onclick:()=>{ arr.splice(i,1); draw(); commit(); }},'×'));
+        r.append(h('button',{class:'xbtn',title:'Remove row',onclick:()=>{ arr.splice(i,1); draw(); commit(); }},'×'));
         box.append(r);
       });
       box.append(h('button',{class:'addbtn',onclick:()=>{ arr.push(make()); draw(); commit(); }},'+ '+addText));
     };
     draw(); return box;
   }
-  /** Switch: mỗi hàng = một case ↔ một cạnh đi ra (cùng chỉ số). Sửa nhãn/giá trị cập nhật ngay trên cạnh. */
+  /** Switch: each row = one case ↔ one outgoing edge (same index). Editing the label / value updates the edge right away. */
   function casesEditor(n){
     const m=n.meta, box=h('div');
     const draw=()=>{
@@ -1401,17 +1493,17 @@
       m.cases.forEach((c,i)=>{
         const edge=state.edges.find(e=>e.from===n.id && e.port===i), tgt=edge && byId(edge.to);
         const r=h('div',{class:'lrow'}); r.style.gridTemplateColumns='minmax(0,1fr) minmax(0,1fr) 26px';
-        const li=tin(c,'label',{ph:'nhãn'}), vi=tin(c,'value',{ph:'giá trị so khớp'});
+        const li=tin(c,'label',{ph:'label'}), vi=tin(c,'value',{ph:'match value'});
         [li,vi].forEach(x=>x.addEventListener('input',renderEdges));
-        r.append(li,vi,h('button',{class:'xbtn',title:'Xóa case (và cạnh của nó)',onclick:()=>{ removeCase(n,i); draw(); commit(); }},'×'));
-        box.append(r,h('small',{class:'note',style:'display:block;margin:-2px 0 8px 2px'},tgt ? `output-${i} → ${tgt.name}` : `output-${i} · chưa nối tới node nào`));
+        r.append(li,vi,h('button',{class:'xbtn',title:'Remove case (and its edge)',onclick:()=>{ removeCase(n,i); draw(); commit(); }},'×'));
+        box.append(r,h('small',{class:'note',style:'display:block;margin:-2px 0 8px 2px'},tgt ? `output-${i} → ${tgt.name}` : `output-${i} · not connected to any node`));
         if(pendingFocus && pendingFocus.id===n.id && pendingFocus.idx===i){ pendingFocus=null; setTimeout(()=>li.focus(),0); }
       });
-      box.append(h('button',{class:'addbtn',onclick:()=>{ m.cases.push({label:'',value:''}); draw(); commit(); }},'+ Thêm case'));
+      box.append(h('button',{class:'addbtn',onclick:()=>{ m.cases.push({label:'',value:''}); draw(); commit(); }},'+ Add case'));
     };
     draw(); return box;
   }
-  /** Danh sách chuỗi (promptPaths) */
+  /** List of strings (promptPaths) */
   function strList(arr,ph,addText){
     const box=h('div');
     const draw=()=>{
@@ -1419,14 +1511,14 @@
       arr.forEach((v,i)=>{
         const inp=h('input',{type:'text',value:v,placeholder:ph,spellcheck:'false'});
         inp.addEventListener('input',()=>{ arr[i]=inp.value; commit(); });
-        const r=h('div',{class:'lrow'},inp,h('button',{class:'xbtn',title:'Xóa dòng',onclick:()=>{ arr.splice(i,1); draw(); commit(); }},'×'));
+        const r=h('div',{class:'lrow'},inp,h('button',{class:'xbtn',title:'Remove row',onclick:()=>{ arr.splice(i,1); draw(); commit(); }},'×'));
         r.style.gridTemplateColumns='minmax(0,1fr) 26px'; box.append(r);
       });
       box.append(h('button',{class:'addbtn',onclick:()=>{ arr.push(''); draw(); commit(); }},'+ '+addText));
     };
     draw(); return box;
   }
-  /** Cây field (đệ quy cho object/array) */
+  /** Field tree (recursive for object / array) */
   function fieldsEditor(arr,full){
     const box=h('div');
     const draw=()=>{
@@ -1434,16 +1526,16 @@
       arr.forEach((f,i)=>{
         const card=h('div',{class:'fcard'});
         card.append(h('div',{class:'top'}, tin(f,'name',{ph:'name'}), sel(f,'type',FIELD_TYPES,draw),
-          h('button',{class:'xbtn',title:'Xóa field',onclick:()=>{ arr.splice(i,1); draw(); commit(); }},'×')));
+          h('button',{class:'xbtn',title:'Remove field',onclick:()=>{ arr.splice(i,1); draw(); commit(); }},'×')));
         const flags=h('div',{class:'flags'}, chk(f,'required','required',''));
         if(full) flags.append(chk(f,'sensitive','sensitive',''));
         card.append(flags);
         if(full) card.append(tin(f,'description',{ph:'description'}));
         if(f.type==='object'||f.type==='array'||f.fields.length)
-          card.append(h('div',{class:'sub'}, h('small',{},'Trường con (fields)'), fieldsEditor(f.fields,full)));
+          card.append(h('div',{class:'sub'}, h('small',{},'Child fields'), fieldsEditor(f.fields,full)));
         box.append(card);
       });
-      box.append(h('button',{class:'addbtn',onclick:()=>{ arr.push(newField()); draw(); commit(); }},'+ Thêm field'));
+      box.append(h('button',{class:'addbtn',onclick:()=>{ arr.push(newField()); draw(); commit(); }},'+ Add field'));
     };
     draw(); return box;
   }
@@ -1473,11 +1565,11 @@
     idIn.addEventListener('change',()=>{
       const v=idIn.value.trim();
       if(!v||v===n.id){ idIn.value=n.id; return; }
-      if(byId(v)){ toast('nodeId "'+v+'" đã tồn tại','err'); idIn.value=n.id; return; }
+      if(byId(v)){ toast('nodeId "'+v+'" already exists','err'); idIn.value=n.id; return; }
       renameNode(n.id,v);
     });
-    pbody.append(sec('Thông tin chung',[
-      lbl('nodeId',idIn,'Định danh duy nhất — dùng trong edges và bodyNodeIds'),
+    pbody.append(sec('General',[
+      lbl('nodeId',idIn,'Unique identifier — used in edges and bodyNodeIds'),
       lbl('displayName',tin(n,'name')),
       h('div',{class:'grid2'},
         lbl('nodeCode',h('input',{type:'text',value:'workflow.'+cfg.nt,disabled:true})),
@@ -1487,10 +1579,10 @@
     switch(n.type){
       case 'start':
         pbody.append(
-          sec('inputSchema — dữ liệu đầu vào',schemaEditor(m.inputSchema,false)),
-          sec('inputDefaults — giá trị mặc định',[
-            listEditor(m.inputDefaults,[{key:'key',ph:'tên field'},{key:'value',ph:'vi / true / 10'}],()=>({key:'',value:''}),'Thêm mặc định'),
-            h('small',{class:'note'},'true / false / số được lưu đúng kiểu; còn lại là chuỗi.')]));
+          sec('inputSchema — workflow input',schemaEditor(m.inputSchema,false)),
+          sec('inputDefaults — default values',[
+            listEditor(m.inputDefaults,[{key:'key',ph:'field name'},{key:'value',ph:'en / true / 10'}],()=>({key:'',value:''}),'Add default'),
+            h('small',{class:'note'},'true / false / numbers are stored with their type; everything else is a string.')]));
         break;
 
       case 'http':
@@ -1498,36 +1590,36 @@
           sec('Request',[
             h('div',{style:'display:grid;grid-template-columns:92px 1fr;gap:8px'},
               lbl('method',sel(m,'method',HTTP_METHODS,()=>buildPanel(n))), lbl('url',tin(m,'url',{ph:'https://…/api/v1/…'}))),
-            lbl('responsePath',tin(m,'responsePath',{ph:'$'}),'JSONPath lấy dữ liệu từ response')]),
-          sec('headers',listEditor(m.headers,[{key:'name',ph:'Authorization'},{key:'value',ph:'Bearer secret:…'}],()=>({name:'',value:''}),'Thêm header')),
+            lbl('responsePath',tin(m,'responsePath',{ph:'$'}),'JSONPath that extracts data from the response')]),
+          sec('headers',listEditor(m.headers,[{key:'name',ph:'Authorization'},{key:'value',ph:'Bearer secret:…'}],()=>({name:'',value:''}),'Add header')),
           sec('queryBindings',[
-            listEditor(m.queryBindings,[{key:'key',ph:'lang'},{key:'value',ph:'input.language'}],()=>({key:'',value:''}),'Thêm query'),
-            h('small',{class:'note'},'param → đường dẫn dữ liệu (vd: input.language)')]));
+            listEditor(m.queryBindings,[{key:'key',ph:'lang'},{key:'value',ph:'input.language'}],()=>({key:'',value:''}),'Add query'),
+            h('small',{class:'note'},'param → data path (e.g. input.language)')]));
         if(m.method!=='GET'){
           const ta=h('textarea',{spellcheck:'false',placeholder:'{\n  "policyNumber": "{{input:policynumber}}"\n}'}); ta.value=m.body;
           const check=()=>{ let ok=true; if(ta.value.trim()){ try{ JSON.parse(ta.value); }catch(e){ ok=false; } } ta.classList.toggle('invalid',!ok); };
           ta.addEventListener('input',()=>{ m.body=ta.value; check(); commit(); }); check();
-          pbody.append(sec('body (JSON)',[ta,h('small',{class:'note'},'Hỗ trợ placeholder như {{input:field}}, {{global:name}}.')]));
+          pbody.append(sec('body (JSON)',[ta,h('small',{class:'note'},'Supports placeholders such as {{input:field}}, {{global:name}}.')]));
         }
         pbody.append(
           sec('executionPolicy',h('div',{class:'grid2'},
             lbl('maxRetries',tin(m.executionPolicy,'maxRetries',{number:true,min:0})),
             lbl('retryDelayMs',tin(m.executionPolicy,'retryDelayMs',{number:true,min:0})))),
           sec('globalOutputs',[
-            listEditor(m.globalOutputs,[{key:'name',ph:'caseId'},{key:'sourcePath',ph:'data.caseId'}],()=>({name:'',sourcePath:''}),'Thêm output'),
-            h('small',{class:'note'},'Lưu giá trị từ response vào biến global.')],false));
+            listEditor(m.globalOutputs,[{key:'name',ph:'caseId'},{key:'sourcePath',ph:'data.caseId'}],()=>({name:'',sourcePath:''}),'Add output'),
+            h('small',{class:'note'},'Saves values from the response into global variables.')],false));
         break;
 
       case 'agent':
         pbody.append(
           sec('Agent',[
-            lbl('agentId',tin(m,'agentId',{ph:'GUID của agent'})),
+            lbl('agentId',tin(m,'agentId',{ph:'Agent GUID'})),
             h('div',{class:'grid2'},
               lbl('agentRevisionNo',tin(m,'agentRevisionNo',{number:true,min:0})),
               lbl('bindingMode',tin(m,'bindingMode',{list:'bindingModes'})))]),
-          sec('promptPaths',[strList(n.promptPaths,'global.policyNumber','Thêm đường dẫn'),
-            h('small',{class:'note'},'Các giá trị đưa vào prompt của agent.')]),
-          sec('outputSchema — kết quả trả về',schemaEditor(m.outputSchema,true)),
+          sec('promptPaths',[strList(n.promptPaths,'global.policyNumber','Add path'),
+            h('small',{class:'note'},'Values injected into the agent prompt.')]),
+          sec('outputSchema — returned result',schemaEditor(m.outputSchema,true)),
           h('datalist',{id:'bindingModes'},h('option',{value:'reference'})));
         break;
 
@@ -1537,64 +1629,75 @@
           const i=h('input',{type:'checkbox',checked:m.bodyNodeIds.includes(o.id)});
           i.addEventListener('change',()=>{
             m.bodyNodeIds = i.checked ? [...m.bodyNodeIds.filter(b=>b!==o.id), o.id] : m.bodyNodeIds.filter(b=>b!==o.id);
-            state.nodes.forEach(x=>{ if(x!==n && x.type==='loop') x.meta.bodyNodeIds=x.meta.bodyNodeIds.filter(b=>!(i.checked && b===o.id)); });   // một node chỉ thuộc một Loop
+            state.nodes.forEach(x=>{ if(x!==n && x.type==='loop') x.meta.bodyNodeIds=x.meta.bodyNodeIds.filter(b=>!(i.checked && b===o.id)); });   // a node belongs to only one Loop
             renderEdges();
             commit();
           });
           return h('label',{},i,h('span',{},`${o.name} `,h('small',{style:'color:var(--muted)'},`(${o.id})`)));
-        })) : h('small',{class:'note'},'Chưa có node nào khác để đưa vào vòng lặp — hãy thêm node trước.');
+        })) : h('small',{class:'note'},'There are no other nodes to put in the loop yet — add some nodes first.');
         pbody.append(
-          sec('Vòng lặp',[
+          sec('Loop',[
             lbl('mode',tin(m,'mode',{list:'loopModes'})),
-            lbl('collectionPath',tin(m,'collectionPath',{ph:'$.data'}),'JSONPath tới mảng cần lặp'),
+            lbl('collectionPath',tin(m,'collectionPath',{ph:'$.data'}),'JSONPath to the array to iterate over'),
             h('div',{class:'grid2'}, lbl('itemAlias',tin(m,'itemAlias')), lbl('indexAlias',tin(m,'indexAlias'))),
             lbl('maxIterations',tin(m,'maxIterations',{number:true,min:1})),
-            chk(m,'continueOnIterationError','continueOnIterationError — vòng lặp lỗi thì bỏ qua và chạy tiếp (true/false)')]),
-          sec('bodyNodeIds — node chạy trong mỗi vòng',[pick,h('small',{class:'note'},'Thân có thể gồm nhiều node: nối body → node 1 → node 2 → … → quay lại Loop (continue). Node nối tiếp từ một node trong thân sẽ tự được thêm vào đây.')]),
+            chk(m,'continueOnIterationError','continueOnIterationError — keep going when an iteration fails (true/false)')]),
+          sec('bodyNodeIds — nodes that run on every iteration',[pick,h('small',{class:'note'},'The body can contain several nodes: connect body → node 1 → node 2 → … → back to the Loop (continue). A node connected after a body node is added here automatically.')]),
           h('datalist',{id:'loopModes'},h('option',{value:'SequentialForEach'})));
         break; }
 
       case 'tool':
         pbody.append(
-          sec('MCP Tool',lbl('toolRegistryId',tin(m,'toolRegistryId',{ph:'GUID của tool trong registry'}))),
+          sec('MCP Tool',lbl('toolRegistryId',tin(m,'toolRegistryId',{ph:'GUID of the tool in the registry'}))),
           sec('argumentBindings',[
-            listEditor(m.argumentBindings,[{key:'key',ph:'request'},{key:'value',ph:'context'}],()=>({key:'',value:''}),'Thêm tham số'),
-            h('small',{class:'note'},'tên tham số của tool → nguồn dữ liệu (vd: context)')]));
+            listEditor(m.argumentBindings,[{key:'key',ph:'request'},{key:'value',ph:'context'}],()=>({key:'',value:''}),'Add argument'),
+            h('small',{class:'note'},'tool argument name → data source (e.g. context)')]));
         break;
 
       case 'setvar':
         pbody.append(sec('variables',[
-          listEditor(m.variables,[{key:'name',ph:'tên biến'},{key:'valuePath',ph:'đường dẫn / giá trị'}],()=>({name:'',valuePath:''}),'Thêm biến'),
-          h('small',{class:'note'},'Chưa có mẫu JSON cho node này — cấu trúc là phỏng đoán, bạn chỉnh lại nếu backend khác.')]));
+          listEditor(m.variables,[{key:'name',ph:'variable name'},{key:'valuePath',ph:'path / value'}],()=>({name:'',valuePath:''}),'Add variable'),
+          h('small',{class:'note'},'No JSON sample exists for this node — the structure is a guess; adjust it if your backend differs.')]));
         break;
 
       case 'switch':
         pbody.append(
-          sec('Điều kiện',[lbl('expressionPath',tin(m,'expressionPath',{ph:'$.status'}),'Giá trị dùng để rẽ nhánh'),
-            lbl('defaultCase',tin(m,'defaultCase',{ph:'(tuỳ chọn) nhánh mặc định'}))]),
+          sec('Condition',[lbl('expressionPath',tin(m,'expressionPath',{ph:'$.status'}),'Value used to branch'),
+            lbl('defaultCase',tin(m,'defaultCase',{ph:'(optional) default branch'}))]),
           sec('cases',[
             casesEditor(n),
-            h('small',{class:'note'},'Kéo từ chấm trống của Switch tới một node → tự thêm case mới; điền nhãn + giá trị khớp, hai thứ này hiện trên cạnh. Case thứ i ↔ SourceHandle output-i.'),
-            h('small',{class:'note'},'Chưa có mẫu JSON cho node này — cấu trúc là phỏng đoán, bạn chỉnh lại nếu backend khác.')]));
+            h('small',{class:'note'},'Drag from the empty dot of the Switch to a node → a new case is added automatically; fill in its label + match value, both are shown on the edge. Case i ↔ SourceHandle output-i.'),
+            h('small',{class:'note'},'No JSON sample exists for this node — the structure is a guess; adjust it if your backend differs.')]));
         break;
 
       case 'end':
-        pbody.append(h('p',{class:'note',style:'margin:12px 0'},'Node kết thúc — không có cấu hình riêng (metadata: {}).'));
+        pbody.append(h('p',{class:'note',style:'margin:12px 0'},'Finish node — it has no config of its own (metadata: {}).'));
         break;
     }
-    pbody.append(sec('JSON của node',h('pre',{id:'jsonPrev'}),false));
+    const jsonEd=h('textarea',{id:'jsonEdit',spellcheck:'false'}), jsonErr=h('div',{id:'jsonErr',class:'note'});
+    pbody.append(sec('Node JSON',[
+      h('small',{class:'note'},'Edit configs / properties as JSON, then click Apply. Paste a full node object (displayName, metadata, promptPaths, position, nodeId) or just the metadata object. Keys left out fall back to their defaults.'),
+      jsonEd,
+      h('div',{class:'jsonbar'},
+        h('button',{class:'btn sm',onclick:async()=>{ const ok=await copyText(jsonEd.value,jsonEd); jsonErr.textContent=ok?'✓ Copied':'Copy failed'; jsonErr.className='note '+(ok?'ok':'err'); }},'Copy'),
+        h('button',{class:'btn sm',onclick:()=>{ jsonEd.blur(); refreshJson(n); jsonErr.textContent='Reset to the current node JSON'; jsonErr.className='note'; }},'Reset'),
+        h('button',{class:'btn primary sm',onclick:()=>{
+          try{ applyNodeJson(n,jsonEd.value); toast('✓ Node JSON applied','ok'); }
+          catch(e){ jsonErr.textContent='⚠ '+e.message; jsonErr.className='note err'; }
+        }},'Apply')),
+      jsonErr],true));
     refreshJson(n);
   }
 
-  /* ===================== Thư viện workflow: tạo / mở / đặt tên / nhân bản / xóa ===================== */
+  /* ===================== Workflow library: create / open / rename / duplicate / delete ===================== */
   const uid=()=>'wf-'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
   const curItem=()=>lib.items[lib.currentId];
   const validState=s=>!!s && Array.isArray(s.nodes) && s.nodes.some(n=>n.type==='start');
-  const fmtTime=t=>new Date(t).toLocaleString('vi-VN',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
+  const fmtTime=t=>new Date(t).toLocaleString('en-US',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
   const byRecent=()=>Object.values(lib.items).sort((a,b)=>b.updated-a.updated);
   const setNameInput=()=>{ const n=curItem()?.name||''; $('#wfName').value=n; document.title=(n?n+' — ':'')+'Workflow Builder'; };
 
-  /** Dựng workflow từ dữ liệu đã lưu lên canvas (thay thế state hiện tại) */
+  /** Build a workflow from saved data onto the canvas (replaces the current state) */
   function mountState(s){
     state={nodes:[],edges:s.edges||[],view:s.view||{x:0,y:0,k:1},seq:s.seq||1,counters:s.counters||{}};
     layer.textContent=''; els.clear(); selected=null;
@@ -1610,9 +1713,9 @@
   }
   function openWorkflow(id){
     if(!lib.items[id] || id===lib.currentId) return;
-    save(true);                       // lưu workflow đang mở trước khi chuyển
+    save(true);                       // save the open workflow before switching
     activate(id); closeLib();
-    toast(`Đã mở "${curItem().name}"`,'ok');
+    toast(`Opened "${curItem().name}"`,'ok');
   }
   function newWorkflow(name){
     if(lib.currentId) save(true);
@@ -1620,13 +1723,13 @@
     let n=Object.keys(lib.items).length+1; while(!name && used.has(`Workflow ${n}`)) n++;
     const id=uid(), now=Date.now();
     lib.items[id]={id, name:name||`Workflow ${n}`, created:now, updated:now, state:null};
-    lib.currentId=id; reset(); setNameInput();     // reset() dựng node Start và tự lưu
+    lib.currentId=id; reset(); setNameInput();     // reset() builds the Start node and saves automatically
     return lib.items[id];
   }
   function duplicateWorkflow(id){
     save(true);
     const src=lib.items[id], nid=uid(), now=Date.now();
-    lib.items[nid]={id:nid, name:src.name+' (bản sao)', created:now, updated:now, state:JSON.parse(JSON.stringify(src.state))};
+    lib.items[nid]={id:nid, name:src.name+' (copy)', created:now, updated:now, state:JSON.parse(JSON.stringify(src.state))};
     persist(); renderLib();
   }
   function deleteWorkflow(id){
@@ -1639,27 +1742,27 @@
     persist(); renderLib();
   }
 
-  /* --- hộp thoại danh sách --- */
+  /* --- list dialog --- */
   function renderLib(){
     const q=$('#libSearch').value.trim().toLowerCase(), box=$('#libList'); box.textContent='';
     const items=byRecent().filter(i=>i.name.toLowerCase().includes(q));
-    if(!items.length){ box.append(h('p',{class:'note',style:'padding:22px;text-align:center'}, q?'Không tìm thấy workflow nào.':'Chưa có workflow nào.')); return; }
+    if(!items.length){ box.append(h('p',{class:'note',style:'padding:22px;text-align:center'}, q?'No workflows found.':'No workflows yet.')); return; }
     for(const it of items){
       const isCur=it.id===lib.currentId, st=it.state||{nodes:[],edges:[]};
-      const nm=h('input',{class:'nm',type:'text',value:it.name,spellcheck:'false',maxlength:80,title:'Bấm để đổi tên'});
+      const nm=h('input',{class:'nm',type:'text',value:it.name,spellcheck:'false',maxlength:80,title:'Click to rename'});
       nm.addEventListener('input',()=>{ it.name=nm.value; if(isCur) setNameInput(); persist(); });
-      nm.addEventListener('change',()=>{ if(!nm.value.trim()){ nm.value=it.name='Chưa đặt tên'; if(isCur) setNameInput(); persist(); } });
+      nm.addEventListener('change',()=>{ if(!nm.value.trim()){ nm.value=it.name='Untitled'; if(isCur) setNameInput(); persist(); } });
       nm.addEventListener('keydown',e=>{ if(e.key==='Enter') nm.blur(); });
-      const del=h('button',{class:'btn sm danger'},'Xóa'); let armed=0;
+      const del=h('button',{class:'btn sm danger'},'Delete'); let armed=0;
       del.addEventListener('click',()=>{
-        if(!armed){ del.textContent='Chắc chắn xóa?'; del.classList.add('armed'); armed=setTimeout(()=>{ armed=0; del.textContent='Xóa'; del.classList.remove('armed'); },3000); }
-        else { clearTimeout(armed); deleteWorkflow(it.id); toast(`Đã xóa "${it.name}"`); }
+        if(!armed){ del.textContent='Delete for sure?'; del.classList.add('armed'); armed=setTimeout(()=>{ armed=0; del.textContent='Delete'; del.classList.remove('armed'); },3000); }
+        else { clearTimeout(armed); deleteWorkflow(it.id); toast(`Deleted "${it.name}"`); }
       });
       box.append(h('div',{class:'wfrow'+(isCur?' cur':'')},
-        h('div',{class:'wfinfo'}, nm, h('small',{},`${st.nodes.length} node · ${st.edges.length} cạnh · sửa lần cuối ${fmtTime(it.updated)}${isCur?' · đang mở':''}`)),
+        h('div',{class:'wfinfo'}, nm, h('small',{},`${st.nodes.length} nodes · ${st.edges.length} edges · last edited ${fmtTime(it.updated)}${isCur?' · open':''}`)),
         h('div',{class:'wfact'},
-          isCur ? h('button',{class:'btn sm',onclick:closeLib},'Tiếp tục') : h('button',{class:'btn primary sm',onclick:()=>openWorkflow(it.id)},'Mở'),
-          h('button',{class:'btn sm',onclick:()=>duplicateWorkflow(it.id)},'Nhân bản'), del)));
+          isCur ? h('button',{class:'btn sm',onclick:closeLib},'Continue') : h('button',{class:'btn primary sm',onclick:()=>openWorkflow(it.id)},'Open'),
+          h('button',{class:'btn sm',onclick:()=>duplicateWorkflow(it.id)},'Duplicate'), del)));
     }
   }
   function openLib(){ save(true); $('#libSearch').value=''; renderLib(); $('#lib').hidden=false; $('#libSearch').focus(); }
@@ -1667,18 +1770,18 @@
 
   $('#btnLib').onclick=openLib;
   $('#libClose').onclick=closeLib;
-  $('#lib').addEventListener('pointerdown',e=>{ if(e.target.id==='lib') closeLib(); });   // bấm nền mờ để đóng
+  $('#lib').addEventListener('pointerdown',e=>{ if(e.target.id==='lib') closeLib(); });   // click the dimmed backdrop to close
   $('#libSearch').addEventListener('input',renderLib);
-  const createNew=()=>{ const it=newWorkflow(); closeLib(); toast(`Đã tạo "${it.name}" — bạn có thể đặt tên ở thanh trên`,'ok'); $('#wfName').select(); };
+  const createNew=()=>{ const it=newWorkflow(); closeLib(); toast(`Created "${it.name}" — you can rename it in the top bar`,'ok'); $('#wfName').select(); };
   $('#btnNew').onclick=createNew;
   $('#libNew').onclick=createNew;
 
-  /* tên workflow trên thanh trên */
+  /* workflow name in the top bar */
   $('#wfName').addEventListener('input',e=>{ const it=curItem(); if(!it) return; it.name=e.target.value; it.updated=Date.now(); document.title=(it.name?it.name+' — ':'')+'Workflow Builder'; persist(); });
-  $('#wfName').addEventListener('change',e=>{ const it=curItem(); if(it && !e.target.value.trim()){ it.name=e.target.value='Chưa đặt tên'; persist(); } });
+  $('#wfName').addEventListener('change',e=>{ const it=curItem(); if(it && !e.target.value.trim()){ it.name=e.target.value='Untitled'; persist(); } });
   $('#wfName').addEventListener('keydown',e=>{ if(e.key==='Enter') e.target.blur(); });
 
-  /* ===================== Khởi động ===================== */
+  /* ===================== Startup ===================== */
   function boot(){
     try{ const raw=JSON.parse(localStorage.getItem(LIB_KEY)); if(raw && raw.items) lib={currentId:raw.currentId, items:raw.items}; }catch(e){}
     if(Object.keys(lib.items).length){
@@ -1686,7 +1789,7 @@
       const s=curItem().state;
       if(validState(s)) mountState(s); else reset();
     } else {
-      // lần đầu mở bản có thư viện: chuyển workflow cũ (nếu có) thành "Workflow 1"
+      // first run with the library: migrate the old workflow (if any) into "Workflow 1"
       let legacy=null; try{ legacy=JSON.parse(localStorage.getItem(STORE)); }catch(e){}
       const id=uid(), now=Date.now();
       lib.items[id]={id,name:'Workflow 1',created:now,updated:now,state:null}; lib.currentId=id;
@@ -1695,7 +1798,7 @@
     setNameInput(); updateStat();
   }
   boot();
-  window.__wf = {state:()=>state, lib:()=>lib, addNode, canConnect, importWorkflow, buildDefinition, nodeToJson, select, newWorkflow, openWorkflow, deleteWorkflow}; // tiện debug
+  window.__wf = {state:()=>state, lib:()=>lib, addNode, canConnect, importWorkflow, buildDefinition, nodeToJson, select, newWorkflow, openWorkflow, deleteWorkflow}; // handy for debugging
 })();
 </script>
 </body>
