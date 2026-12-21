@@ -1912,7 +1912,14 @@
   const strOr=(v,d='')=>v==null?d:String(v);
   const strArr=v=>Array.isArray(v)?v.map(String):[];
   const arrOr=v=>Array.isArray(v)?v:[];
-  const AG_KNOWN=['agentid','id','version','identity','agenttype','instructions','model','channels','skills','tools','knowledge','connectedagents','memory','harness'];
+  /** JSON Schema for the agent's output: an object, or null. A JSON string is parsed. */
+  function schemaObj(v){
+    if(typeof v==='string'){ if(!v.trim()) return null; try{ v=JSON.parse(v); }catch(e){ throw new Error('OutputSchema is not valid JSON: '+e.message); } }
+    if(v==null) return null;
+    if(!isObj(v)) throw new Error('OutputSchema must be a JSON object (a JSON Schema) or null');
+    return v;
+  }
+  const AG_KNOWN=['agentid','id','version','identity','agenttype','instructions','outputschema','outputjsonschema','model','channels','skills','tools','knowledge','connectedagents','memory','harness'];
   const agFind=id=>agents.items[String(id||'').trim().toLowerCase()];
   const agName=a=>a.def.Identity.DisplayName||a.def.Identity.SchemaName||'Untitled agent';
 
@@ -1933,6 +1940,7 @@
       Identity:{SchemaName:strOr(ci(idn,'SchemaName')), DisplayName:strOr(ci(idn,'DisplayName')), Description:strOr(ci(idn,'Description')), Tags:strArr(ci(idn,'Tags'))},
       AgentType:strOr(ci(j,'AgentType'),'Agent'),
       Instructions:{SystemPrompt:strOr(ci(ins,'SystemPrompt')), ResponseStyle:strOr(ci(ins,'ResponseStyle')), Guardrails:strArr(ci(ins,'Guardrails'))},
+      OutputSchema:schemaObj(ci(j,'OutputSchema')??ci(j,'OutputJsonSchema')),
       Model:{Provider:strOr(ci(mod,'Provider')), Key:strOr(ci(mod,'Key')), Temperature:num(ci(mod,'Temperature')), MaxTokens:num(ci(mod,'MaxTokens'))},
       Channels:arrOr(ci(j,'Channels')), Skills:arrOr(ci(j,'Skills')),
       Tools:arrOr(ci(j,'Tools')).map(t=>({ToolRegistryId:strOr(ci(t,'ToolRegistryId')), BindingMode:strOr(ci(t,'BindingMode'),'tool'), DisplayName:strOr(ci(t,'DisplayName'))})),
@@ -1952,6 +1960,7 @@
       Identity:{SchemaName:d.Identity.SchemaName, DisplayName:d.Identity.DisplayName, Description:d.Identity.Description, Tags:[...d.Identity.Tags]},
       AgentType:d.AgentType,
       Instructions:{SystemPrompt:d.Instructions.SystemPrompt, ResponseStyle:d.Instructions.ResponseStyle, Guardrails:[...d.Instructions.Guardrails]},
+      OutputSchema:d.OutputSchema,
       Model:{Provider:d.Model.Provider, Key:d.Model.Key, Temperature:nul(d.Model.Temperature), MaxTokens:nul(d.Model.MaxTokens)},
       Channels:d.Channels, Skills:d.Skills,
       Tools:d.Tools.map(t=>({ToolRegistryId:t.ToolRegistryId, BindingMode:t.BindingMode, DisplayName:t.DisplayName})),
@@ -2064,6 +2073,21 @@
     });
     return lbl(key,t,key==='Harness'?'Any JSON value, or null':'JSON array');
   }
+  const OUT_EXAMPLE={type:'object',properties:{name:{type:'string'},age:{type:'integer'},occupation:{type:'string'}},required:['name','age','occupation']};
+  /** Editor for OutputSchema: a JSON Schema object; empty → null */
+  function outSchemaField(d){
+    const t=h('textarea',{spellcheck:'false',placeholder:'{ "type": "object", "properties": { … }, "required": [ … ] }  — empty → null'});
+    t.value=d.OutputSchema?JSON.stringify(d.OutputSchema,null,2):''; t.rows=10;
+    const msg=h('small',{class:'note'},'Leave empty for no structured output (exported as null).');
+    const apply=()=>{
+      try{ d.OutputSchema=schemaObj(t.value); t.classList.remove('invalid'); msg.textContent=d.OutputSchema?'✓ Valid JSON object':'Leave empty for no structured output (exported as null).'; msg.className='note'; commit(); }
+      catch(e){ t.classList.add('invalid'); msg.textContent='⚠ '+e.message; msg.className='note err'; }
+    };
+    t.addEventListener('input',apply);
+    return h('div',{},t,msg,h('div',{class:'jsonbar'},
+      h('button',{class:'btn',onclick:()=>{ t.value=JSON.stringify(OUT_EXAMPLE,null,2); apply(); }},'Insert example'),
+      h('button',{class:'btn',onclick:()=>{ try{ const v=schemaObj(t.value); t.value=v?JSON.stringify(v,null,2):''; }catch(e){} }},'Format')));
+  }
   function renderAgEditor(){
     const box=$('#agEditor'), st=box.scrollTop; box.textContent='';
     if(!document.body.classList.contains('tab-agents')) return;
@@ -2115,6 +2139,7 @@
         lbl('SystemPrompt',tarea(ins,'SystemPrompt',{rows:10})),
         lbl('ResponseStyle',tin(ins,'ResponseStyle')),
         h('div',{class:'fld'},h('span',{},'Guardrails'),strList(ins.Guardrails,'guardrail','Add guardrail'))]),
+      sec('OutputSchema — JSON Schema of the result',[outSchemaField(d)]),
       sec('Model',[
         h('div',{class:'grid2'}, lbl('Provider',tin(mod,'Provider',{ph:'AzureAIFoundry'})), lbl('Key',tin(mod,'Key',{ph:'chatgpt-gpt-5.2'}))),
         h('div',{class:'grid2'}, lbl('Temperature',tin(mod,'Temperature',{number:true,min:0,step:'any'}),'Empty → null'), lbl('MaxTokens',tin(mod,'MaxTokens',{number:true,min:0}),'Empty → null'))]),
