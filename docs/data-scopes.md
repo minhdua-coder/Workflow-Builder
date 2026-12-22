@@ -24,7 +24,7 @@ loop body entry        : context = { currentItem, currentIndex, accumulator? }
 * **Loop** has no scope of its own. The first node of the body gets `context = { itemAlias, indexAlias, accumulator? }` (defaults `currentItem`, `currentIndex`); `global` is untouched. Output: `results[]`, plus `accumulator` for Reduce / DoUntil. Loops cannot be nested.
 * **Filter** uses its `itemAlias` (default `item`) only in its own conditions: `item.status`; see [Condition paths](#condition-paths-and-itemalias-filter-and-conditional-split). Its output is the filtered list plus `firstItem`; see [Filter output](#filter-output-limit-and-firstitem).
 * **Switch** passes its context on and adds `matchedCase`; see [Switch output](#switch-output-matchedcase).
-* **Conditional Split** divides a list over its branches; the first node of a branch gets only the items of that branch plus `firstItem`, not the rest of the context. See [node-conditional-split.md](node-conditional-split.md).
+* **Conditional Split** divides a list over its branches; the first node of a branch gets only the items of that branch plus `firstItem`, not the rest of the context. A branch without items is skipped. See [node-conditional-split.md](node-conditional-split.md).
 * Node output by id (`nodes.<id>.output`) does **not** exist yet; use `globalOutputs` to carry a value forward.
 
 ## Rules and errors

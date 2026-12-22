@@ -2193,10 +2193,12 @@
         {name:FIRST_ITEM, type:[...new Set([...(item||'item').split(' | '),'null'])].join(' | '), children}],
       note:`filtered list + ${FIRST_ITEM} (null when nothing matches)`};
   }
-  /** Conditional Split: the same two keys as a Filter, holding only the items of the branch that leads to n */
+  /** Conditional Split: the same two keys as a Filter, holding only the items of the branch that leads to n. A branch without items is skipped, so firstItem always holds an item. */
   function splitOutput(q,n,seen){
     const branch=state.edges.filter(e=>e.from===q.id && e.to===n.id).map(e=>edgeLabel(e)?.text).filter(Boolean);
-    return {...filterOutput(q,seen), note:`only the items of ${branch.length ? `branch: ${branch.join(' or ')}` : 'this branch'} + ${FIRST_ITEM} (null when there are none)`};
+    const o=filterOutput(q,seen), kinds=t=>t.split(' | ').filter(x=>x!=='null').join(' | ')||'item';
+    return {fields:o.fields.map(f=>f.name===FIRST_ITEM ? {...f, type:kinds(f.type)} : f),
+      note:`only the items of ${branch.length ? `branch: ${branch.join(' or ')}` : 'this branch'} + ${FIRST_ITEM} (a branch without items is skipped)`};
   }
   /** What node q puts into the context of the node after it (n = that next node): {fields:[{name,type,required?,children}], note, unknown? (see unknownIn)} */
   function outputOf(q,n,seen=[]){
@@ -2996,7 +2998,7 @@
         const issues=h('div',{id:'fltIssues'}); refreshFilterIssues(n,issues);
         const cases=h('div'), drawCases=()=>cases.replaceChildren(splitCasesEditor(n)); drawCases();
         pbody.append(
-          h('p',{class:'note',style:'margin:12px 0 0'},'Divides a list over several branches. Each item goes to the first case it matches, from top to bottom; items that match no case go to default. Several branches can get items in the same run.'),
+          h('p',{class:'note',style:'margin:12px 0 0'},'Divides a list over several branches. Each item goes to the first case it matches, from top to bottom; items that match no case go to default. Several branches can get items in the same run; a branch without items is skipped.'),
           sec('Source list',[
             lbl('collectionPath',tin(m,'collectionPath',{ph:'$.data.items',ac:'path'}),'Path of the input list to split'),
             lbl('itemAlias',aliasInput(m,()=>{ drawCases(); renderEdges(); }),'Name of the current item in the conditions: item → item.status. Rename it and the conditions follow.')]),
@@ -3006,7 +3008,7 @@
             h('small',{class:'note'},'matchMode: all = every condition must match (AND) · any = at least one (OR). path starts with the itemAlias: item.status, item.address.city, or item alone to test the item itself (lists of plain values). A name typed without the alias gets it when you leave the field. true / false / numbers are typed; wrap in double quotes to keep text ("123"). in / notIn take comma-separated values.')]),
           sec('Output of each branch',[
             lbl('outputVariable',tin(m,'outputVariable',{ph:'items'}),'Field that holds the items of the branch, always a list — the first node of every branch reads it as context.<name>'),
-            h('small',{class:'note'},'The output also has firstItem: the first item of the branch, or null when the branch has no items. A path inside null, such as context.firstItem.id, does not exist, and a node that reads a missing path fails.'),
+            h('small',{class:'note'},'The output also has firstItem: the first item of the branch. A branch without items is skipped, so in a branch that runs the list has at least one item and context.firstItem.id can be read.'),
             h('small',{class:'note'},'A branch gets only these two keys, not the rest of the context. Keep other values with globalOutputs on a node before this one and read them as global.<name>.'),
             h('small',{class:'note'},'New node: the backend has to implement it first (docs/node-conditional-split.md).')]));
         break; }

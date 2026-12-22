@@ -15,7 +15,8 @@ Takes a **list**, checks every item against the conditions of its cases, and sen
 2. The item goes to the **first case whose conditions match**. Later cases are not checked for it, so an item never appears in two branches.
 3. An item that matches **no case** goes to the `default` output.
 4. The order of the items inside a branch is the order of the input list.
-5. Items of an output **without an edge** go nowhere. This is allowed and is no error: leaving `default` unconnected means "ignore the rest".
+5. A branch that gets **no items is skipped**: none of its nodes runs. This is no error. It holds for `default` too.
+6. Items of an output **without an edge** go nowhere. This is allowed and is no error: leaving `default` unconnected means "ignore the rest".
 
 ## JSON
 
@@ -93,8 +94,10 @@ The `context` of the first node of a branch has exactly **two keys**, the same s
 
 | Key | Value |
 |---|---|
-| name in `outputVariable` | the items of this branch, **always a list**: one item gives a list of one, none gives `[]` |
-| `firstItem` | the first item of this branch, unchanged; `null` when the branch has no items |
+| name in `outputVariable` | the items of this branch, **always a list**: one item gives a list of one |
+| `firstItem` | the first item of this branch, unchanged |
+
+A branch runs only when it has items, so the list is never empty and `firstItem` always holds an item: `context.firstItem.id` needs no check for `null`, unlike after a Filter.
 
 The context that the node received is **not** passed on (unlike Switch). A value that the branches need, such as a policy number, has to be in `global` before the split (Start input or `globalOutputs`).
 
@@ -142,18 +145,20 @@ Context the node above receives:
 }
 ```
 
-A branch without items has this value:
+If D3 were not in the list, `default` would have no items: its nodes would not run, and the two other branches would run as above.
 
-```json
-{ "items": [], "firstItem": null }
-```
+### What follows from skipping (settled 22 Dec 2026)
+* **Empty input list**, or all items in outputs without an edge: no branch runs. The node still succeeds and the run ends normally, not as failed and not waiting.
+* **`globalOutputs` of a skipped branch do not exist.** A node outside that branch that reads them reads a missing path.
+* **A skipped branch never arrives** at a node where branches come together, so nothing may wait for it.
+* The skipped nodes should be shown as skipped in the run record, not as failed.
 
 ## What the backend has to do
 1. Register `workflow.conditional_split` and read the metadata above.
 2. Divide the list by the rules above, in one pass.
 3. **Give every branch its own context.** One shared "current context" is not enough: the branches hold different data in the same run.
 4. **Follow several outgoing edges in one run.** A Switch picks one edge; here every connected output that has items has to run to its end before the run is complete.
-5. Accept `null` as a value that exists, so that `context.firstItem` resolves to `null` instead of failing as a missing path.
+5. **Skip a branch without items**, and let the run finish when every branch that has items is done, also when that is none.
 6. Record the result per output (for example the number of items per case) so that a run can be checked afterwards.
 
 ## Open points for the backend
@@ -161,8 +166,6 @@ None of these is settled. The proposals are the builder side's suggestions.
 
 | Case | To decide | Proposal |
 |---|---|---|
-| a branch has **no items** | run it with `{ "items": [], "firstItem": null }`, or skip it | skip it: there is nothing to work on, an Agent call would be wasted and `context.firstItem.id` would fail |
-| the input list is empty | same question for all branches at once | the node succeeds, no branch runs, and the run ends normally |
 | order of the branches | one after another or in parallel | one after another, in the order of the cases, `default` last; parallel can come later without a change to the JSON |
 | branches **come together again** in one node | run that node once per branch, or wait for all branches and merge | not proposed; HTTP, Tool and Set Variable are described with one incoming edge today. Until it is decided, let every branch end in its own End node |
 | one branch fails | stop the whole run or finish the other branches | stop the run, as for any other failed node |
