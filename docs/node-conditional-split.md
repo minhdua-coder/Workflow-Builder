@@ -177,6 +177,7 @@ None of these is settled. The proposals are the builder side's suggestions.
 
 ## In the builder
 * The node shows one dot per case, one empty dot for a new case, and the fixed orange `default` dot at the bottom.
+* **Order of the dots on the node follows the targets, not the cases.** Connected dots are placed top to bottom in the order their target nodes stand (highest target first), so the edges do not cross; moving a target node above another swaps the two dots at once. This is only where the dots are drawn: case `i` stays `output-i`, `cases[]` keeps its order, and the order in which cases are checked (first match wins) does not change. Dots of cases without an edge and the empty dot come after the connected ones, in case order; `default` stays last. Undo takes the swap back with the node move. Use **↑ / ↓** in the panel to change the check order.
 * A case is added with **+ Add case** or by dragging from the empty dot to a node. **↑ / ↓** change the order in which cases are checked; the edge moves with its case, so `output-i` changes.
 * The label is shown on the edge; without a label the conditions are shown, without the alias.
 * Renaming `itemAlias` rewrites the condition paths of the node.

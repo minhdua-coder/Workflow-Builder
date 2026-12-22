@@ -40,5 +40,6 @@ Every field is optional; only what differs from the default is written.
 * Moving an end of an edge to another node follows the same rules as drawing a new edge. The style is kept; the bends are dropped.
 
 ## Moving an edge in the builder
+* **Ends**: both ends of an edge have a big green handle. They show when the mouse is over the edge, and stay while the edge is selected. Over a handle the pointer becomes a plus (`crosshair`). Drag a handle to another node, or to a dot of a Switch, Conditional Split or Merge, to move that end; no need to select the edge first. On a short edge the handles move in so both still show; an edge shorter than about 22 px on screen has none (zoom in). On touch screens they show once the edge is selected (tap it first).
 * **Curved**: drag the plus in the middle of a part, or the line itself, to add a bend; drag a bend to move it, double-click it to remove it.
 * **Stepped, straight**: hovering a part shows a two-way arrow in the direction it can move; dragging moves that whole part. A part that ends at a node leaves a short piece at the node. Dragging a part back in line with its neighbour removes the corners. On touch screens each part of the selected edge has a small arrow grip instead.

@@ -144,6 +144,9 @@ The rule, step by step:
 
 Why a missing path fails: it is the rule for the other nodes too, and a misspelled path would otherwise look like "nothing found". Check this against the backend: if a Switch with a missing path goes to `default` today, step 1 changes that.
 
+### Order of the output dots (builder only)
+The dots on a Switch are placed top to bottom in the order their target nodes stand (highest target first), so the edges do not cross; moving a target node above another swaps the two dots at once. Nothing in the JSON changes: case `i` keeps `SourceHandle: "output-i"` and `cases[]` keeps its order. The empty dot comes after the connected ones and `default` stays last. The same holds for Conditional Split (docs/node-conditional-split.md).
+
 ## Filter output (`limit` and `firstItem`)
 > **Agreed target (22 Dec 2026), to be implemented by the backend.** The builder already edits, exports, imports, suggests and checks this. The backend code was not checked and no workflow was run. The rest of the Filter metadata (`collectionPath`, `itemAlias`, `matchMode`, `conditions`, `outputVariable`) is still the builder's own proposal.
 

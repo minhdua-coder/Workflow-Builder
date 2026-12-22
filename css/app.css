@@ -93,9 +93,16 @@ aside h2{margin:2px 4px 4px; font-size:11.5px; text-transform:uppercase; letter-
 .eh .hit{fill:transparent}
 .eh .dot{fill:#fff; stroke:var(--accent); stroke-width:2}
 .eh path{fill:none; stroke:var(--accent); stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round}
-.eh.pt, .eh.add{cursor:move} .eh.run{cursor:ns-resize} .eh.end{cursor:grab}
-.eh.end .dot{fill:var(--accent); stroke:#fff}
+.eh.pt, .eh.add{cursor:move} .eh.run{cursor:ns-resize}
 .eh:hover .dot{stroke-width:3.5}
+/* end handles (both ends of the selected edge, and of the edge under the mouse): big green dots, plus cursor = drag to reconnect */
+.eh.end{cursor:crosshair}
+.eh.end > g{transition:transform .12s}
+.eh.end .ring{fill:color-mix(in srgb,var(--ok) 24%,transparent)}
+.eh.end .dot{fill:var(--ok); stroke:#fff; stroke-width:2.5; filter:drop-shadow(0 0 3px color-mix(in srgb,var(--ok) 70%,transparent))}
+.eh.end:hover > g{transform:scale(calc(var(--ik,1) * 1.3))}
+.eh.end:hover .ring{fill:color-mix(in srgb,var(--ok) 36%,transparent)}
+.eh.end:hover .dot{stroke-width:2.5}
 body.connecting .eh{pointer-events:none}
 /* the part of a stepped / straight edge under the pointer: what a drag would move */
 #segHi{fill:none; stroke:var(--accent); opacity:.4; stroke-width:calc(7px * var(--ik,1)); stroke-linecap:round; pointer-events:none}

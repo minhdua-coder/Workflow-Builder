@@ -8,13 +8,20 @@ const PORT_STEP = 22;       // vertical gap between the Switch output dots
  *  Switch sends the whole run into one branch; Conditional Split divides a list, so several branches can get items in the same run. */
 const hasCases = n => !!n && (n.type==='switch' || n.type==='split');
 const newCase = n => n.type==='split' ? {label:'', matchMode:'all', conditions:[newCondition()]} : {label:'',value:''};
-/** Output dots in order = connected ports (with an edge) + 1 empty dot to connect more + the fixed "default" dot (port 'default').
- *  Conditional Split also shows a dot for every case that is not connected yet. */
+/** Output dots, top to bottom = connected ports + 1 empty dot to connect more + the fixed "default" dot (port 'default').
+ *  Conditional Split also shows a dot for every case that is not connected yet.
+ *  The connected dots are ordered by how high their target node stands, so edges leave in the order their targets lie and do not cross.
+ *  Only the place of a dot on screen changes: case i keeps port i (SourceHandle output-i), so the exported JSON and the order cases are checked in stay the same.
+ *  Ties keep the case order. An edge back to the Loop around the node (return path) goes below the others. Unconnected dots follow in case order, "default" stays last. */
 function switchSlots(n){
-  const used=[...new Set(state.edges.filter(e=>e.from===n.id && Number.isInteger(e.port)).map(e=>e.port))];
-  if(n.type==='split') n.meta.cases.forEach((c,i)=>{ if(!used.includes(i)) used.push(i); });
-  let p=0; while(used.includes(p)) p++;                 // empty dot = the smallest port (case) that has no edge yet
-  return [...[...used,p].sort((a,b)=>a-b),'default'];   // the "default" dot is always the last one and never goes away
+  const own=state.edges.filter(e=>e.from===n.id && Number.isInteger(e.port)), used=[...new Set(own.map(e=>e.port))];
+  const rest=[]; if(n.type==='split') n.meta.cases.forEach((c,i)=>{ if(!used.includes(i)) rest.push(i); });
+  let p=0; while(used.includes(p) || rest.includes(p)) p++;    // empty dot = the smallest port (case) that has no edge yet
+  rest.push(p);
+  const y=new Map();
+  for(const e of own){ if(y.has(e.port)) continue; const d=byId(e.to); y.set(e.port, !d ? Infinity : inBody(d,n) ? 1e9 : portPos(d,'in',e.inPort).y); }
+  used.sort((a,b)=>(y.get(a)-y.get(b)) || a-b);
+  return [...used,...rest.sort((a,b)=>a-b),'default'];   // the "default" dot is always the last one and never goes away
 }
 const nextPort = n => { const used=new Set(state.edges.filter(e=>e.from===n.id && Number.isInteger(e.port)).map(e=>e.port)); let p=0; while(used.has(p)) p++; return p; };
 /** Switch case: how it compares the value at expressionPath. No operator (every case made before "is null" existed) = equals the text in `value`.

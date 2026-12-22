@@ -162,16 +162,37 @@ function pathStops(vis,pts){
   }
   return [...out,len];
 }
-function drawHandles(){
-  edgeUi.textContent='';
-  if(!handles) return;
-  const {e,geo,vis}=handles, k=state.view.k, dots=geo.shape==='step'?[]:geo.pts, stops=pathStops(vis,dots), len=stops[stops.length-1], items=[];
-  const put=(kind,idx,p,title,icon,r=16,rot=0)=>{
-    const g=svgEl('g',{class:'eh '+kind,'data-eh':kind,'data-i':idx,transform:`translate(${p.x},${p.y})`}), z=svgEl('g');
-    z.append(svgEl('circle',{class:'hit',r}), svgEl('circle',{class:'dot',r:kind==='add'?7:kind==='end'?5.5:7}));
+let hoverEdge=null;          // id of the edge under the mouse (not the selected one): its two end handles show, so an end can be dragged without selecting first
+/** Green handles on both ends of an edge: drag one to another node (or a Switch / Conditional Split / Merge dot) to move that end.
+ *  They sit a little way along the path, clear of the node's own dot; on a short edge they move in so both still show. */
+function putEnds(vis,k,len,first,last,put,eid){
+  const off=Math.min(12+8/k, len*.3), r=g=>Math.max(8,Math.min(15,g*.6));
+  const g0=(first-off)*k, g1=(len-off-last)*k;
+  if(len*k<22) return;      // too short on screen to tell the two ends apart
+  put('end','src',vis.getPointAtLength(off),'Drag to another node to change where the edge starts',null,r(g0),0,eid);
+  put('end','dst',vis.getPointAtLength(len-off),'Drag to another node to change where the edge ends',null,r(g1),0,eid);
+}
+function handleMaker(items){
+  return (kind,idx,p,title,icon,r=16,rot=0,eid)=>{
+    const g=svgEl('g',{class:'eh '+kind+(eid?' hov':''),'data-eh':kind,'data-i':idx,transform:`translate(${p.x},${p.y})`}), z=svgEl('g');
+    if(eid) g.setAttribute('data-eid',eid);
+    z.append(svgEl('circle',{class:'hit',r}));
+    if(kind==='end') z.append(svgEl('circle',{class:'ring',r:11}));
+    z.append(svgEl('circle',{class:'dot',r:7}));
     if(icon) z.append(svgEl('path',{d:icon,transform:`rotate(${rot})`}));
     const t=svgEl('title'); t.textContent=title; g.append(t,z); items.push(g);
   };
+}
+function drawHandles(){
+  edgeUi.textContent='';
+  const items=[], put=handleMaker(items), k=state.view.k;
+  if(hoverEdge && !(handles && handles.e.id===hoverEdge)){      // the edge under the mouse: only its two ends
+    const hit=[...gEdges.querySelectorAll('.edge-hit')].find(x=>x.dataset.edge===hoverEdge);
+    if(hit){ const len=hit.getTotalLength(); putEnds(hit,k,len,len/2,len/2,put,hoverEdge); }
+    else hoverEdge=null;
+  }
+  if(handles){
+  const {e,geo,vis}=handles, dots=geo.shape==='step'?[]:geo.pts, stops=pathStops(vis,dots), len=stops[stops.length-1];
   let first=len/2, last=len/2;            // the handles nearest to both ends
   const ARROWS='M0,-3.6 V3.6 M-2,-1.8 L0,-3.8 L2,-1.8 M-2,1.8 L0,3.8 L2,1.8';
   if(geo.segs){      // stepped / straight: the line itself is dragged; a small grip per part only where there is no pointer to hover with
@@ -190,12 +211,19 @@ function drawHandles(){
     for(let i=0;i<stops.length-1;i++) if(!geo.pts.length || (stops[i+1]-stops[i])*k>=76){ const m=(stops[i]+stops[i+1])/2; add.push(m); put('add',i,vis.getPointAtLength(m),'Drag to bend the edge','M-3,0 H3 M0,-3 V3'); }
     const all=[...add,...stops.slice(1,-1)]; first=Math.min(...all); last=Math.max(...all);
   }
-  // ends: a little way along the path, clear of the node's own dot; left out when the edge is too short on screen to tell the handles apart
-  const off=12+8/k, g0=(first-off)*k, g1=(len-off-last)*k;
-  if(g0>=14) put('end','src',vis.getPointAtLength(off),'Drag to another node to change where the edge starts',null,Math.min(16,g0*.55));
-  if(g1>=14) put('end','dst',vis.getPointAtLength(len-off),'Drag to another node to change where the edge ends',null,Math.min(16,g1*.55));
+  putEnds(vis,k,len,first,last,put);
   dots.forEach((p,i)=>put('pt',i,p,'Drag to move this bend · double-click to remove it'));
+  }
   edgeUi.append(...items);
+}
+/** Mouse over an edge that is not selected: show its end handles. Called on every idle mouse move. */
+function hoverEnds(ev){
+  if(ev.pointerType==='touch') return;
+  const t=ev.target;
+  if(t.closest && t.closest('.eh.hov')) return;      // on one of those handles: keep them
+  const hit=t.closest && t.closest('.edge-hit'), id=hit ? hit.dataset.edge : null;
+  const want = id && !(selected && selected.kind==='edge' && selected.id===id) ? id : null;
+  if(want!==hoverEdge){ hoverEdge=want; drawHandles(); }
 }
 
 const EDGE_COLORS=[['Default',''],['Charcoal','#333d47'],['Red','#e00842'],['Amber','#d97706'],['Green','#16a34a'],['Blue','#2563eb'],['Purple','#5856d6']];
@@ -357,6 +385,7 @@ function segDragEnd(e){
 }
 /** Mouse over a stepped / straight edge: two-way arrow in the direction that part can move, and the part lights up. */
 function hoverSeg(ev){
+  hoverEnds(ev);
   const hit=ev.pointerType!=='touch' && ev.target.closest && ev.target.closest('.edge-hit'), e=hit && state.edges.find(x=>x.id===hit.dataset.edge);
   if(!e){ if(hoverSeg.on){ hoverSeg.on=false; showSeg(null); } return; }
   const geo=edgeGeom(e,byId(e.from),byId(e.to)), g=geo.segs && geo.segs[segAt(geo,toWorld(ev.clientX,ev.clientY))];
