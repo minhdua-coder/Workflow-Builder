@@ -1384,7 +1384,7 @@
       case 'start' : return {inputSchema:newSchema('workflow.input'), inputDefaults:[]};
       case 'http'  : return {url:'', method:'GET', headers:[], queryBindings:[], body:'', responsePath:'$',
                              executionPolicy:{maxRetries:2, retryDelayMs:100}, globalOutputs:[]};
-      case 'agent' : return {outputSchemaOn:true, outputSchema:newSchema('agent.output',false), bindingMode:'reference', agentId:'', agentRevisionNo:1, promptPaths:[]};
+      case 'agent' : return {outputSchemaOn:true, outputSchema:newSchema('agent.output',false), bindingMode:'reference', agentId:'', agentRevisionNo:1, promptPaths:[], filePaths:[]};
       case 'loop'  : return {mode:'SequentialForEach', collectionPath:'$.data', itemAlias:'currentItem', indexAlias:'currentIndex', maxIterations:100, continueOnIterationError:false, bodyNodeIds:[]};
       case 'tool'  : return {toolRegistryId:'', argumentBindings:[]};
       case 'setvar': return {mappings:[], globalOutputs:[]};   // rows: see newMapping()
@@ -1396,10 +1396,11 @@
   function normalizeNode(n){
     n.name = n.name || TYPES[n.type].label;
     n.meta = Object.assign(defaultMeta(n.type), n.meta||{});
-    if(n.type==='agent'){ n.meta.promptPaths=promptPathsIn(n.meta,n); delete n.promptPaths; }   // saved before promptPaths moved into metadata
+    if(n.type==='agent'){ n.meta.promptPaths=promptPathsIn(n.meta,n); delete n.promptPaths;   // saved before promptPaths moved into metadata
+      n.meta.filePaths=pathRowsIn(n.meta.filePaths); }
   }
   /* Agent promptPaths = metadata.promptPaths [{alias, path}]. Older shape: a list of plain path strings on the node itself (beside metadata). */
-  const newPromptPath=()=>({alias:'', path:''});
+  const newPathRow=()=>({alias:'', path:''});     // a row of promptPaths / filePaths
   /** alias for a path that never had one: its last name (global.policyNumber → policyNumber), numbered when already taken */
   function aliasFor(path,taken){
     const base=(String(path).match(/[\p{L}_][\p{L}\p{N}_-]*/gu)||['value']).pop();
@@ -1408,20 +1409,44 @@
   }
   /** promptPaths of a node from its metadata, else from the node itself (older shape). Accepts the spelling promptPath too. */
   function promptPathsIn(md,node){
-    const list=[md?.promptPaths, md?.promptPath, node?.promptPaths, node?.promptPath].find(l=>Array.isArray(l) && l.length) || [];
-    const rows=list.filter(p=>p!=null).map(p=>typeof p==='object' ? {alias:String(p.alias??''), path:String(p.path??'')} : {alias:null, path:String(p)});
+    return pathRowsIn([md?.promptPaths, md?.promptPath, node?.promptPaths, node?.promptPath].find(l=>Array.isArray(l) && l.length));
+  }
+  /** JSON list → editor rows {alias, path}. A plain path string gets an alias made from the path. */
+  function pathRowsIn(list){
+    const rows=(Array.isArray(list)?list:[]).filter(p=>p!=null).map(p=>typeof p==='object' ? {alias:String(p.alias??''), path:String(p.path??'')} : {alias:null, path:String(p)});
     const taken=new Set(rows.map(p=>p.alias).filter(Boolean));
     for(const p of rows) if(p.alias===null){ p.alias=p.path.trim() ? aliasFor(p.path,taken) : ''; taken.add(p.alias); }
     return rows;
   }
-  /** Agent: messages for incomplete / duplicate promptPaths rows */
-  function promptPathIssues(n){
+  const pathRowsOut=rows=>rows.filter(p=>p.path.trim()).map(p=>({alias:p.alias.trim(),path:p.path.trim()}));
+  /** Agent: messages for incomplete / duplicate rows of promptPaths or filePaths (key) */
+  function pathRowIssues(n,key){
     const out=[], seen=new Set();
-    n.meta.promptPaths.forEach((p,i)=>{
+    n.meta[key].forEach((p,i)=>{
       const a=p.alias.trim(), has=p.path.trim()!=='';
-      if(!has){ if(a) out.push(`promptPaths "${a}" has no path (it is not exported)`); return; }
-      if(!a){ out.push(`promptPaths row ${i+1} (${p.path.trim()}) has no alias`); return; }
-      if(seen.has(a)) out.push(`promptPaths alias "${a}" is used twice`); seen.add(a);
+      if(!has){ if(a) out.push(`${key} "${a}" has no path (it is not exported)`); return; }
+      if(!a){ out.push(`${key} row ${i+1} (${p.path.trim()}) has no alias`); return; }
+      if(seen.has(a)) out.push(`${key} alias "${a}" is used twice`); seen.add(a);
+    });
+    return out;
+  }
+  /* Agent filePaths = metadata.filePaths [{alias, path}], optional: files the model looks at itself. path leads to one link or a list of links. */
+  const NOT_A_LINK=['number','integer','boolean','object','null'];
+  /** Agent: messages for filePaths — the row checks, aliases shared with promptPaths, and paths that cannot lead to a link */
+  function filePathIssues(n){
+    const out=pathRowIssues(n,'filePaths'), prompt=new Set(pathRowsOut(n.meta.promptPaths).map(p=>p.alias).filter(Boolean)), vars=varsAt(n);
+    const never=(type,bad)=>!!type && type.split(' | ').every(t=>bad.includes(t));      // every type it can have is a wrong one
+    n.meta.filePaths.forEach((row,i)=>{
+      const [p]=pathRowsOut([row]); if(!p) return;
+      const who=p.alias?`filePaths "${p.alias}"`:`filePaths row ${i+1}`;
+      if(prompt.has(p.alias)) out.push(`filePaths alias "${p.alias}" is also used in promptPaths — the prompt cannot tell them apart`);
+      if(/^(https?:|data:)/i.test(p.path)){ out.push(`${who}: path is a link itself; it must be the path of a variable that holds the link (e.g. context.fileUrl)`); return; }
+      const m=/^(?:\$\.)?(global|input|context)\.(.+)$/i.exec(p.path); if(!m) return;
+      const scope=lc(m[1])==='context'?'context':'global', at=vars.filter(v=>v.scope===scope);
+      if(at.some(v=>!v.path)) return;                                     // a node before this one has unknown fields
+      const hits=at.filter(v=>lc(v.path)===lc(m[2]));
+      const wrong=hits.map(v=>never(v.type,NOT_A_LINK) ? v.type : v.type==='array' && never(v.item,[...NOT_A_LINK,'array']) ? 'list of '+v.item : null);
+      if(hits.length && wrong.every(Boolean)) out.push(`${who}: ${p.path} is of type ${[...new Set(wrong)].join(' / ')}, not a file link or a list of links`);
     });
     return out;
   }
@@ -1565,7 +1590,7 @@
     const m=n.meta;
     switch(n.type){
       case 'http'  : return [m.url, m.body, ...m.headers.map(x=>x.value), ...m.queryBindings.map(x=>x.value)];
-      case 'agent' : return m.promptPaths.map(p=>p.path);
+      case 'agent' : return [...m.promptPaths, ...m.filePaths].map(p=>p.path);
       case 'tool'  : return m.argumentBindings.map(x=>x.value);
       case 'setvar': return m.mappings.filter(v=>v.source!=='literal').map(v=>v.sourcePath);
       case 'loop'  : case 'filter': return [m.collectionPath];
@@ -1601,18 +1626,18 @@
     }
     return out;
   }
-  /** all problems that Validate reports (Set Variable rows + Agent promptPaths and outputSchema + references + globalOutputs) */
+  /** all problems that Validate reports (Set Variable rows + Agent promptPaths, filePaths and outputSchema + references + globalOutputs) */
   const allIssues=()=>[...state.nodes.filter(n=>n.type==='setvar').flatMap(n=>mappingIssues(n).map(msg=>({n,msg}))),
-    ...state.nodes.filter(n=>n.type==='agent').flatMap(n=>[...promptPathIssues(n), ...(n.meta.outputSchemaOn?schemaIssues(n.meta.outputSchema):[])].map(msg=>({n,msg}))), ...scopeIssues()];
+    ...state.nodes.filter(n=>n.type==='agent').flatMap(n=>[...pathRowIssues(n,'promptPaths'), ...filePathIssues(n), ...(n.meta.outputSchemaOn?schemaIssues(n.meta.outputSchema):[])].map(msg=>({n,msg}))), ...scopeIssues()];
   /* ---------- Scope visualisation (UI only — never part of the exported / imported JSON) ---------- */
   const litType=v=>{ const t=typedConstant(v); return t===null ? 'null' : Array.isArray(t) ? 'array' : typeof t==='object' ? 'object' : typeof t==='number' ? (Number.isInteger(t)?'integer':'number') : typeof t; };
-  const fieldTree=fs=>(fs||[]).filter(f=>f.name.trim()).map(f=>({name:f.name.trim(), type:f.type, required:!!f.required, children:fieldTree(f.type==='object' ? f.fields : f.type==='array' && f.items && f.items.type==='object' ? f.items.fields : [])}));
+  const fieldTree=fs=>(fs||[]).filter(f=>f.name.trim()).map(f=>({name:f.name.trim(), type:f.type, required:!!f.required, item:f.type==='array' ? f.items?.type||'' : '', children:fieldTree(f.type==='object' ? f.fields : f.type==='array' && f.items && f.items.type==='object' ? f.items.fields : [])}));
   /** Fields that arrive from several nodes, as one list: same name → one entry; required only when every source has it as required */
   function mergeFields(lists){
     if(lists.length===1) return lists[0];
     const out=new Map();
     lists.forEach(fs=>fs.forEach(f=>out.set(f.name,[...(out.get(f.name)||[]),f])));
-    return [...out.values()].map(fs=>({...fs[0], type:[...new Set(fs.map(f=>f.type))].join(' | '), required:fs.length===lists.length && fs.every(f=>f.required), children:mergeFields(fs.map(f=>f.children||[]))}));
+    return [...out.values()].map(fs=>({...fs[0], type:[...new Set(fs.map(f=>f.type))].join(' | '), item:fs.every(f=>f.item) ? [...new Set(fs.map(f=>f.item))].join(' | ') : '', required:fs.length===lists.length && fs.every(f=>f.required), children:mergeFields(fs.map(f=>f.children||[]))}));
   }
   /** The node whose fields the builder cannot know, for one entry of outputOf (looks through a Switch); null when they are known */
   const unknownIn=c=>'unknown' in c ? c.unknown : !c.fields.length && c.from.type!=='start' ? c.from : null;
@@ -1658,18 +1683,22 @@
     const preds=prevOf(n);
     return {globals:[...globals].map(([name,v])=>({name,...v})), ctx:preds.map(q=>({from:q, ...outputOf(q,n)}))};
   }
-  /** Variables node n can read, for the autocomplete: [{scope, path, type, from}]. Children of objects are listed as a.b; children of an array are not (they need an index). */
+  /** Variables node n can read, each once, for the autocomplete. See varsAt. */
   function acVars(n){
+    const seen=new Set();
+    return varsAt(n).filter(v=>{ const k=v.scope+'.'+v.path; return !seen.has(k) && seen.add(k); });
+  }
+  /** Variables node n can read: [{scope, path, type, item (element type of an array, when known), from}], once per node they can come from. Children of objects are listed as a.b; children of an array are not (they need an index). */
+  function varsAt(n){
     const info=scopeInfo(n), st=state.nodes.find(x=>x.type==='start'), startTree=st ? fieldTree(st.meta.inputSchema.fields) : [];
-    const flat=(fs,scope,from,pre='')=>fs.filter(f=>/^[A-Za-z_$]/.test(f.name)).flatMap(f=>[{scope,path:pre+f.name,type:f.type,from,children:f.children},
+    const flat=(fs,scope,from,pre='')=>fs.filter(f=>/^[A-Za-z_$]/.test(f.name)).flatMap(f=>[{scope,path:pre+f.name,type:f.type,item:f.item||'',from,children:f.children},
       ...(f.type==='array' ? [] : flat(f.children||[],scope,from,pre+f.name+'.'))]);
-    const out=info.globals.flatMap(g=>flat([{...g,children:g.from==='Start input' ? startTree.find(f=>f.name===g.name)?.children : []}],'global',g.from));
+    const out=info.globals.flatMap(g=>flat([{...g,...(g.from==='Start input' ? startTree.find(f=>f.name===g.name) : {children:[]})}],'global',g.from));
     const prev=info.ctx.filter(c=>!inBody(n,c.from));      // the edge that closes a loop is not a source of the Loop node's own input
     prev.forEach(c=>out.push(...flat(c.fields,'context',`output of "${c.from.name}"`)));
     const unknown=prev.map(unknownIn).find(Boolean);
     if(unknown) out.push({scope:'context',path:'',type:'',from:`fields of "${unknown.name}" are not known — type the name`});
-    const seen=new Set();
-    return out.filter(v=>{ const k=v.scope+'.'+v.path; return !seen.has(k) && seen.add(k); });
+    return out;
   }
   /** Filter: fields of one element of the input list, when the list's schema is known */
   function acItemFields(n){
@@ -1744,7 +1773,8 @@
       case 'agent':
         md={...(m.outputSchemaOn ? {outputSchema:schemaOut(m.outputSchema,true)} : {}),      // optional: switched off → no key at all
             bindingMode:m.bindingMode, agentId:m.agentId, agentRevisionNo:Number(m.agentRevisionNo)||0,
-            promptPaths:m.promptPaths.filter(p=>p.path.trim()).map(p=>({alias:p.alias.trim(),path:p.path.trim()}))};
+            promptPaths:pathRowsOut(m.promptPaths)};
+        if(pathRowsOut(m.filePaths).length) md.filePaths=pathRowsOut(m.filePaths);      // optional: no entries → no key at all
         break;
       case 'loop':
         md={mode:m.mode, collectionPath:m.collectionPath, itemAlias:m.itemAlias, indexAlias:m.indexAlias,
@@ -1794,7 +1824,7 @@
         }); break;
       case 'agent':
         Object.assign(d,{outputSchemaOn:md.outputSchema!=null, outputSchema:schemaIn(md.outputSchema,d.outputSchema), bindingMode:md.bindingMode||'reference',
-          agentId:md.agentId||'', agentRevisionNo:md.agentRevisionNo??1, promptPaths:promptPathsIn(md,node)}); break;
+          agentId:md.agentId||'', agentRevisionNo:md.agentRevisionNo??1, promptPaths:promptPathsIn(md,node), filePaths:pathRowsIn(md.filePaths)}); break;
       case 'loop':
         Object.assign(d,{mode:md.mode||d.mode, collectionPath:md.collectionPath||'', itemAlias:md.itemAlias||'', indexAlias:md.indexAlias||'',
           maxIterations:md.maxIterations??100, continueOnIterationError:md.continueOnIterationError===true||md.continueOnIterationError==='true',
@@ -2245,8 +2275,10 @@
             h('div',{class:'grid2'},
               lbl('agentRevisionNo',tin(m,'agentRevisionNo',{number:true,min:0})),
               lbl('bindingMode',tin(m,'bindingMode',{list:'bindingModes'})))]),
-          sec('promptPaths',[listEditor(m.promptPaths,[{key:'alias',ph:'policyNumber'},{key:'path',ph:'global.policyNumber',ac:'path'}],newPromptPath,'Add path'),
+          sec('promptPaths',[listEditor(m.promptPaths,[{key:'alias',ph:'policyNumber'},{key:'path',ph:'global.policyNumber',ac:'path'}],newPathRow,'Add path'),
             h('small',{class:'note'},'alias → path: values injected into the agent prompt (global.x or context.x), each under its alias. A path that does not exist makes the node fail (NODE_EXECUTION_FAILED).')]),
+          sec('filePaths — files the agent looks at',[listEditor(m.filePaths,[{key:'alias',ph:'document'},{key:'path',ph:'context.fileUrl',ac:'path'}],newPathRow,'Add file'),
+            h('small',{class:'note'},'Optional. alias → path to a file link, or to a list of links (image or PDF). The backend downloads the file and attaches it for the model; the prompt refers to it by its alias. With no entries the key is left out of the JSON.')]),
           outputSchemaSec(n),
           h('datalist',{id:'bindingModes'},h('option',{value:'reference'})));
         break;

@@ -105,6 +105,72 @@ The exported Switch metadata did not change; `matchedCase` is runtime output onl
 * On import `promptPath` is accepted as another spelling; the export always writes `promptPaths`.
 * Entries without a `path` are not exported.
 
+## Agent `filePaths` (optional)
+> **Agreed target (22 Dec 2026), to be implemented by the backend.** The builder already edits, exports, imports and checks this key. The backend code was not checked and no workflow was run.
+
+`metadata.filePaths` lists files that the model looks at **itself** (an image or a PDF), instead of getting their text through the prompt. Each entry has the same two keys as `promptPaths`:
+
+| Key | Meaning |
+|---|---|
+| `alias` | the name the prompt uses for the file |
+| `path` | path of a variable (`global.x`, `context.x`) whose value is **one file link** (a URL string) or **a list of file links** |
+
+```json
+"metadata": {
+  "agentId": "…",
+  "promptPaths": [
+    { "alias": "policyNumber", "path": "global.policyNumber" }
+  ],
+  "filePaths": [
+    { "alias": "document", "path": "context.fileUrl" },
+    { "alias": "idCards", "path": "context.idCardUrls" }
+  ]
+}
+```
+
+Context the Agent node receives, with one link and a list of links:
+
+```json
+{
+  "fileUrl": "https://files.example.com/claim-form.pdf",
+  "idCardUrls": [
+    "https://files.example.com/id-front.jpg",
+    "https://files.example.com/id-back.jpg"
+  ]
+}
+```
+
+What the builder guarantees:
+
+* No entries: the key `filePaths` is **left out** of the JSON. Treat a missing key as "no files"; existing workflows do not change.
+* Entries without a `path` are not exported.
+* The order of the entries is the order in the panel.
+* The JSON holds the path only, never the link or the file.
+
+What the backend has to do:
+
+1. Read each `path` from the data scopes, in the same way as `promptPaths`.
+2. Accept a string (one link) or an array of strings (several links, order kept).
+3. Download every link and attach the file to the model request as an image or PDF input. Putting the link in the prompt as text is not enough: the model would not see the file.
+4. Tell the model which attachment belongs to which `alias`, for example with a short text line before each attachment, so that a prompt can say "compare `document` with `idCards`".
+
+### Open points for the backend
+None of these is settled. The proposals are the builder side's suggestions.
+
+| Case | To decide | Proposal |
+|---|---|---|
+| `path` does not exist, or its value is `null` / `""` | fail or skip | fail with `NODE_EXECUTION_FAILED`, as for `promptPaths` |
+| the value is an empty list | fail or run without files | run the node without files for that alias |
+| the value is not a link (number, object, list of objects) | error code | fail and name the alias |
+| a link cannot be downloaded (404, expired, timeout) | retries, and whether one bad file of a list fails the node | fail the node and name the alias; do not run on part of the files silently |
+| file type | which types are allowed, and how the type is recognised | images and PDF; look at the content, not only at the extension or the `Content-Type` header. Audio is not for `filePaths`: use the `speech_to_text` tool and pass its text through `promptPaths` |
+| the agent's model cannot read images or PDF | where this is checked | fail with a clear message before the model is called; never drop the file silently |
+| several files under one alias | how the prompt names one of them | `idCards[0]`, `idCards[1]` |
+| links that need a sign-in | how the backend gets access | signed links, or credentials kept in the backend; no secrets in the workflow JSON |
+| links inside a list of objects (`documents[].url`) | whether a path such as `$.context.documents[*].url` may return a list | not assumed by the builder; without it, a node before the Agent has to produce the list of links |
+
+**Downloading a link that is only known at run time is a security risk (SSRF)**: a link could point into the internal network. The limits are to be chosen by the backend, but these are needed: `https` only, a list of allowed hosts, no private / loopback / link-local addresses (checked again after every redirect), a maximum size per file and per node, a maximum number of files, a timeout, and the allowed file types. Do not write signed links to the logs.
+
 ## Agent `outputSchema` (optional)
 `metadata.outputSchema` can be switched on or off per Agent node (**Include outputSchema** in the panel).
 
@@ -185,6 +251,10 @@ If the agent's schema is not an object at the top level (for example a list), th
 * A Switch that receives a field called `matchedCase` from a node other than a Switch: the Switch replaces it.
 * `globalOutputs` inside a Loop body; names equal to `executionId` or a Start input field, the `input` prefix, duplicates, or a missing `sourcePath`.
 * Agent `promptPaths` entries without an `alias` or a `path`, and duplicate aliases.
+* Agent `filePaths`: the same checks, plus
+  * an alias that is also used in `promptPaths`: the two lists share the names the prompt uses, so an alias should occur only once;
+  * a `path` that is itself a link (`https://…`) instead of the path of a variable;
+  * a `path` whose type is known and cannot hold a link: `number`, `integer`, `boolean`, `object`, or a list of one of these or of lists. Text that is not a link cannot be recognised, and nothing is reported when the type is not known (HTTP or Tool output, `any`, a list without an item type).
 * Agent `outputSchema` (when it is on): `schemaId`, `version`, field names, duplicate fields, arrays without an item type, and an empty schema that does not allow additional fields.
 * Set Variable mappings without a `targetField`, with an invalid or duplicate `targetField`, or without a value.
 
@@ -195,7 +265,7 @@ Clicking a node (except Start / End) shows **"Data scopes — what this node can
 
 ## Variable autocomplete in the builder (UI only)
 * **Inside `{{ }}`** (HTTP `url`, header values, `body`, and the HTTP Node JSON editor): typing `{{` lists the variables the node can read; the pick is inserted as `{{global:x}}` / `{{context:x}}` and closed when needed. Typing `global.` keeps the dot form, `input:` lists the same names as `global`, and `secret:` only inserts the prefix (the builder does not know the secret names).
-* **Fields that are one variable**: `queryBindings`, `argumentBindings`, `promptPaths[].path`, `collectionPath` (Loop, Filter), `expressionPath`, `mappings[].sourcePath`. The list opens when an empty field is focused or while typing, and inserts the plain path (`global.x`, `context.x`; a leading `$.` is kept). Literal constants get no suggestions.
+* **Fields that are one variable**: `queryBindings`, `argumentBindings`, `promptPaths[].path`, `filePaths[].path`, `collectionPath` (Loop, Filter), `expressionPath`, `mappings[].sourcePath`. The list opens when an empty field is focused or while typing, and inserts the plain path (`global.x`, `context.x`; a leading `$.` is kept). Literal constants get no suggestions.
 * `globalOutputs[].sourcePath` suggests the node's own fields (Set Variable only; HTTP responses are unknown). Filter condition `path` suggests the fields of one element when the list comes from a schema.
 * Keys: ↑ / ↓, Enter, Tab, Esc; Ctrl+Space (or ↓ in a one-line field) opens the list.
 * Children of objects are listed as `a.b`. Whether the backend resolves nested names in the colon form (`{{global:a.b}}`) has not been checked.
