@@ -527,7 +527,7 @@ function buildPanel(n){
           h('small',{class:'note'},'matchMode: all = every condition must match (AND) · any = at least one (OR). path starts with the itemAlias: item.status, item.address.city, or item alone to test the item itself (lists of plain values). A name typed without the alias gets it when you leave the field. true / false / numbers are typed; wrap in double quotes to keep text ("123"). in / notIn take comma-separated values.')]),
         sec('Output of each branch',[
           lbl('outputVariable',tin(m,'outputVariable',{ph:'items'}),'Field that holds the items of the branch, always a list — the first node of every branch reads it as context.<name>'),
-          h('small',{class:'note'},'The output also has firstItem: the first item of the branch. A branch without items is skipped, so in a branch that runs the list has at least one item and context.firstItem.id can be read. And previous: the context this node received, unchanged, so a branch can still read it as context.previous.policyNumber.'),
+          h('small',{class:'note'},'The output also has firstItem: the first item of the branch. A branch without items is skipped, so in a branch that runs the list has at least one item and context.firstItem.id can be read.'),
           h('small',{class:'note'},'A branch gets only these two keys, not the rest of the context. Keep other values with globalOutputs on a node before this one and read them as global.<name>.'),
           h('small',{class:'note'},'New node: the backend has to implement it first (docs/node-conditional-split.md).')]));
       break; }
@@ -556,13 +556,13 @@ function buildPanel(n){
     case 'switch': {
       const swIssues=h('div',{id:'swIssues'}); refreshSwitchIssues(n,swIssues);
       pbody.append(
-        h('p',{class:'note',style:'margin:12px 0 0'},'Output: { previous, matchedCase }. previous = the context this node received, unchanged: the next node reads context.previous.status, not context.status. matchedCase = { label, value, isDefault }: the next node reads context.matchedCase.label. On the default branch: label "default", value null, isDefault true. On an "is null" case: its label, value null, isDefault false. expressionPath reads what this node receives, so it stays context.status.'),
+        h('p',{class:'note',style:'margin:12px 0 0'},'Output: the context this node received, unchanged, plus matchedCase = { label, value, isDefault }. The next node reads context.matchedCase.label. On the default branch: label "default", value null, isDefault true. On an "is null" case: its label, value null, isDefault false.'),
         sec('Condition',[lbl('expressionPath',tin(m,'expressionPath',{ph:'$.status',ac:'path'}),'Value used to branch'),
           lbl('defaultCase',tin(m,'defaultCase',{ph:'(optional) default branch'}))]),
         sec('cases',[
           swIssues,
           casesEditor(n),
-          h('small',{class:'note'},'Cases are checked from top to bottom; the first match is taken. "is null" matches when the value at expressionPath exists and is null. To branch when a Filter found nothing, set expressionPath to context.firstItem (not to a field inside it) and add an "is null" case; the other branches can then read context.previous.firstItem.id safely.'),
+          h('small',{class:'note'},'Cases are checked from top to bottom; the first match is taken. "is null" matches when the value at expressionPath exists and is null. To branch when a Filter found nothing, set expressionPath to context.firstItem (not to a field inside it) and add an "is null" case; the other branches can then read context.firstItem.id safely.'),
           h('small',{class:'note'},'Drag from the empty dot of the Switch to a node → a new case is added automatically; fill in its label + match value, both are shown on the edge. Case i ↔ SourceHandle output-i. The orange "default" dot at the bottom is always there (SourceHandle "default").'),
           h('small',{class:'note'},'No JSON sample exists for this node — the structure is a guess; adjust it if your backend differs.')]));
       break; }

@@ -8,7 +8,7 @@ Takes a **list**, checks every item against the conditions of its cases, and sen
 |---|---|---|---|
 | Looks at | one value of the context | each item of a list | each item of a list |
 | Outputs | one branch is taken | one output | **several branches can get items in the same run** |
-| Next node receives | `previous` (the context it received) + `matchedCase` | the matching items | the items of its own branch + `previous` (the context it received) |
+| Next node receives | the same context + `matchedCase` | the matching items | the items of its own branch |
 
 ## Rules
 1. Go through the items in list order. For each item, check the cases **from top to bottom** (index 0 first).
@@ -90,26 +90,22 @@ Edges use the same handles as a Switch:
 Use the same evaluation code as the Filter node, so that a condition means the same in both.
 
 ## Output
-> **Changed on 22 Dec 2026 (late evening):** every branch also gets `previous`, the context the node received. anh Đua decided this so that a branch does not need `global` for values from before the split; Switch puts its received context under the same key.
-
-The `context` of the first node of a branch has exactly **three keys**: the two of a [Filter output](data-scopes.md#filter-output-limit-and-firstitem) and `previous`:
+The `context` of the first node of a branch has exactly **two keys**, the same shape as a [Filter output](data-scopes.md#filter-output-limit-and-firstitem):
 
 | Key | Value |
 |---|---|
 | name in `outputVariable` | the items of this branch, **always a list**: one item gives a list of one |
 | `firstItem` | the first item of this branch, unchanged |
-| `previous` | the context this node received, **unchanged** and the same in every branch (the full input list included) |
 
 A branch runs only when it has items, so the list is never empty and `firstItem` always holds an item: `context.firstItem.id` needs no check for `null`, unlike after a Filter.
 
-A value from before the split, such as a policy number, is read as `context.previous.policyNumber`. `outputVariable` must not be `previous` (Validate reports it). `previous` is the same key as in the [Switch output](data-scopes.md#switch-output-previous-and-matchedcase).
+The context that the node received is **not** passed on (unlike Switch). A value that the branches need, such as a policy number, has to be in `global` before the split (Start input or `globalOutputs`).
 
 ### Example
 Context the node above receives:
 
 ```json
 {
-  "policyNumber": "P01",
   "documents": [
     { "id": "D1", "type": "id",    "score": 0.95, "status": "ok" },
     { "id": "D2", "type": "claim", "score": 0.40, "status": "ok" },
@@ -127,8 +123,7 @@ Context the node above receives:
     { "id": "D1", "type": "id", "score": 0.95, "status": "ok" },
     { "id": "D4", "type": "id", "score": 0.88, "status": "" }
   ],
-  "firstItem": { "id": "D1", "type": "id", "score": 0.95, "status": "ok" },
-  "previous": { "policyNumber": "P01", "documents": [ "… all four, unchanged …" ] }
+  "firstItem": { "id": "D1", "type": "id", "score": 0.95, "status": "ok" }
 }
 ```
 
@@ -137,8 +132,7 @@ Context the node above receives:
 ```json
 {
   "items": [ { "id": "D2", "type": "claim", "score": 0.40, "status": "ok" } ],
-  "firstItem": { "id": "D2", "type": "claim", "score": 0.40, "status": "ok" },
-  "previous": { "policyNumber": "P01", "documents": [ "… all four, unchanged …" ] }
+  "firstItem": { "id": "D2", "type": "claim", "score": 0.40, "status": "ok" }
 }
 ```
 
@@ -147,16 +141,11 @@ Context the node above receives:
 ```json
 {
   "items": [ { "id": "D3", "type": "claim", "score": 0.90, "status": "ok" } ],
-  "firstItem": { "id": "D3", "type": "claim", "score": 0.90, "status": "ok" },
-  "previous": { "policyNumber": "P01", "documents": [ "… all four, unchanged …" ] }
+  "firstItem": { "id": "D3", "type": "claim", "score": 0.90, "status": "ok" }
 }
 ```
 
-(`"… all four, unchanged …"` stands for the full `documents` list above; the backend writes the real values.)
-
 If D3 were not in the list, `default` would have no items: its nodes would not run, and the two other branches would run as above.
-
-Older workflows need no change: they could not read anything from before the split except through `global`, and that still works.
 
 ### What follows from skipping (settled 22 Dec 2026)
 * **Empty input list**, or all items in outputs without an edge: no branch runs. The node still succeeds and the run ends normally, not as failed and not waiting.
@@ -167,7 +156,7 @@ Older workflows need no change: they could not read anything from before the spl
 ## What the backend has to do
 1. Register `workflow.conditional_split` and read the metadata above.
 2. Divide the list by the rules above, in one pass.
-3. **Give every branch its own context**: `{ <outputVariable>, firstItem, previous }`, with `previous` = the received context, unchanged. One shared "current context" is not enough: the branches hold different data in the same run.
+3. **Give every branch its own context.** One shared "current context" is not enough: the branches hold different data in the same run.
 4. **Follow several outgoing edges in one run.** A Switch picks one edge; here every connected output that has items has to run to its end before the run is complete.
 5. **Skip a branch without items**, and let the run finish when every branch that has items is done, also when that is none.
 6. Record the result per output (for example the number of items per case) so that a run can be checked afterwards.
@@ -192,5 +181,5 @@ None of these is settled. The proposals are the builder side's suggestions.
 * A case is added with **+ Add case** or by dragging from the empty dot to a node. **↑ / ↓** change the order in which cases are checked; the edge moves with its case, so `output-i` changes.
 * The label is shown on the edge; without a label the conditions are shown, without the alias.
 * Renaming `itemAlias` rewrites the condition paths of the node.
-* Suggestions after the node: `context.items` and `context.firstItem`, with the fields of an item (`context.firstItem.id`) when the item type of the input list is known, and the fields the node received under `context.previous.`.
-* Validate reports: no case at all, a case without a condition, a condition without a value, a `path` that does not start with the alias, an `itemAlias` that cannot be used, an empty `collectionPath` or `outputVariable`, an `outputVariable` named `firstItem` or `previous`, and a `context.x` after the node that is not one of its three keys (the message names `context.previous.x` instead). Outputs without an edge are not reported.
+* Suggestions after the node: `context.items` and `context.firstItem`, with the fields of an item (`context.firstItem.id`) when the item type of the input list is known.
+* Validate reports: no case at all, a case without a condition, a condition without a value, a `path` that does not start with the alias, an `itemAlias` that cannot be used, an empty `collectionPath` or `outputVariable`, an `outputVariable` named `firstItem`, and a `context.x` after the node that is not one of its two keys. Outputs without an edge are not reported.

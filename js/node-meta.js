@@ -47,7 +47,6 @@ function pathIssues(m,list,who=''){
 const conditionsIn=(list,alias)=>(Array.isArray(list)?list:[]).map(c=>({path:toAliasPath(c?.path??c?.field,alias), operator:FILTER_OPS.includes(c?.operator)?c.operator:'equals', value:conditionText(c?.value,c?.operator)}));
 const matchModeIn=v=>String(v).toLowerCase()==='any'?'any':'all';
 const FIRST_ITEM='firstItem';                 // key of the Filter output beside outputVariable: the first matching item, null when nothing matches
-const PREVIOUS='previous';                    // key of the Switch and Conditional Split output that holds the context the node received
 /** Filter limit: kept as the text that was typed. '' = no limit (undefined = key left out of the JSON); text that is no number is exported as it is, so it is reported and not lost */
 const limitOut=v=>{ const t=String(v??'').trim(); return t==='' ? undefined : /^[+-]?\d+(\.\d+)?$/.test(t) ? Number(t) : t; };
 const limitIn=v=>v==null ? '' : typeof v==='object' ? JSON.stringify(v) : String(v);
@@ -61,7 +60,7 @@ function filterOutIssues(n){
   return out;
 }
 /* Conditional Split: divides a list over its cases. Each item goes to the FIRST case it matches; items that match no case go to the default output.
- * A branch gets its own items, in the shape of a Filter output, plus the context the Split received: {outputVariable: [items], firstItem, previous}. */
+ * A branch gets only its own items, in the shape of a Filter output: {outputVariable: [items], firstItem}. */
 const OP_SIGN={equals:'=',notEquals:'≠',greaterThan:'>',greaterThanOrEqual:'≥',lessThan:'<',lessThanOrEqual:'≤'};
 /** "status = valid and …" — shown on the edge when the case has no label; the alias (a) is left out to keep it short */
 const caseSummary=(c,a)=>c.conditions.filter(filledCondition).map(x=>[swapAlias(x.path,a,'').replace(/^\./,'')||a,OP_SIGN[x.operator]||x.operator,FILTER_NO_VALUE.includes(x.operator)?'':String(x.value)].filter(Boolean).join(' ')).join(c.matchMode==='any'?' or ':' and ');
@@ -78,7 +77,6 @@ function splitIssues(n){
   if(!m.collectionPath.trim()) out.push('collectionPath is empty — choose the list to split');
   if(!name) out.push('outputVariable is empty — the branches need a name for their list');
   if(lc(name.split('.')[0])===lc(FIRST_ITEM)) out.push(`outputVariable "${name}" collides with ${FIRST_ITEM}, the key that holds the first item of the branch — choose another name for the list`);
-  if(lc(name.split('.')[0])===lc(PREVIOUS)) out.push(`outputVariable "${name}" collides with ${PREVIOUS}, the key that holds the context this node received — choose another name for the list`);
   return out;
 }
 /* Merge: waits for every branch that runs and puts the output of each one under its own name: context.<alias>. */
