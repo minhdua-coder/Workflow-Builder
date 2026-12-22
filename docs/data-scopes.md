@@ -26,7 +26,24 @@ loop body entry        : context = { currentItem, currentIndex, accumulator? }
 ## Rules and errors
 * `globalOutputs` is not allowed in a Loop body.
 * `globalOutputs[].name` must not be `executionId` or a field of `Start.inputSchema` (reserved names such as `item`, `index`, `$`, `_` are not checked yet).
-* A missing path in `globalOutputs` fails the node with `GLOBAL_EXPORT_SOURCE_MISSING`; a missing path in an Agent's `promptPaths` fails with `NODE_EXECUTION_FAILED`. Unset values are never silently `null` / empty.
+* A missing path in `globalOutputs` fails the node with `GLOBAL_EXPORT_SOURCE_MISSING`; a missing path in an Agent's `metadata.promptPaths` fails with `NODE_EXECUTION_FAILED`. Unset values are never silently `null` / empty.
+
+## Agent `promptPaths`
+`promptPaths` is part of the Agent node's `metadata`; each entry has an `alias` and a `path`:
+
+```json
+"metadata": {
+  "agentId": "…",
+  "promptPaths": [
+    { "alias": "policyNumber", "path": "global.policyNumber" },
+    { "alias": "documents", "path": "context.documents" }
+  ]
+}
+```
+
+* Older workflows had a list of plain path strings beside `metadata`. The builder still reads them and exports the new shape. The alias is the last name of the path (`global.policyNumber` → `policyNumber`), numbered when it is already taken (`id`, `id_2`).
+* On import `promptPath` is accepted as another spelling; the export always writes `promptPaths`.
+* Entries without a `path` are not exported.
 
 ## Placeholders (HTTP node only)
 `{{global:x}}`, `{{input:x}}`, `{{context:x}}`, `{{secret:x}}`; `{{global.x}}` and `{{context.x}}` also work, including in `url` (path and query only). There is no `{{item:..}}` placeholder.
@@ -35,6 +52,7 @@ loop body entry        : context = { currentItem, currentIndex, accumulator? }
 * `global.x` / `{{global:x}}` that no Start input field, `executionId` or earlier `globalOutputs` defines.
 * `context.x` that is not in the output of the previous node (Set Variable mappings, or an Agent's closed output schema).
 * `globalOutputs` inside a Loop body; names equal to `executionId` or a Start input field, the `input` prefix, duplicates, or a missing `sourcePath`.
+* Agent `promptPaths` entries without an `alias` or a `path`, and duplicate aliases.
 * Set Variable mappings without a `targetField`, with an invalid or duplicate `targetField`, or without a value.
 
 Open points: whether `literal` is the real key for constants, and whether other nodes (Agent, Tool, Filter) accept `globalOutputs`.
@@ -44,7 +62,7 @@ Clicking a node (except Start / End) shows **"Data scopes — what this node can
 
 ## Variable autocomplete in the builder (UI only)
 * **Inside `{{ }}`** (HTTP `url`, header values, `body`, and the HTTP Node JSON editor): typing `{{` lists the variables the node can read; the pick is inserted as `{{global:x}}` / `{{context:x}}` and closed when needed. Typing `global.` keeps the dot form, `input:` lists the same names as `global`, and `secret:` only inserts the prefix (the builder does not know the secret names).
-* **Fields that are one variable**: `queryBindings`, `argumentBindings`, `promptPaths`, `collectionPath` (Loop, Filter), `expressionPath`, `mappings[].sourcePath`. The list opens when an empty field is focused or while typing, and inserts the plain path (`global.x`, `context.x`; a leading `$.` is kept). Literal constants get no suggestions.
+* **Fields that are one variable**: `queryBindings`, `argumentBindings`, `promptPaths[].path`, `collectionPath` (Loop, Filter), `expressionPath`, `mappings[].sourcePath`. The list opens when an empty field is focused or while typing, and inserts the plain path (`global.x`, `context.x`; a leading `$.` is kept). Literal constants get no suggestions.
 * `globalOutputs[].sourcePath` suggests the node's own fields (Set Variable only; HTTP responses are unknown). Filter condition `path` suggests the fields of one element when the list comes from a schema.
 * Keys: ↑ / ↓, Enter, Tab, Esc; Ctrl+Space (or ↓ in a one-line field) opens the list.
 * Children of objects are listed as `a.b`. Whether the backend resolves nested names in the colon form (`{{global:a.b}}`) has not been checked.

@@ -693,7 +693,6 @@
       type, name: (cfg.fixed && !(type==='end' && c>1)) ? cfg.label : `${cfg.label} ${c}`,
       x:Math.round(x), y:Math.round(y), meta:defaultMeta(type)
     };
-    if(type==='agent') n.promptPaths=[];
     state.nodes.push(n);
     mountNode(n);
     return n;
@@ -759,7 +758,6 @@
     c.name=n.name+' (copy)';
     c.meta=JSON.parse(JSON.stringify(n.meta));
     if(c.type==='loop') c.meta.bodyNodeIds=[];          // the nodes in the loop body are not copied along
-    if(n.promptPaths) c.promptPaths=[...n.promptPaths];
     els.get(c.id).querySelector('b').textContent=c.name;
     select({kind:'node',id:c.id},'keep'); renderPanel(true); save();
     toast(`Duplicated "${n.name}"`,'ok');
@@ -1386,7 +1384,7 @@
       case 'start' : return {inputSchema:newSchema('workflow.input'), inputDefaults:[]};
       case 'http'  : return {url:'', method:'GET', headers:[], queryBindings:[], body:'', responsePath:'$',
                              executionPolicy:{maxRetries:2, retryDelayMs:100}, globalOutputs:[]};
-      case 'agent' : return {outputSchema:newSchema('agent.output',false), bindingMode:'reference', agentId:'', agentRevisionNo:1};
+      case 'agent' : return {outputSchema:newSchema('agent.output',false), bindingMode:'reference', agentId:'', agentRevisionNo:1, promptPaths:[]};
       case 'loop'  : return {mode:'SequentialForEach', collectionPath:'$.data', itemAlias:'currentItem', indexAlias:'currentIndex', maxIterations:100, continueOnIterationError:false, bodyNodeIds:[]};
       case 'tool'  : return {toolRegistryId:'', argumentBindings:[]};
       case 'setvar': return {mappings:[], globalOutputs:[]};   // rows: see newMapping()
@@ -1398,7 +1396,34 @@
   function normalizeNode(n){
     n.name = n.name || TYPES[n.type].label;
     n.meta = Object.assign(defaultMeta(n.type), n.meta||{});
-    if(n.type==='agent') n.promptPaths = n.promptPaths||[];
+    if(n.type==='agent'){ n.meta.promptPaths=promptPathsIn(n.meta,n); delete n.promptPaths; }   // saved before promptPaths moved into metadata
+  }
+  /* Agent promptPaths = metadata.promptPaths [{alias, path}]. Older shape: a list of plain path strings on the node itself (beside metadata). */
+  const newPromptPath=()=>({alias:'', path:''});
+  /** alias for a path that never had one: its last name (global.policyNumber → policyNumber), numbered when already taken */
+  function aliasFor(path,taken){
+    const base=(String(path).match(/[\p{L}_][\p{L}\p{N}_-]*/gu)||['value']).pop();
+    let a=base; for(let i=2; taken.has(a); i++) a=`${base}_${i}`;
+    return a;
+  }
+  /** promptPaths of a node from its metadata, else from the node itself (older shape). Accepts the spelling promptPath too. */
+  function promptPathsIn(md,node){
+    const list=[md?.promptPaths, md?.promptPath, node?.promptPaths, node?.promptPath].find(l=>Array.isArray(l) && l.length) || [];
+    const rows=list.filter(p=>p!=null).map(p=>typeof p==='object' ? {alias:String(p.alias??''), path:String(p.path??'')} : {alias:null, path:String(p)});
+    const taken=new Set(rows.map(p=>p.alias).filter(Boolean));
+    for(const p of rows) if(p.alias===null){ p.alias=p.path.trim() ? aliasFor(p.path,taken) : ''; taken.add(p.alias); }
+    return rows;
+  }
+  /** Agent: messages for incomplete / duplicate promptPaths rows */
+  function promptPathIssues(n){
+    const out=[], seen=new Set();
+    n.meta.promptPaths.forEach((p,i)=>{
+      const a=p.alias.trim(), has=p.path.trim()!=='';
+      if(!has){ if(a) out.push(`promptPaths "${a}" has no path (it is not exported)`); return; }
+      if(!a){ out.push(`promptPaths row ${i+1} (${p.path.trim()}) has no alias`); return; }
+      if(seen.has(a)) out.push(`promptPaths alias "${a}" is used twice`); seen.add(a);
+    });
+    return out;
   }
 
   /* ---- conversion helpers ---- */
@@ -1476,7 +1501,7 @@
     const m=n.meta;
     switch(n.type){
       case 'http'  : return [m.url, m.body, ...m.headers.map(x=>x.value), ...m.queryBindings.map(x=>x.value)];
-      case 'agent' : return [...(n.promptPaths||[])];
+      case 'agent' : return m.promptPaths.map(p=>p.path);
       case 'tool'  : return m.argumentBindings.map(x=>x.value);
       case 'setvar': return m.mappings.filter(v=>v.source!=='literal').map(v=>v.sourcePath);
       case 'loop'  : case 'filter': return [m.collectionPath];
@@ -1510,8 +1535,9 @@
     }
     return out;
   }
-  /** all problems that Validate reports (Set Variable rows + references + globalOutputs) */
-  const allIssues=()=>[...state.nodes.filter(n=>n.type==='setvar').flatMap(n=>mappingIssues(n).map(msg=>({n,msg}))), ...scopeIssues()];
+  /** all problems that Validate reports (Set Variable rows + Agent promptPaths + references + globalOutputs) */
+  const allIssues=()=>[...state.nodes.filter(n=>n.type==='setvar').flatMap(n=>mappingIssues(n).map(msg=>({n,msg}))),
+    ...state.nodes.filter(n=>n.type==='agent').flatMap(n=>promptPathIssues(n).map(msg=>({n,msg}))), ...scopeIssues()];
   /* ---------- Scope visualisation (UI only — never part of the exported / imported JSON) ---------- */
   const litType=v=>{ const t=typedConstant(v); return t===null ? 'null' : Array.isArray(t) ? 'array' : typeof t==='object' ? 'object' : typeof t==='number' ? (Number.isInteger(t)?'integer':'number') : typeof t; };
   const fieldTree=fs=>(fs||[]).filter(f=>f.name.trim()).map(f=>({name:f.name.trim(), type:f.type, required:!!f.required, children:fieldTree(f.fields)}));
@@ -1628,7 +1654,8 @@
         if(m.globalOutputs.length) md.globalOutputs=m.globalOutputs.filter(o=>o.name.trim()).map(o=>({name:o.name,sourcePath:o.sourcePath}));
         break;
       case 'agent':
-        md={outputSchema:schemaOut(m.outputSchema,true), bindingMode:m.bindingMode, agentId:m.agentId, agentRevisionNo:Number(m.agentRevisionNo)||0};
+        md={outputSchema:schemaOut(m.outputSchema,true), bindingMode:m.bindingMode, agentId:m.agentId, agentRevisionNo:Number(m.agentRevisionNo)||0,
+            promptPaths:m.promptPaths.filter(p=>p.path.trim()).map(p=>({alias:p.alias.trim(),path:p.path.trim()}))};
         break;
       case 'loop':
         md={mode:m.mode, collectionPath:m.collectionPath, itemAlias:m.itemAlias, indexAlias:m.indexAlias,
@@ -1656,13 +1683,12 @@
       if(go.length) md.globalOutputs=go;
     }
     const j={nodeId:n.id, nodeCode:'workflow.'+cfg.nt, nodeType:cfg.nt, displayName:n.name, metadata:md};
-    if(n.type==='agent') j.promptPaths=n.promptPaths.filter(p=>p.trim());
     j.position={X:n.x, Y:n.y};
     return j;
   }
 
-  /** metadata JSON → internal meta */
-  function metaFromJson(type,md){
+  /** metadata JSON → internal meta (node = the whole node JSON, only needed for the older promptPaths position) */
+  function metaFromJson(type,md,node){
     const d=defaultMeta(type); md=md||{};
     switch(type){
       case 'start':
@@ -1679,7 +1705,7 @@
         }); break;
       case 'agent':
         Object.assign(d,{outputSchema:schemaIn(md.outputSchema,d.outputSchema), bindingMode:md.bindingMode||'reference',
-          agentId:md.agentId||'', agentRevisionNo:md.agentRevisionNo??1}); break;
+          agentId:md.agentId||'', agentRevisionNo:md.agentRevisionNo??1, promptPaths:promptPathsIn(md,node)}); break;
       case 'loop':
         Object.assign(d,{mode:md.mode||d.mode, collectionPath:md.collectionPath||'', itemAlias:md.itemAlias||'', indexAlias:md.indexAlias||'',
           maxIterations:md.maxIterations??100, continueOnIterationError:md.continueOnIterationError===true||md.continueOnIterationError==='true',
@@ -1731,8 +1757,7 @@
       let type=rev[j.nodeType]; if(!type){ unknown++; type='tool'; }
       const p=j.position||{}, x=p.X??p.x, y=p.Y??p.y; if(x==null||y==null) missingPos=true;
       const n={ id:uniqueId(j.nodeId||`${TYPES[type].nt}-node`), type, name:j.displayName||TYPES[type].label,
-        x:Math.round(x??0), y:Math.round(y??0), meta:metaFromJson(type,j.metadata) };
-      if(type==='agent') n.promptPaths=[...(j.promptPaths||[])];
+        x:Math.round(x??0), y:Math.round(y??0), meta:metaFromJson(type,j.metadata,j) };
       state.counters[type]=(state.counters[type]||0)+1;
       state.nodes.push(n); mountNode(n);
     }
@@ -1829,21 +1854,20 @@
     try{ if(document.activeElement!==ta) ta.value=JSON.stringify(nodeToJson(n),null,2); }   // don't overwrite while the user is typing in it
     catch(e){ const er=$('#jsonErr'); er.textContent='⚠ '+e.message; er.className='note err'; }
   }
-  /** Apply edited node JSON. Accepts the full node object ({displayName, metadata, promptPaths, position, nodeId}) or just the metadata object. */
+  /** Apply edited node JSON. Accepts the full node object ({displayName, metadata, position, nodeId}) or just the metadata object. */
   function applyNodeJson(n,text){
     let j; try{ j=JSON.parse(text); }catch(e){ throw new Error('Invalid JSON: '+e.message); }
     if(!j || typeof j!=='object' || Array.isArray(j)) throw new Error('Expected a JSON object');
-    const full=['metadata','nodeType','displayName','promptPaths','position','nodeId'].some(k=>k in j);
+    const full=['metadata','nodeType','displayName','position','nodeId'].some(k=>k in j);
     const nt=TYPES[n.type].nt;
     if(full && j.nodeType && j.nodeType!==nt) throw new Error(`nodeType must be "${nt}" — a node's type cannot be changed`);
     const md=full ? (j.metadata ?? {}) : j;
     if(!md || typeof md!=='object' || Array.isArray(md)) throw new Error('"metadata" must be an object');
     if(full && j.nodeId && j.nodeId!==n.id && byId(j.nodeId)) throw new Error(`nodeId "${j.nodeId}" already exists`);
-    const meta=metaFromJson(n.type,md);          // keys that are left out fall back to their defaults
+    const meta=metaFromJson(n.type,md,j);        // keys that are left out fall back to their defaults
     n.meta=meta;
     if(full){
       if(typeof j.displayName==='string') n.name=j.displayName;
-      if(n.type==='agent' && Array.isArray(j.promptPaths)) n.promptPaths=j.promptPaths.map(String);
       const pos=j.position||{}, x=pos.X??pos.x, y=pos.Y??pos.y;
       if(Number.isFinite(x) && Number.isFinite(y)){ n.x=Math.round(x); n.y=Math.round(y); placeNode(n); }
     }
@@ -1933,13 +1957,13 @@
     };
     draw(); return box;
   }
-  /** List of strings (promptPaths) */
-  function strList(arr,ph,addText,ac){
+  /** List of strings (agent Tags, Guardrails) */
+  function strList(arr,ph,addText){
     const box=h('div');
     const draw=()=>{
       box.textContent='';
       arr.forEach((v,i)=>{
-        const inp=h('input',{type:'text',value:v,placeholder:ph,spellcheck:'false',...acAttr(ac)});
+        const inp=h('input',{type:'text',value:v,placeholder:ph,spellcheck:'false'});
         inp.addEventListener('input',()=>{ arr[i]=inp.value; commit(); });
         const r=h('div',{class:'lrow'},inp,h('button',{class:'xbtn',title:'Remove row',onclick:()=>{ arr.splice(i,1); draw(); commit(); }},'×'));
         r.style.gridTemplateColumns='minmax(0,1fr) 26px'; box.append(r);
@@ -2081,8 +2105,8 @@
             h('div',{class:'grid2'},
               lbl('agentRevisionNo',tin(m,'agentRevisionNo',{number:true,min:0})),
               lbl('bindingMode',tin(m,'bindingMode',{list:'bindingModes'})))]),
-          sec('promptPaths',[strList(n.promptPaths,'global.policyNumber','Add path','path'),
-            h('small',{class:'note'},'Values injected into the agent prompt (global.x or context.x). A path that does not exist makes the node fail (NODE_EXECUTION_FAILED).')]),
+          sec('promptPaths',[listEditor(m.promptPaths,[{key:'alias',ph:'policyNumber'},{key:'path',ph:'global.policyNumber',ac:'path'}],newPromptPath,'Add path'),
+            h('small',{class:'note'},'alias → path: values injected into the agent prompt (global.x or context.x), each under its alias. A path that does not exist makes the node fail (NODE_EXECUTION_FAILED).')]),
           sec('outputSchema — returned result',[agentSchemaNote(n),schemaEditor(m.outputSchema,true)]),
           h('datalist',{id:'bindingModes'},h('option',{value:'reference'})));
         break;
@@ -2158,7 +2182,7 @@
     }
     const jsonEd=h('textarea',{id:'jsonEdit',spellcheck:'false',...acAttr(n.type==='http'?'tpl':null)}), jsonErr=h('div',{id:'jsonErr',class:'note'});
     pbody.append(sec('Node JSON',[
-      h('small',{class:'note'},'Edit configs / properties as JSON, then click Apply. Paste a full node object (displayName, metadata, promptPaths, position, nodeId) or just the metadata object. Keys left out fall back to their defaults.'),
+      h('small',{class:'note'},'Edit configs / properties as JSON, then click Apply. Paste a full node object (displayName, metadata, position, nodeId) or just the metadata object. Keys left out fall back to their defaults.'),
       jsonEd,
       h('div',{class:'jsonbar'},
         h('button',{class:'btn sm',onclick:async()=>{ const ok=await copyText(jsonEd.value,jsonEd); jsonErr.textContent=ok?'✓ Copied':'Copy failed'; jsonErr.className='note '+(ok?'ok':'err'); }},'Copy'),
