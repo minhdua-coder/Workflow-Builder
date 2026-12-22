@@ -22,7 +22,7 @@ loop body entry        : context = { currentItem, currentIndex, accumulator? }
 * `$.data…` is JSONPath syntax, not a scope. `$.global.x` is valid.
 * **Set Variable** is a mapping node: `mappings[]` `{ targetField, sourcePath | literal }` build a **new output** that becomes the context of the next node. It does not write to global. To keep a value, use `globalOutputs` (allowed on Set Variable and HTTP).
 * **Loop** has no scope of its own. The first node of the body gets `context = { itemAlias, indexAlias, accumulator? }` (defaults `currentItem`, `currentIndex`); `global` is untouched. Output: `results[]`, plus `accumulator` for Reduce / DoUntil. Loops cannot be nested.
-* **Filter** uses the alias `item` only to evaluate its conditions. Its output is the filtered list plus `firstItem`; see [Filter output](#filter-output-limit-and-firstitem).
+* **Filter** uses its `itemAlias` (default `item`) only in its own conditions: `item.status`; see [Condition paths](#condition-paths-and-itemalias-filter-and-conditional-split). Its output is the filtered list plus `firstItem`; see [Filter output](#filter-output-limit-and-firstitem).
 * **Switch** passes its context on and adds `matchedCase`; see [Switch output](#switch-output-matchedcase).
 * **Conditional Split** divides a list over its branches; the first node of a branch gets only the items of that branch plus `firstItem`, not the rest of the context. See [node-conditional-split.md](node-conditional-split.md).
 * Node output by id (`nodes.<id>.output`) does **not** exist yet; use `globalOutputs` to carry a value forward.
@@ -103,7 +103,7 @@ Metadata with a limit:
   "collectionPath": "context.documents",
   "itemAlias": "item",
   "matchMode": "all",
-  "conditions": [ { "path": "status", "operator": "equals", "value": "valid" } ],
+  "conditions": [ { "path": "item.status", "operator": "equals", "value": "valid" } ],
   "limit": 2,
   "outputVariable": "filteredItems"
 }
@@ -156,7 +156,7 @@ Output when nothing matches, with or without `limit`:
 }
 ```
 
-What the backend has to do:
+What the backend has to do (besides the [condition paths](#condition-paths-and-itemalias-filter-and-conditional-split)):
 
 1. **Filter first, then limit.** `limit` counts matching items, not items that were looked at. Keep the order of the input list.
 2. **Always write both keys.** With no match the list is `[]` and `firstItem` is `null`. The node succeeds and the run continues.
@@ -185,6 +185,35 @@ None of these is settled. The proposals are the builder side's suggestions.
 | `conditions` is empty | keep every item or none | keep every item, so that `limit` alone takes the first N |
 | the first matching element is itself `null` (a list with `null` values) | `firstItem` is `null` although something matched | accept it; the list shows the difference |
 | `outputVariable` is `firstItem` | which value wins | Validate reports it; the backend should reject it |
+
+## Condition paths and `itemAlias` (Filter and Conditional Split)
+> **Changed on 22 Dec 2026 (evening).** Before, this page described condition paths as relative to the element (`status`, `address.city`, an empty path for the element itself), and `itemAlias` was not read by anything. Now a condition path **starts with the alias**. To be implemented by the backend; the backend code was not checked.
+
+`metadata.itemAlias` is the name of the current item inside `conditions[].path`. It is not a data scope and does not exist outside the conditions of that node.
+
+With `"itemAlias": "item"`:
+
+| `path` | Reads |
+|---|---|
+| `item` | the item itself, for lists of plain values such as `["a", "b"]` |
+| `item.status` | the field `status` of the item |
+| `item.address.city`, `item.lines[0].id` | a nested value |
+| `item.item` | a field that is really called `item` |
+
+With `"itemAlias": "doc"` the same paths are `doc`, `doc.status`, … .
+
+**The exact rule.** `alias` is `itemAlias`, or `item` when the key is missing or empty. Upper and lower case differ.
+
+1. Trim `path` and remove a leading `$.` (`$` alone becomes an empty path).
+2. `path` equals `alias` → the value is the **item itself**.
+3. `path` starts with `alias` followed by `.` or `[` → remove the alias (and the dot) and read the rest from the item. **Only the first name is the alias**, so a field with the same name as the alias is `item.item`.
+4. Anything else is the **older form**: read the whole path from the item (`status` = `item.status`); an empty path is the item itself.
+
+Rule 4 keeps workflows that are already stored in the backend working. The builder does not write the older form for complete conditions: it converts such paths when a workflow is opened or imported, and exports them with the alias.
+
+**The one case that changes meaning:** an older path that starts with the alias itself, such as `item.status` with the alias `item`. Before, it read a field named `item`; now it reads `status` of the item. The two cannot be told apart in the JSON. Such a condition has to be written as `item.item.status`, or the node needs another alias.
+
+A path cannot read `global.x` or `context.x`: conditions look at the item only.
 
 ## Agent `promptPaths`
 `promptPaths` is part of the Agent node's `metadata`; each entry has an `alias` and a `path`:
@@ -349,6 +378,7 @@ If the agent's schema is not an object at the top level (for example a list), th
 * A Switch that receives a field called `matchedCase` from a node other than a Switch: the Switch replaces it.
 * `globalOutputs` inside a Loop body; names equal to `executionId` or a Start input field, the `input` prefix, duplicates, or a missing `sourcePath`.
 * Filter `limit` that is not a whole number of 1 or more, and an `outputVariable` named `firstItem` (it collides with the key for the first matching item; upper and lower case are treated as the same).
+* Filter and Conditional Split: a condition `path` that is missing, not complete, or does not start with the `itemAlias`, and an `itemAlias` that is empty, not a valid name, or the name of a data scope (`global`, `input`, `context`, `secret`).
 * Conditional Split: no case at all, a case without a condition, a condition without a value (operators that need one), an empty `collectionPath` or `outputVariable`, and an `outputVariable` named `firstItem`. After it, `context.x` other than its two keys is reported.
 * Agent `promptPaths` entries without an `alias` or a `path`, and duplicate aliases.
 * Agent `filePaths`: the same checks, plus
@@ -366,7 +396,7 @@ Clicking a node (except Start / End) shows **"Data scopes — what this node can
 ## Variable autocomplete in the builder (UI only)
 * **Inside `{{ }}`** (HTTP `url`, header values, `body`, and the HTTP Node JSON editor): typing `{{` lists the variables the node can read; the pick is inserted as `{{global:x}}` / `{{context:x}}` and closed when needed. Typing `global.` keeps the dot form, `input:` lists the same names as `global`, and `secret:` only inserts the prefix (the builder does not know the secret names).
 * **Fields that are one variable**: `queryBindings`, `argumentBindings`, `promptPaths[].path`, `filePaths[].path`, `collectionPath` (Loop, Filter, Conditional Split), `expressionPath`, `mappings[].sourcePath`. The list opens when an empty field is focused or while typing, and inserts the plain path (`global.x`, `context.x`; a leading `$.` is kept). Literal constants get no suggestions.
-* `globalOutputs[].sourcePath` suggests the node's own fields (Set Variable only; HTTP responses are unknown). Filter and Conditional Split condition `path` suggests the fields of one element when the list comes from a schema.
+* `globalOutputs[].sourcePath` suggests the node's own fields (Set Variable only; HTTP responses are unknown). Filter and Conditional Split condition `path` suggests the alias itself and, when the list comes from a schema, the fields of one item (`item.status`). A name typed without the alias gets it when the field is left; a new `itemAlias` is written into the conditions right away.
 * Keys: ↑ / ↓, Enter, Tab, Esc; Ctrl+Space (or ↓ in a one-line field) opens the list.
 * After a Filter or a branch of a Conditional Split, `context.firstItem` is suggested too. Its fields (`context.firstItem.id`) are listed when the item type of the filtered list is known: an Agent `outputSchema` or Start `inputSchema` array with `items`, also through a Switch or another Filter.
 * Children of objects are listed as `a.b`. Whether the backend resolves nested names in the colon form (`{{global:a.b}}`) has not been checked.

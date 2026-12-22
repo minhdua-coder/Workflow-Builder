@@ -33,16 +33,16 @@ Takes a **list**, checks every item against the conditions of its cases, and sen
         "label": "Valid ID",
         "matchMode": "all",
         "conditions": [
-          { "path": "type", "operator": "equals", "value": "id" },
-          { "path": "score", "operator": "greaterThanOrEqual", "value": 0.7 }
+          { "path": "item.type", "operator": "equals", "value": "id" },
+          { "path": "item.score", "operator": "greaterThanOrEqual", "value": 0.7 }
         ]
       },
       {
         "label": "Needs review",
         "matchMode": "any",
         "conditions": [
-          { "path": "score", "operator": "lessThan", "value": 0.7 },
-          { "path": "status", "operator": "isEmpty" }
+          { "path": "item.score", "operator": "lessThan", "value": 0.7 },
+          { "path": "item.status", "operator": "isEmpty" }
         ]
       }
     ],
@@ -55,7 +55,7 @@ Takes a **list**, checks every item against the conditions of its cases, and sen
 | Key | Meaning |
 |---|---|
 | `collectionPath` | path of the input list, as in Filter and Loop |
-| `itemAlias` | name of the current element while the conditions are evaluated, as in Filter (default `item`) |
+| `itemAlias` | name of the current item in the conditions, as in Filter (default `item`): `item.status` |
 | `cases[]` | the branches, in the order they are checked. `cases[i]` belongs to the edge with `SourceHandle: "output-i"` |
 | `cases[].label` | text for people (shown on the edge); may be empty. Do not use it to find the branch |
 | `cases[].matchMode` | `all` = every condition (AND), `any` = at least one (OR), as in Filter |
@@ -75,7 +75,9 @@ Edges use the same handles as a Switch:
 (`EdgeId`, `EdgeType`, `TargetHandle` left out here.) An output has at most one edge, and two outputs of the same node cannot lead to the same target node.
 
 ### Conditions
-`path` is relative to the element (`status`, `address.city`, also `$.address.city`); an empty `path` is the element itself, for lists of plain values.
+> **Changed on 22 Dec 2026 (evening).** The first version of this page had paths relative to the element (`status`). Now a path **starts with `itemAlias`**.
+
+`path` starts with the alias: `item.status`, `item.address.city`, or `item` alone for the item itself (lists of plain values). With `"itemAlias": "doc"` it is `doc.status`. A field that is really called `item` is `item.item`. A path that does not start with the alias is the older form and is read from the item (`status` = `item.status`). The exact rule is in [Condition paths](data-scopes.md#condition-paths-and-itemalias-filter-and-conditional-split).
 
 | `operator` | `value` in the JSON |
 |---|---|
@@ -173,6 +175,7 @@ None of these is settled. The proposals are the builder side's suggestions.
 ## In the builder
 * The node shows one dot per case, one empty dot for a new case, and the fixed orange `default` dot at the bottom.
 * A case is added with **+ Add case** or by dragging from the empty dot to a node. **↑ / ↓** change the order in which cases are checked; the edge moves with its case, so `output-i` changes.
-* The label is shown on the edge; without a label the conditions are shown.
+* The label is shown on the edge; without a label the conditions are shown, without the alias.
+* Renaming `itemAlias` rewrites the condition paths of the node.
 * Suggestions after the node: `context.items` and `context.firstItem`, with the fields of an item (`context.firstItem.id`) when the item type of the input list is known.
-* Validate reports: no case at all, a case without a condition, a condition without a value, an empty `collectionPath` or `outputVariable`, an `outputVariable` named `firstItem`, and a `context.x` after the node that is not one of its two keys. Outputs without an edge are not reported.
+* Validate reports: no case at all, a case without a condition, a condition without a value, a `path` that does not start with the alias, an `itemAlias` that cannot be used, an empty `collectionPath` or `outputVariable`, an `outputVariable` named `firstItem`, and a `context.x` after the node that is not one of its two keys. Outputs without an edge are not reported.

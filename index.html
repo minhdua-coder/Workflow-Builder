@@ -1045,7 +1045,7 @@
     const c=s.meta.cases[e.port], cut=(t,max=28)=>t.length>max ? t.slice(0,max-1)+'…' : t;
     if(s.type==='split'){
       const lab=String(c?.label??'').trim(), on=(c?.conditions||[]).some(filledCondition);
-      return on ? {text:lab ? cut(lab) : cut(caseSummary(c),20), empty:false} : {text:cut(`⚠ ${lab ? lab+': ' : ''}no condition`), empty:true};
+      return on ? {text:lab ? cut(lab) : cut(caseSummary(c,aliasOf(s.meta)),20), empty:false} : {text:cut(`⚠ ${lab ? lab+': ' : ''}no condition`), empty:true};
     }
     let t=c ? [c.label,c.value].map(x=>String(x??'').trim()).filter(Boolean).join(' = ') : '';
     const empty=!t; if(empty) t='⚠ label / value not set'; else t=cut(t);
@@ -1784,14 +1784,49 @@
   const newCondition=()=>({path:'', operator:'equals', value:''});
   const filledCondition=c=>c.path.trim()!=='' || FILTER_NO_VALUE.includes(c.operator) || String(c.value)!=='';      // a row that is still blank is not exported
   const conditionsOut=list=>list.filter(filledCondition).map(c=>{ const o={path:c.path, operator:c.operator}, v=conditionValueOut(c); if(v!==undefined) o.value=v; return o; });
-  const conditionsIn=list=>(Array.isArray(list)?list:[]).map(c=>({path:String(c?.path??c?.field??''), operator:FILTER_OPS.includes(c?.operator)?c.operator:'equals', value:conditionText(c?.value,c?.operator)}));
+  /* Condition paths are written with the node's itemAlias: item = the element itself, item.status = its field status.
+   * Older data had the path relative to the element (status, $.address.city, empty = the element itself); it is converted when it is read. */
+  const ALIAS_RE=/^[\p{L}_][\p{L}\p{N}_-]*$/u;
+  const ALIAS_TAKEN=['global','input','context','secret'];      // names of the data scopes
+  const aliasOf=m=>String(m.itemAlias??'').trim() || 'item';
+  const plainPath=p=>{ const t=String(p??'').trim(); return t==='$' ? '' : t.replace(/^\$(?=[.[])\.?/,''); };      // without the JSONPath root
+  const hasAlias=(p,a)=>p===a || p.startsWith(a+'.') || p.startsWith(a+'[');
+  const toAliasPath=(p,a)=>{ const t=plainPath(p); return !t ? a : hasAlias(t,a) ? t : t[0]==='[' ? a+t : `${a}.${t}`; };
+  const swapAlias=(p,from,to)=>{ const t=plainPath(p); return hasAlias(t,from) ? to+t.slice(from.length) : p; };
+  const conditionLists=m=>m.cases ? m.cases.map(c=>c.conditions) : [m.conditions];      // Conditional Split: one list per case · Filter: one list
+  /** Filter / Conditional Split saved before the alias was used in the paths */
+  function aliasPathsIn(m){
+    m.itemAlias=aliasOf(m); m.aliasPaths=true;
+    for(const c of conditionLists(m).flat()) if(filledCondition(c)) c.path=toAliasPath(c.path,m.itemAlias);
+  }
+  /** Messages for itemAlias and one list of conditions; who = text in front of each condition message */
+  function aliasIssues(m){
+    const a=String(m.itemAlias??'').trim();
+    if(!a) return ['itemAlias is empty — the conditions need a name for the current item'];
+    if(!ALIAS_RE.test(a)) return [`itemAlias "${a}" is not valid (letters, digits, _ - ; must not start with a digit)`];
+    if(ALIAS_TAKEN.includes(lc(a))) return [`itemAlias "${a}" is the name of a data scope — choose another name`];
+    return [];
+  }
+  function pathIssues(m,list,who=''){
+    const a=aliasOf(m), out=[];
+    list.filter(filledCondition).forEach(c=>{
+      const t=plainPath(c.path);
+      if(!t) out.push(`${who}a condition has no path — write ${a}.field, or ${a} to test the item itself`);
+      else if(!hasAlias(t,a)) out.push(`${who}"${c.path.trim()}" does not start with the itemAlias — a condition can only read the item: ${a}.field`);
+      else if(/[.[]$/.test(t)) out.push(`${who}"${c.path.trim()}" is not complete`);
+    });
+    return out;
+  }
+  const conditionsIn=(list,alias)=>(Array.isArray(list)?list:[]).map(c=>({path:toAliasPath(c?.path??c?.field,alias), operator:FILTER_OPS.includes(c?.operator)?c.operator:'equals', value:conditionText(c?.value,c?.operator)}));
   const matchModeIn=v=>String(v).toLowerCase()==='any'?'any':'all';
   const FIRST_ITEM='firstItem';                 // key of the Filter output beside outputVariable: the first matching item, null when nothing matches
   /** Filter limit: kept as the text that was typed. '' = no limit (undefined = key left out of the JSON); text that is no number is exported as it is, so it is reported and not lost */
   const limitOut=v=>{ const t=String(v??'').trim(); return t==='' ? undefined : /^[+-]?\d+(\.\d+)?$/.test(t) ? Number(t) : t; };
   const limitIn=v=>v==null ? '' : typeof v==='object' ? JSON.stringify(v) : String(v);
+  const filterIssues=n=>[...conditionIssues(n), ...filterOutIssues(n)];
+  const conditionIssues=n=>[...aliasIssues(n.meta), ...pathIssues(n.meta,n.meta.conditions)];
   /** Filter: messages for limit and for an outputVariable that takes the name firstItem */
-  function filterIssues(n){
+  function filterOutIssues(n){
     const out=[], l=limitOut(n.meta.limit), name=n.meta.outputVariable.trim();
     if(l!==undefined && !(Number.isSafeInteger(l) && l>=1)) out.push(`limit must be a whole number of 1 or more, or empty to keep every matching item (now: ${n.meta.limit.trim()})`);
     if(lc(name.split('.')[0])===lc(FIRST_ITEM)) out.push(`outputVariable "${name}" collides with ${FIRST_ITEM}, the key that holds the first matching item — choose another name for the list`);
@@ -1800,16 +1835,17 @@
   /* Conditional Split: divides a list over its cases. Each item goes to the FIRST case it matches; items that match no case go to the default output.
    * A branch gets only its own items, in the shape of a Filter output: {outputVariable: [items], firstItem}. */
   const OP_SIGN={equals:'=',notEquals:'≠',greaterThan:'>',greaterThanOrEqual:'≥',lessThan:'<',lessThanOrEqual:'≤'};
-  /** "status = valid and …" — shown on the edge when the case has no label */
-  const caseSummary=c=>c.conditions.filter(filledCondition).map(x=>[x.path.trim()||'item',OP_SIGN[x.operator]||x.operator,FILTER_NO_VALUE.includes(x.operator)?'':String(x.value)].filter(Boolean).join(' ')).join(c.matchMode==='any'?' or ':' and ');
+  /** "status = valid and …" — shown on the edge when the case has no label; the alias (a) is left out to keep it short */
+  const caseSummary=(c,a)=>c.conditions.filter(filledCondition).map(x=>[swapAlias(x.path,a,'').replace(/^\./,'')||a,OP_SIGN[x.operator]||x.operator,FILTER_NO_VALUE.includes(x.operator)?'':String(x.value)].filter(Boolean).join(' ')).join(c.matchMode==='any'?' or ':' and ');
   /** Conditional Split: messages for cases, conditions and outputVariable */
   function splitIssues(n){
-    const m=n.meta, out=[], name=m.outputVariable.trim();
+    const m=n.meta, out=aliasIssues(m), name=m.outputVariable.trim();
     if(!m.cases.length) out.push('no case defined — every item would go to the default output');
     m.cases.forEach((c,i)=>{
       const who=`case ${i+1}${c.label.trim() ? ` "${c.label.trim()}"` : ''}`, rows=c.conditions.filter(filledCondition);
       if(!rows.length) out.push(`${who} has no condition`);
-      rows.forEach(x=>{ if(!FILTER_NO_VALUE.includes(x.operator) && !String(x.value).trim()) out.push(`${who}: "${[x.path.trim()||'item',x.operator].join(' ')}" has no value (use isEmpty to test for empty text)`); });
+      out.push(...pathIssues(m,rows,who+': '));
+      rows.forEach(x=>{ if(!FILTER_NO_VALUE.includes(x.operator) && !String(x.value).trim()) out.push(`${who}: "${[x.path.trim(),x.operator].join(' ').trim()}" has no value (use isEmpty to test for empty text)`); });
     });
     if(!m.collectionPath.trim()) out.push('collectionPath is empty — choose the list to split');
     if(!name) out.push('outputVariable is empty — the branches need a name for their list');
@@ -1880,14 +1916,16 @@
       case 'tool'  : return {toolRegistryId:'', argumentBindings:[]};
       case 'setvar': return {mappings:[], globalOutputs:[]};   // rows: see newMapping()
       case 'switch': return {expressionPath:'', cases:[], defaultCase:''};
-      case 'split' : return {collectionPath:'$.data', itemAlias:'item', cases:[], outputVariable:'items'};
-      case 'filter': return {collectionPath:'$.data', itemAlias:'item', matchMode:'all', conditions:[], limit:'', outputVariable:'filteredItems'};
+      case 'split' : return {collectionPath:'$.data', itemAlias:'item', aliasPaths:true, cases:[], outputVariable:'items'};
+      case 'filter': return {collectionPath:'$.data', itemAlias:'item', aliasPaths:true, matchMode:'all', conditions:[], limit:'', outputVariable:'filteredItems'};
       default      : return {};
     }
   }
   function normalizeNode(n){
     n.name = n.name || TYPES[n.type].label;
+    const oldPaths = (n.type==='filter' || n.type==='split') && n.meta && !n.meta.aliasPaths;      // aliasPaths is internal, never exported
     n.meta = Object.assign(defaultMeta(n.type), n.meta||{});
+    if(oldPaths) aliasPathsIn(n.meta);
     if(n.type==='agent'){ n.meta.promptPaths=promptPathsIn(n.meta,n); delete n.promptPaths;   // saved before promptPaths moved into metadata
       n.meta.filePaths=pathRowsIn(n.meta.filePaths); }
   }
@@ -2027,7 +2065,7 @@
    *  context — the output of the node right BEFORE the current one (default scope; replaced after every node, never accumulated).
    *            A Switch is the exception: it passes the context it received on unchanged and adds one key, matchedCase {label, value, isDefault}.
    *            Conditional Split gives each branch its own context: only the items of that branch.
-   *  JSONPath is only path syntax. Loop passes the current item / index through context; the itemAlias of Filter / Conditional Split is no separate scope. */
+   *  JSONPath is only path syntax. Loop passes the current item / index through context; the itemAlias of Filter / Conditional Split is no separate scope (it exists only in their conditions: item.status). */
   const GLOBAL_OUT_TYPES=['http','setvar'];     // nodes known to accept globalOutputs (HTTP, Set Variable)
   const RESERVED_GLOBAL=['executionId'];
   const MATCHED_CASE='matchedCase';             // the one key a Switch adds to the context it passes on
@@ -2218,11 +2256,11 @@
     const sure=at.every(v=>v.path) && hits.every(v=>v.item);           // a node with unknown fields may bring another kind of list
     return {item: sure ? [...new Set(hits.flatMap(v=>v.item.split(' | ')))].join(' | ') : '', children: mergeFields(hits.map(v=>v.children||[]))};
   }
-  /** Filter / Conditional Split: fields of one element of the input list, when the list's schema is known */
+  /** Filter / Conditional Split: the item itself (its alias) + its fields, when the list's schema is known */
   function acItemFields(n){
-    const list=sourceList(n);
-    const flat=(fs,pre='')=>fs.flatMap(f=>[{scope:'',path:pre+f.name,type:f.type,from:'field of each element'}, ...(f.type==='array' ? [] : flat(f.children||[],pre+f.name+'.'))]);
-    return list ? flat(list.children) : [];
+    const list=sourceList(n), a=aliasOf(n.meta);
+    const flat=(fs,pre)=>fs.flatMap(f=>[{scope:'',path:pre+f.name,type:f.type,from:'field of each element'}, ...(f.type==='array' ? [] : flat(f.children||[],pre+f.name+'.'))]);
+    return [{scope:'',path:a,type:list?.item||'',from:'the item itself'}, ...(list ? flat(list.children,a+'.') : [])];
   }
   /** Outline the nodes the clicked node reads from: blue = context source (previous node, and through a Switch the node before it), orange dashed = nodes that export globals */
   function markScopes(n){
@@ -2357,10 +2395,10 @@
       case 'filter':
         Object.assign(d,{collectionPath:md.collectionPath??d.collectionPath, itemAlias:md.itemAlias||d.itemAlias, matchMode:matchModeIn(md.matchMode),
           limit:limitIn(md.limit), outputVariable:md.outputVariable??d.outputVariable,
-          conditions:conditionsIn(md.conditions)}); break;
+          conditions:conditionsIn(md.conditions,aliasOf(md))}); break;
       case 'split':
         Object.assign(d,{collectionPath:md.collectionPath??d.collectionPath, itemAlias:md.itemAlias||d.itemAlias, outputVariable:md.outputVariable??d.outputVariable,
-          cases:(Array.isArray(md.cases)?md.cases:[]).map(c=>({label:String(c?.label??''), matchMode:matchModeIn(c?.matchMode), conditions:conditionsIn(c?.conditions)}))}); break;
+          cases:(Array.isArray(md.cases)?md.cases:[]).map(c=>({label:String(c?.label??''), matchMode:matchModeIn(c?.matchMode), conditions:conditionsIn(c?.conditions,aliasOf(md))}))}); break;
       case 'switch':
         Object.assign(d,{expressionPath:md.expressionPath||'', cases:(md.cases||[]).map(c=>({label:c.label||'',value:String(c.value??'')})), defaultCase:md.defaultCase||''}); break;
     }
@@ -2534,9 +2572,11 @@
     if(!box || n.type!=='agent') return;
     box.textContent=''; const b=schemaIssuesBox(schemaIssues(n.meta.outputSchema)); if(b) box.append(b);
   }
-  function refreshFilterIssues(n,box=$('#fltIssues')){
-    if(!box || (n.type!=='filter' && n.type!=='split')) return;
-    box.textContent=''; const b=schemaIssuesBox(n.type==='split' ? splitIssues(n) : filterIssues(n)); if(b) box.append(b);
+  function refreshFilterIssues(n,box=$('#fltIssues'),outBox=$('#fltOutIssues')){
+    if(n.type!=='filter' && n.type!=='split') return;
+    const show=(el,list)=>{ if(!el) return; el.textContent=''; const b=schemaIssuesBox(list); if(b) el.append(b); };
+    show(box, n.type==='split' ? splitIssues(n) : conditionIssues(n));
+    if(n.type==='filter') show(outBox, filterOutIssues(n));
   }
   function outputSchemaSec(n){
     const m=n.meta, box=h('div');
@@ -2579,6 +2619,8 @@
     const md=full ? (j.metadata ?? {}) : j;
     if(!md || typeof md!=='object' || Array.isArray(md)) throw new Error('"metadata" must be an object');
     if(full && j.nodeId && j.nodeId!==n.id && byId(j.nodeId)) throw new Error(`nodeId "${j.nodeId}" already exists`);
+    if((n.type==='filter' || n.type==='split') && aliasOf(md)!==aliasOf(n.meta))      // another itemAlias: conditions still written with the old one follow it
+      for(const c of [md, ...(Array.isArray(md.cases)?md.cases:[])].flatMap(x=>Array.isArray(x?.conditions)?x.conditions:[])) if(typeof c?.path==='string') c.path=swapAlias(c.path,aliasOf(n.meta),aliasOf(md));
     const meta=metaFromJson(n.type,md,j);        // keys that are left out fall back to their defaults
     if(n.type==='agent' && !meta.outputSchemaOn) meta.outputSchema=n.meta.outputSchema;      // key removed = switched off; keep the fields for when it is switched on again
     const otherAgent=n.type==='agent' && lc(meta.agentId)!==lc(n.meta.agentId);
@@ -2690,7 +2732,7 @@
           h('button',{class:'xbtn mv',title:'Move down — checked later',disabled:i===m.cases.length-1,onclick:()=>move(i,i+1)},'↓'),
           h('button',{class:'xbtn',title:'Remove case (and its edge)',onclick:()=>{ removeCase(n,i); draw(); commit(); }},'×'));
         top.style.gridTemplateColumns='minmax(0,1fr) 26px 26px 26px';
-        const body=h('div',{}, lbl('matchMode',sel(c,'matchMode',['all','any'])), conditionsEditor(c.conditions));
+        const body=h('div',{}, lbl('matchMode',sel(c,'matchMode',['all','any'])), conditionsEditor(c.conditions,m));
         for(const ev of ['input','change','click']) body.addEventListener(ev,renderEdges);      // the edge can show the conditions
         li.addEventListener('input',renderEdges);
         box.append(h('div',{class:'fcard'},top,body,h('small',{class:'note',style:'display:block;margin-top:6px'},
@@ -2737,8 +2779,21 @@
     };
     draw(); return box;
   }
+  /** itemAlias of Filter / Conditional Split: the condition paths follow a new name while it is typed; redraw = show them again. An invalid name is undone on leaving the field. */
+  function aliasInput(m,redraw){
+    let last=aliasOf(m);
+    const i=tin(m,'itemAlias',{ph:'item'});
+    const follow=()=>{
+      const a=String(m.itemAlias).trim(); if(a===last || !ALIAS_RE.test(a) || ALIAS_TAKEN.includes(lc(a))) return;
+      for(const c of conditionLists(m).flat()) c.path=swapAlias(c.path,last,a);
+      last=a; redraw(); commit();
+    };
+    i.addEventListener('input',follow);
+    i.addEventListener('change',()=>{ const a=i.value.trim(); m.itemAlias=i.value=ALIAS_RE.test(a) && !ALIAS_TAKEN.includes(lc(a)) ? a : last; follow(); commit(); });
+    return i;
+  }
   /** Filter conditions: path · operator · value (value is disabled for operators that need none) */
-  function conditionsEditor(arr){
+  function conditionsEditor(arr,m){
     const box=h('div');
     const draw=()=>{
       box.textContent='';
@@ -2747,7 +2802,13 @@
         const val=tin(c,'value',{ph:'value'}); val.disabled=FILTER_NO_VALUE.includes(c.operator);
         const op=h('select',{},FILTER_OPS.map(o=>h('option',{value:o},o))); op.value=c.operator;
         op.addEventListener('change',()=>{ c.operator=op.value; val.disabled=FILTER_NO_VALUE.includes(c.operator); commit(); });
-        r.append(tin(c,'path',{ph:'path (empty = item)',ac:'item'}),op,val,h('button',{class:'xbtn',title:'Remove condition',onclick:()=>{ arr.splice(i,1); draw(); commit(); }},'×'));
+        const pi=tin(c,'path',{ph:aliasOf(m)+'.status',ac:'item'});
+        pi.title=`${aliasOf(m)} = the item itself · ${aliasOf(m)}.field = a field of it`;
+        pi.addEventListener('change',()=>{      // typed without the alias (status) → item.status; a data scope (global.x) is left as typed and reported
+          const t=plainPath(c.path); if(!t || /^(global|input|context|secret)[.:]/i.test(t) || hasAlias(t,aliasOf(m))) return;
+          c.path=pi.value=toAliasPath(t,aliasOf(m)); commit();
+        });
+        r.append(pi,op,val,h('button',{class:'xbtn',title:'Remove condition',onclick:()=>{ arr.splice(i,1); draw(); commit(); }},'×'));
         box.append(r);
       });
       box.append(h('button',{class:'addbtn',onclick:()=>{ arr.push(newCondition()); draw(); commit(); }},'+ Add condition'));
@@ -2913,16 +2974,17 @@
         break;
 
       case 'filter': {
-        const issues=h('div',{id:'fltIssues'}); refreshFilterIssues(n,issues);
+        const issues=h('div',{id:'fltIssues'}), outIssues=h('div',{id:'fltOutIssues'}); refreshFilterIssues(n,issues,outIssues);
+        const conds=h('div'), drawConds=()=>conds.replaceChildren(conditionsEditor(m.conditions,m)); drawConds();
         pbody.append(
           sec('Source list',[
             lbl('collectionPath',tin(m,'collectionPath',{ph:'$.data.items',ac:'path'}),'Path of the input list to filter'),
-            lbl('itemAlias',tin(m,'itemAlias',{ph:'item'}),'Name of the current element while the conditions are evaluated')]),
-          sec('Filter conditions',[
+            lbl('itemAlias',aliasInput(m,drawConds),'Name of the current item in the conditions: item → item.status. Rename it and the conditions follow.')]),
+          sec('Filter conditions',[issues,
             lbl('matchMode',sel(m,'matchMode',['all','any']),'all = every condition must match (AND) · any = at least one (OR)'),
-            conditionsEditor(m.conditions),
-            h('small',{class:'note'},'path is relative to each element (e.g. status or $.address.city; leave empty to test the element itself, for lists of plain values). true / false / numbers are typed; wrap in double quotes to keep text ("123"). in / notIn take comma-separated values.')]),
-          sec('Output',[issues,
+            conds,
+            h('small',{class:'note'},'path starts with the itemAlias: item.status, item.address.city, or item alone to test the item itself (lists of plain values). A name typed without the alias gets it when you leave the field. true / false / numbers are typed; wrap in double quotes to keep text ("123"). in / notIn take comma-separated values.')]),
+          sec('Output',[outIssues,
             lbl('limit (optional)',tin(m,'limit',{ph:'empty = keep all'}),'Keep at most the first N items that match, in list order. Whole number of 1 or more; empty = no limit, and the key is left out of the JSON.'),
             lbl('outputVariable',tin(m,'outputVariable',{ph:'filteredItems'}),'Field of this node\'s output that holds the filtered list — the next node reads it as context.<name>'),
             h('small',{class:'note'},'The output also has firstItem: the first matching item, or null when nothing matches. The next node reads context.firstItem, no [0] needed. When it is null, a path inside it such as context.firstItem.id does not exist, and a node that reads a missing path fails.'),
@@ -2932,15 +2994,16 @@
 
       case 'split': {
         const issues=h('div',{id:'fltIssues'}); refreshFilterIssues(n,issues);
+        const cases=h('div'), drawCases=()=>cases.replaceChildren(splitCasesEditor(n)); drawCases();
         pbody.append(
           h('p',{class:'note',style:'margin:12px 0 0'},'Divides a list over several branches. Each item goes to the first case it matches, from top to bottom; items that match no case go to default. Several branches can get items in the same run.'),
           sec('Source list',[
             lbl('collectionPath',tin(m,'collectionPath',{ph:'$.data.items',ac:'path'}),'Path of the input list to split'),
-            lbl('itemAlias',tin(m,'itemAlias',{ph:'item'}),'Name of the current element while the conditions are evaluated')]),
+            lbl('itemAlias',aliasInput(m,()=>{ drawCases(); renderEdges(); }),'Name of the current item in the conditions: item → item.status. Rename it and the conditions follow.')]),
           sec('cases',[issues,
-            splitCasesEditor(n),
+            cases,
             h('small',{class:'note'},'Drag from an empty dot of the node to another node → a case is added when needed. Case i ↔ SourceHandle output-i, the same as for a Switch.'),
-            h('small',{class:'note'},'matchMode: all = every condition must match (AND) · any = at least one (OR). path is relative to each element (e.g. status or $.address.city; leave empty to test the element itself, for lists of plain values). true / false / numbers are typed; wrap in double quotes to keep text ("123"). in / notIn take comma-separated values.')]),
+            h('small',{class:'note'},'matchMode: all = every condition must match (AND) · any = at least one (OR). path starts with the itemAlias: item.status, item.address.city, or item alone to test the item itself (lists of plain values). A name typed without the alias gets it when you leave the field. true / false / numbers are typed; wrap in double quotes to keep text ("123"). in / notIn take comma-separated values.')]),
           sec('Output of each branch',[
             lbl('outputVariable',tin(m,'outputVariable',{ph:'items'}),'Field that holds the items of the branch, always a list — the first node of every branch reads it as context.<name>'),
             h('small',{class:'note'},'The output also has firstItem: the first item of the branch, or null when the branch has no items. A path inside null, such as context.firstItem.id, does not exist, and a node that reads a missing path fails.'),
@@ -2991,7 +3054,7 @@
    * Fields of the node panel opt in with data-ac:
    *   tpl  — text with placeholders (HTTP url, header values, body): suggests inside {{ … }} and inserts {{scope:name}}
    *   path — the field itself is one variable: suggests right away and inserts scope.name ({{ … }} works in it too)
-   *   own  — a path in this node's own output (globalOutputs.sourcePath) · item — a field of each element (Filter conditions) */
+   *   own  — a path in this node's own output (globalOutputs.sourcePath) · item — the current item by its alias, or a field of it (conditions of Filter / Conditional Split) */
   const acPop=h('div',{id:'acPop',role:'listbox'}); acPop.hidden=true; document.body.append(acPop);
   let ac=null;            // open popup: {el, items, on, picked, from, to}
   let acMute=false;       // true while a picked value is being inserted
