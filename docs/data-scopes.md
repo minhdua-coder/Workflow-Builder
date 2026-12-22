@@ -8,8 +8,8 @@ There are **two** data scopes — `global` and `context`.
 ```
 global.*  (= input.*)  : whole run; written by Start/trigger + globalOutputs (never inside a Loop body)
 context.* (default)    : output of the node right before; replaced after every node
-after a Switch         : context = the context the Switch received + matchedCase   (agreed target, see "Switch output")
-after a Cond. Split    : context = { items, firstItem } of that branch only          (new node, see node-conditional-split.md)
+after a Switch         : context = { previous: the context the Switch received, matchedCase }   (changed 22 Dec 2026, see "Switch output")
+after a Cond. Split    : context = { items, firstItem, previous } of that branch     (new node, see node-conditional-split.md)
 after a Merge          : context = { <alias>: output of that branch, or null when it did not run }  (new node, see node-merge.md)
 loop body entry        : context = { currentItem, currentIndex, accumulator? }
 ```
@@ -24,8 +24,9 @@ loop body entry        : context = { currentItem, currentIndex, accumulator? }
 * **Set Variable** is a mapping node: `mappings[]` `{ targetField, sourcePath | literal }` build a **new output** that becomes the context of the next node. It does not write to global. To keep a value, use `globalOutputs` (allowed on Set Variable and HTTP).
 * **Loop** has no scope of its own. The first node of the body gets `context = { itemAlias, indexAlias, accumulator? }` (defaults `currentItem`, `currentIndex`); `global` is untouched. Output: `results[]`, plus `accumulator` for Reduce / DoUntil. Loops cannot be nested.
 * **Filter** uses its `itemAlias` (default `item`) only in its own conditions: `item.status`; see [Condition paths](#condition-paths-and-itemalias-filter-and-conditional-split). Its output is the filtered list plus `firstItem`; see [Filter output](#filter-output-limit-and-firstitem).
-* **Switch** passes its context on and adds `matchedCase`; see [Switch output](#switch-output-matchedcase).
-* **Conditional Split** divides a list over its branches; the first node of a branch gets only the items of that branch plus `firstItem`, not the rest of the context. A branch without items is skipped. See [node-conditional-split.md](node-conditional-split.md).
+* **Switch** puts the context it received under `previous` and adds `matchedCase`; see [Switch output](#switch-output-previous-and-matchedcase).
+* **Conditional Split** divides a list over its branches; the first node of a branch gets the items of that branch, `firstItem`, and the context the Split received under `previous`. A branch without items is skipped. See [node-conditional-split.md](node-conditional-split.md).
+* Both nodes use the same key **`previous`** for "the context this node received, unchanged", so the node after them reads it the same way: `context.previous.<field>`.
 * **Merge** joins branches: it waits for every branch that runs, and the next node reads each result as `context.<alias>.<field>`. See [node-merge.md](node-merge.md).
 * Node output by id (`nodes.<id>.output`) does **not** exist yet; use `globalOutputs` to carry a value forward.
 
@@ -34,10 +35,17 @@ loop body entry        : context = { currentItem, currentIndex, accumulator? }
 * `globalOutputs[].name` must not be `executionId` or a field of `Start.inputSchema` (reserved names such as `item`, `index`, `$`, `_` are not checked yet).
 * A missing path in `globalOutputs` fails the node with `GLOBAL_EXPORT_SOURCE_MISSING`; a missing path in an Agent's `metadata.promptPaths` fails with `NODE_EXECUTION_FAILED`. Unset values are never silently `null` / empty.
 
-## Switch output (`matchedCase`)
-> **Agreed target (22 Dec 2026), to be implemented by the backend.** The builder already suggests and validates variables this way. The backend code was not checked and no workflow was run.
+## Switch output (`previous` and `matchedCase`)
+> **Changed on 22 Dec 2026 (late evening), to be implemented by the backend.** anh Đua decided that Switch and Conditional Split pass the context they received the same way: under the key `previous`. Until then a Switch passed the received keys on at the top level (`context.status`); now they are at `context.previous.status`. The builder suggests, validates and rewrites older workflows this way (see [Older workflows](#older-workflows-switch-output-before-22-dec-2026)). The backend code was not checked and no workflow was run.
 
-The output of a Switch is **the context it received, unchanged, plus one key `matchedCase`**. This output becomes the `context` of the first node of the branch that was taken.
+The output of a Switch has **exactly two keys**:
+
+| Key | Value |
+|---|---|
+| `previous` | the context the Switch received, **unchanged** (every key, as it is) |
+| `matchedCase` | `{ label, value, isDefault }` of the case that was taken |
+
+This output becomes the `context` of the first node of the branch that was taken.
 
 Context the Switch receives, and its metadata:
 
@@ -54,22 +62,24 @@ Context the Switch receives, and its metadata:
 }
 ```
 
+`expressionPath` reads what the Switch **receives**, so it stays `context.status`. Only the nodes **after** the Switch read `context.previous.…`.
+
 Output when `status` is `approved` (edge `SourceHandle: "output-0"`):
 
 ```json
 {
-  "status": "approved",
-  "customerId": "C01",
+  "previous": { "status": "approved", "customerId": "C01" },
   "matchedCase": { "label": "Approved", "value": "approved", "isDefault": false }
 }
 ```
+
+The next node reads `context.previous.customerId` and `context.matchedCase.label`. `context.customerId` does **not** exist.
 
 Output when no case matches (edge `SourceHandle: "default"`), here with `status` = `pending`:
 
 ```json
 {
-  "status": "pending",
-  "customerId": "C01",
+  "previous": { "status": "pending", "customerId": "C01" },
   "matchedCase": { "label": "default", "value": null, "isDefault": true }
 }
 ```
@@ -77,20 +87,44 @@ Output when no case matches (edge `SourceHandle: "default"`), here with `status`
 | Key | A case matched | Default branch |
 |---|---|---|
 | `label` | `cases[i].label` as configured (`""` when it was left empty) | `"default"` |
-| `value` | `cases[i].value` as configured, a string; `null` for an `isNull` case | `null`: no case value applies. The value that was compared is still at `expressionPath` |
+| `value` | `cases[i].value` as configured, a string; `null` for an `isNull` case | `null`: no case value applies. The value that was compared is still at `previous.<expressionPath>` |
 | `isDefault` | `false` | `true` |
 
 What the backend has to do:
 
-1. **Pass the received context through.** Copy every key as it is. If the Switch returns only `matchedCase`, everything the nodes before it produced is lost, because the next node sees only the output of the node right before it.
-2. **Always write all three keys**, also on the default branch, so that a path such as `context.matchedCase.value` exists there with the value `null`.
-3. **Overwrite an existing `matchedCase`.** With a Switch after a Switch the nearest one wins. A field of that name from any other node is replaced too; Validate warns about it.
+1. **Put the received context under `previous`, unchanged.** Do not copy its keys to the top level. If the received context has a key called `previous` or `matchedCase` itself, it stays inside: `context.previous.previous`, `context.previous.matchedCase`. Nothing is overwritten.
+2. **Always write both keys and all three keys of `matchedCase`**, also on the default branch, so that a path such as `context.matchedCase.value` exists there with the value `null`.
+3. **A Switch after a Switch nests.** The second Switch receives `{ previous, matchedCase }` of the first and puts it under its own `previous`: the nearest case is `context.matchedCase`, the earlier one `context.previous.matchedCase`, and the data before both `context.previous.previous.<field>`.
 4. **Use `isDefault` to recognise the default branch**, not the label (a normal case may also be labelled "default") and not `value` (it is `null` for an `isNull` case too).
-5. If the received context is not a JSON object (a list or plain text), a key cannot be added. This case has not been agreed.
+5. The received context may be any JSON value (an object, a list, plain text): it goes into `previous` as it is. This is simpler than before, when a key had to be added to it.
 
-`matchedCase` lives as long as any other context: only the node right after the Switch reads it, unless that node is another Switch. To keep it longer, put a Set Variable after the Switch, map `context.matchedCase.label` (and every other field that is still needed, because its output replaces the context) and export it with `globalOutputs`. Inside a Loop body `globalOutputs` is not allowed.
+`previous` and `matchedCase` live as long as any other context: only the node right after the Switch reads them. To keep a value longer, put a Set Variable after the Switch, map for example `context.previous.customerId` and `context.matchedCase.label`, and export them with `globalOutputs`. Inside a Loop body `globalOutputs` is not allowed.
 
-`matchedCase` is runtime output only; it is not part of the exported metadata.
+`previous` and `matchedCase` are runtime output only; they are not part of the exported metadata. The metadata of a Switch does not change.
+
+### Older workflows (Switch output before 22 Dec 2026)
+A workflow made before this change reads the received keys at the top level right after a Switch (`context.customerId`). The builder rewrites such paths when the workflow is opened or imported. The exported JSON format did not change, so the builder recognises an older workflow like this:
+
+* **Saved in the browser:** a workflow saved before the change has no internal mark; it is rewritten once on opening and saved with the mark (the mark is never exported). A message says how many paths changed.
+* **Imported JSON:** it counts as older when no path in the places listed below already starts with `previous`. If one does, the JSON was made after the change and nothing is rewritten.
+
+What is rewritten, in the node right after a Switch (path form `context.x`, `$.context.x`, and placeholders `{{context:x}}`, `{{context.x}}`), in every field that can hold a variable (HTTP `url`, `body`, header values, `queryBindings`; Agent `promptPaths` / `filePaths`; Tool `argumentBindings`; Set Variable `sourcePath`; `collectionPath`; Switch `expressionPath`):
+
+| Before | After |
+|---|---|
+| `context.customerId` | `context.previous.customerId` |
+| `context.matchedCase.label` | unchanged |
+| after two Switches in a row: `context.customerId` | `context.previous.previous.customerId` |
+| after a Merge whose branch `ok` ends in a Switch: `context.ok.status` | `context.ok.previous.status` |
+| `{{context:customerId}}` | `{{context:previous.customerId}}` |
+
+Not rewritten, and reported by Validate when it is wrong:
+* a node that **several** nodes lead into, with a Switch among them: one path cannot fit every way in;
+* a path after a Switch that has several nodes leading into it, one of them a Switch: it is not clear how deep the path goes;
+* `context` alone, or `context.<branch>` alone after a Merge: the whole value has a new shape;
+* the items of a Loop's `results[]` when the last node of the body is a Switch.
+
+One import case cannot be told apart: an older JSON in which a node after a Switch read a received field that is really called `previous`. It is taken as newer and nothing is rewritten; Validate then reports the other paths.
 
 ## Switch cases: `equals` and `isNull`
 > **Agreed target (22 Dec 2026), to be implemented by the backend.** The builder already edits, exports, imports and checks this. The backend code was not checked and no workflow was run.
@@ -115,14 +149,13 @@ Branching when a Filter found nothing:
 }
 ```
 
-The edge of the case (`SourceHandle: "output-0"`) goes to End or to the "nothing found" steps. The `default` edge goes on with the item; there `context.firstItem.id` can be read safely.
+The edge of the case (`SourceHandle: "output-0"`) goes to End or to the "nothing found" steps. The `default` edge goes on with the item; there `context.previous.firstItem.id` can be read safely.
 
 Output on the "is null" branch, with `{ "filteredItems": [], "firstItem": null }` received:
 
 ```json
 {
-  "filteredItems": [],
-  "firstItem": null,
+  "previous": { "filteredItems": [], "firstItem": null },
   "matchedCase": { "label": "Not found", "value": null, "isDefault": false }
 }
 ```
@@ -226,7 +259,7 @@ What the backend has to do (besides the [condition paths](#condition-paths-and-i
 
 What a workflow can do:
 
-* **Branch with a Switch** on `context.firstItem` and an `isNull` case: null goes to its own branch, and the other branches can read `context.firstItem.id`. See [Switch cases](#switch-cases-equals-and-isnull).
+* **Branch with a Switch** on `context.firstItem` and an `isNull` case: null goes to its own branch, and the other branches can read `context.previous.firstItem.id` (after the Switch the Filter output is under `previous`). See [Switch cases](#switch-cases-equals-and-isnull).
 * **Pass the whole `context.firstItem`** (Agent `promptPaths`, Set Variable) and let the receiver handle `null`. This relies on point 4.
 * **Loop over the filtered list**, with `limit` 1 for only the first item, and read `context.currentItem.id` in the loop body. With an empty list there is nothing to iterate over, so the body should not run (backend not checked). `globalOutputs` is not allowed in the body.
 
@@ -429,13 +462,13 @@ If the agent's schema is not an object at the top level (for example a list), th
 
 ## What the builder checks (Validate, and a hint in the Export dialog)
 * `global.x` / `{{global:x}}` that no Start input field, `executionId` or earlier `globalOutputs` defines.
-* `context.x` that is not in the output of the previous node (Set Variable mappings, or an Agent's closed output schema when it is on). Through a Switch the fields of the node before it count too, plus `matchedCase`.
+* `context.x` that is not in the output of the previous node (Set Variable mappings, or an Agent's closed output schema when it is on). After a Switch only `previous` and `matchedCase` exist, after a Conditional Split only its list, `firstItem` and `previous`; the message then names the path under `previous` (`context.previous.x`).
+* `context.x` in a node that several nodes lead into, one of them a Switch, when `x` is not `previous` or `matchedCase`: on the way through the Switch the field is at `context.previous.x`.
 * Switch with an `isNull` case: an empty `expressionPath`, a second `isNull` case (never reached), and an `expressionPath` that reads a field inside a value that can be `null` itself (`context.firstItem.id` instead of `context.firstItem`). Also a case `operator` that does not exist.
-* A Switch that receives a field called `matchedCase` from a node other than a Switch: the Switch replaces it.
 * `globalOutputs` inside a Loop body; names equal to `executionId` or a Start input field, the `input` prefix, duplicates, or a missing `sourcePath`.
 * Filter `limit` that is not a whole number of 1 or more, and an `outputVariable` named `firstItem` (it collides with the key for the first matching item; upper and lower case are treated as the same).
 * Filter and Conditional Split: a condition `path` that is missing, not complete, or does not start with the `itemAlias`, and an `itemAlias` that is empty, not a valid name, or the name of a data scope (`global`, `input`, `context`, `secret`).
-* Conditional Split: no case at all, a case without a condition, a condition without a value (operators that need one), an empty `collectionPath` or `outputVariable`, and an `outputVariable` named `firstItem`. After it, `context.x` other than its two keys is reported.
+* Conditional Split: no case at all, a case without a condition, a condition without a value (operators that need one), an empty `collectionPath` or `outputVariable`, and an `outputVariable` named `firstItem` or `previous`. After it, `context.x` other than its three keys is reported.
 * Agent `promptPaths` entries without an `alias` or a `path`, and duplicate aliases.
 * Agent `filePaths`: the same checks, plus
   * an alias that is also used in `promptPaths`: the two lists share the names the prompt uses, so an alias should occur only once;
@@ -447,12 +480,13 @@ If the agent's schema is not an object at the top level (for example a list), th
 Open points: whether `literal` is the real key for constants, and whether other nodes (Agent, Tool, Filter) accept `globalOutputs`.
 
 ## Scope viewer in the builder (UI only)
-Clicking a node (except Start / End) shows **"Data scopes — what this node can read"** in its panel: the `global.*` names that exist at that point (executionId, Start input fields and defaults, `globalOutputs` of every earlier node) and the `context.*` fields of the node(s) right before it (Agent `outputSchema` when it is on, Set Variable mappings, Filter `outputVariable` and `firstItem`, Conditional Split the same two keys for the branch that leads here, Loop `currentItem` / `currentIndex` or `results`; HTTP / Tool outputs are unknown). After a Switch it shows the fields that reached the Switch plus `matchedCase`, and which case(s) lead to this node; when the Switch has an `isNull` case, the tested field is shown as `null` on that branch and without `null` on the others; when several nodes lead to the Switch, the fields of all of them. Click a row to copy its path. On the canvas the previous node is outlined blue (context source; after a Switch also the node before the Switch) and nodes that export globals are outlined orange/dashed. This is computed from the graph and is never written to or read from the exported / imported JSON.
+Clicking a node (except Start / End) shows **"Data scopes — what this node can read"** in its panel: the `global.*` names that exist at that point (executionId, Start input fields and defaults, `globalOutputs` of every earlier node) and the `context.*` fields of the node(s) right before it (Agent `outputSchema` when it is on, Set Variable mappings, Filter `outputVariable` and `firstItem`, Conditional Split its list and `firstItem` for the branch that leads here plus `previous`, Loop `currentItem` / `currentIndex` or `results`; HTTP / Tool outputs are unknown). After a Switch it shows `previous` with the fields that reached the Switch under it, plus `matchedCase`, and which case(s) lead to this node; when the Switch has an `isNull` case, the tested field is shown as `null` on that branch and without `null` on the others; when several nodes lead to the Switch, the fields of all of them. Click a row to copy its path. On the canvas the previous node is outlined blue (context source; after a Switch or Conditional Split also the node before it) and nodes that export globals are outlined orange/dashed. This is computed from the graph and is never written to or read from the exported / imported JSON.
 
 ## Variable autocomplete in the builder (UI only)
 * **Inside `{{ }}`** (HTTP `url`, header values, `body`, and the HTTP Node JSON editor): typing `{{` lists the variables the node can read; the pick is inserted as `{{global:x}}` / `{{context:x}}` and closed when needed. Typing `global.` keeps the dot form, `input:` lists the same names as `global`, and `secret:` only inserts the prefix (the builder does not know the secret names).
 * **Fields that are one variable**: `queryBindings`, `argumentBindings`, `promptPaths[].path`, `filePaths[].path`, `collectionPath` (Loop, Filter, Conditional Split), `expressionPath`, `mappings[].sourcePath`. The list opens when an empty field is focused or while typing, and inserts the plain path (`global.x`, `context.x`; a leading `$.` is kept). Literal constants get no suggestions.
 * `globalOutputs[].sourcePath` suggests the node's own fields (Set Variable only; HTTP responses are unknown). Filter and Conditional Split condition `path` suggests the alias itself and, when the list comes from a schema, the fields of one item (`item.status`). A name typed without the alias gets it when the field is left; a new `itemAlias` is written into the conditions right away.
 * Keys: ↑ / ↓, Enter, Tab, Esc; Ctrl+Space (or ↓ in a one-line field) opens the list.
+* After a Switch or a Conditional Split, the fields that reached it are suggested under `context.previous.` (`context.previous.customerId`); after two Switches in a row under `context.previous.previous.`.
 * After a Filter or a branch of a Conditional Split, `context.firstItem` is suggested too. Its fields (`context.firstItem.id`) are listed when the item type of the filtered list is known: an Agent `outputSchema` or Start `inputSchema` array with `items`, also through a Switch or another Filter.
 * Children of objects are listed as `a.b`. Whether the backend resolves nested names in the colon form (`{{global:a.b}}`) has not been checked.

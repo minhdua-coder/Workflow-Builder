@@ -233,7 +233,7 @@ $('#expDownload').onclick=()=>{
 };
 
 function reset(){
-  state={nodes:[],edges:[],view:{x:0,y:0,k:1},seq:1,counters:{}};
+  state={nodes:[],edges:[],view:{x:0,y:0,k:1},seq:1,counters:{},[PREV_FMT]:true};
   layer.textContent=''; els.clear(); selected=null;
   const r=canvas.getBoundingClientRect(), cy=Math.max(200,r.height/2-NODE_H/2);
   addNode('start',70,cy);      // a new workflow only needs Start; End is optional
@@ -245,7 +245,7 @@ function importFromObject(obj, name){
   if(!obj || !Array.isArray((obj.workflowDefinition||obj).nodes)) throw new Error('no "nodes" array found');
   newWorkflow(name || undefined);
   const r=importWorkflow(obj); histReset();      // the import opens as a new workflow, so its history starts here
-  toast(`✓ Imported as new workflow "${curItem().name}"\n${state.nodes.length} nodes, ${state.edges.length} edges`+(r.unknown?`\n(${r.unknown} node(s) with an unknown nodeType → converted to Tool)`:'')+(r.synced?`\n(outputSchema of ${r.synced} Agent node(s) updated from the Agents tab)`:''),'ok');
+  toast(`✓ Imported as new workflow "${curItem().name}"\n${state.nodes.length} nodes, ${state.edges.length} edges`+(r.unknown?`\n(${r.unknown} node(s) with an unknown nodeType → converted to Tool)`:'')+(r.synced?`\n(outputSchema of ${r.synced} Agent node(s) updated from the Agents tab)`:'')+(r.moved?`\n(${movedNote(r.moved)})`:''),'ok');
 }
 let impMode='workflow';
 const openImp=(mode)=>{

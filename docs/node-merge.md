@@ -58,8 +58,8 @@ The `context` of the next node has exactly **one key per entry of `inputs`**, al
 | ran | the output of the last node of the branch, unchanged: what the next node would have received as `context` over that edge |
 | did not run | `null` |
 
-* Edge straight from a Conditional Split: `{ "items": […], "firstItem": … }` of that output.
-* Edge straight from a Switch: the context the Switch passes on, with `matchedCase`.
+* Edge straight from a Conditional Split: `{ "items": […], "firstItem": …, "previous": … }` of that output: the next node reads `context.<alias>.items` and the context the Split received at `context.<alias>.previous.<field>`.
+* Edge straight from a Switch: `{ "previous": …, "matchedCase": … }`: the next node reads `context.<alias>.previous.<field>` and `context.<alias>.matchedCase.label` (see [Switch output](data-scopes.md#switch-output-previous-and-matchedcase), changed 22 Dec 2026).
 * Edge from the `completed` output of a Loop: `{ "results": […] }`.
 * Only the **last** node of a branch is in the output. Earlier results of the branch are gone, as everywhere else, unless they were exported with `globalOutputs`.
 
@@ -72,12 +72,13 @@ The `context` of the next node has exactly **one key per entry of `inputs`**, al
   "customer": null,
   "others": {
     "items": [ { "id": "D3", "type": "claim" } ],
-    "firstItem": { "id": "D3", "type": "claim" }
+    "firstItem": { "id": "D3", "type": "claim" },
+    "previous": { "documents": [ { "id": "D3", "type": "claim" } ], "policyNumber": "P01" }
   }
 }
 ```
 
-It reads `context.ocr.fullName` and `context.others.firstItem.id`. `context.ocr.status` and a `status` of another branch stay apart.
+It reads `context.ocr.fullName`, `context.others.firstItem.id` and `context.others.previous.policyNumber` (`previous` is the context the Split received; the `documents` list is shortened here). `context.ocr.status` and a `status` of another branch stay apart.
 
 `context.customer` exists and is `null`. **`context.customer.id` does not exist**, and by today's rule a node that reads a missing path fails. This happens whenever a branch is skipped, so it needs a decision; see the open points. A workflow can branch on it: a Switch on `context.customer` with an `isNull` case, see [Switch cases](data-scopes.md#switch-cases-equals-and-isnull).
 

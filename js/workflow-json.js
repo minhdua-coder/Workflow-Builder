@@ -199,10 +199,11 @@ function importWorkflow(obj){
   for(const n of state.nodes) if(n.type==='agent'){ const was=JSON.stringify(schemaOut(n.meta.outputSchema,true)); if(applyAgentSchema(n.meta) && n.meta.outputSchemaOn && JSON.stringify(schemaOut(n.meta.outputSchema,true))!==was) synced++; }
   expandBodies();
   fixPorts();
+  const moved=switchPathsIn(false);      // JSON written for the older Switch output: context.x after a Switch → context.previous.x
   looks.forEach(([e,ap])=>appearanceIn(e,ap,!missingPos));      // without node positions the saved bends mean nothing
   if(missingPos){ columnLayout(); state.nodes.forEach(placeNode); }
   renderPanel(); applyView(); renderEdges(); fit();
   if(missingPos) autoLayout(); else lanesFromPositions();      // only re-arrange when positions are missing
   save();
-  return {unknown,synced};
+  return {unknown,synced,moved};
 }

@@ -3,13 +3,13 @@
  *  global  — shared for the whole run: trigger input (Start inputSchema / inputDefaults; `input.x` is an alias of `global.x`), executionId,
  *            and every value exported with a node's globalOutputs. Nodes (e.g. Set Variable) never write to global directly.
  *  context — the output of the node right BEFORE the current one (default scope; replaced after every node, never accumulated).
- *            A Switch is the exception: it passes the context it received on unchanged and adds one key, matchedCase {label, value, isDefault}.
- *            Conditional Split gives each branch its own context: only the items of that branch.
+ *            A Switch puts out { previous: the context it received, unchanged; matchedCase: {label, value, isDefault} }.
+ *            Conditional Split gives each branch { <outputVariable>: the items of that branch, firstItem, previous: the context the Split received }.
  *            Merge joins branches: context.<alias> = the output of that branch, null when it did not run.
  *  JSONPath is only path syntax. Loop passes the current item / index through context; the itemAlias of Filter / Conditional Split is no separate scope (it exists only in their conditions: item.status). */
 const GLOBAL_OUT_TYPES=['http','setvar'];     // nodes known to accept globalOutputs (HTTP, Set Variable)
 const RESERVED_GLOBAL=['executionId'];
-const MATCHED_CASE='matchedCase';             // the one key a Switch adds to the context it passes on
+const MATCHED_CASE='matchedCase';             // the key of a Switch output beside previous
 const lc=x=>String(x??'').trim().toLowerCase();
 const isMatchedCase=name=>lc(String(name??'').split('.')[0])===lc(MATCHED_CASE);
 /** nodes with an edge into n (each node once) */
@@ -38,17 +38,14 @@ function contextAt(n,seen=[]){
   const ps=prevOf(n);
   if(ps.length!==1) return null;
   const q=ps[0];
-  if(q.type==='switch'){      // passes its own context on + matchedCase (`seen` stops at a ring of Switches)
-    const c=seen.includes(q) ? null : contextAt(q,[...seen,q]);
-    return {from:q, keys:[...(c?c.keys:[]).filter(k=>!isMatchedCase(k)), MATCHED_CASE], closed:!!c && c.closed};
-  }
+  if(q.type==='switch') return {from:q, keys:[PREVIOUS, MATCHED_CASE], closed:true};      // exactly these two keys
   if(q.type==='loop') return inBody(q,n) ? {from:q, keys:[q.meta.itemAlias.trim()||'currentItem', q.meta.indexAlias.trim()||'currentIndex'], closed:false}   // first node of the body: {itemAlias, indexAlias, accumulator?}
                                          : {from:q, keys:['results'], closed:false};                                                                         // after the loop: results[] (+ accumulator)
   if(q.type==='setvar') return {from:q, keys:[...new Set(q.meta.mappings.map(v=>v.targetField.trim().split('.')[0]).filter(Boolean))], closed:true};       // the mapping result is the node's output
   if(q.type==='agent' && q.meta.outputSchemaOn){ const sc=q.meta.outputSchema; return {from:q, keys:sc.fields.map(f=>f.name.trim()).filter(Boolean), closed:!sc.allowAdditionalFields && sc.fields.length>0}; }
   if(q.type==='agent') return {from:q, keys:['text'], closed:true};      // no outputSchema: the output is only { text }
   if(q.type==='filter') return {from:q, keys:[...new Set([q.meta.outputVariable.trim(), FIRST_ITEM])].filter(Boolean), closed:false};
-  if(q.type==='split') return {from:q, keys:[...new Set([q.meta.outputVariable.trim(), FIRST_ITEM])].filter(Boolean), closed:!!q.meta.outputVariable.trim()};      // exactly these two keys
+  if(q.type==='split') return {from:q, keys:[...new Set([q.meta.outputVariable.trim(), FIRST_ITEM, PREVIOUS])].filter(Boolean), closed:!!q.meta.outputVariable.trim()};      // exactly these three keys
   if(hasInputs(q)) return {from:q, keys:q.meta.inputs.map(x=>x.alias.trim()).filter(Boolean), closed:q.meta.inputs.every(x=>x.alias.trim())};      // exactly the branch names
   return {from:q, keys:[], closed:false};
 }
@@ -59,19 +56,22 @@ function refsIn(text){
   t.replace(/(?<![\w.$:])(global|input|context)\.([A-Za-z_][\w-]*)/g,(m,sc,nm)=>{ out.push({scope:sc==='context'?'context':'global', name:nm}); return m; });
   return out;
 }
-/** every text of a node that can hold a reference */
-function refTexts(n){
-  const m=n.meta;
+/** every text of a node that can hold a reference, as [object, key] (so that it can be rewritten, see switchPathsIn) */
+function refSlots(n){
+  const m=n.meta, of=(list,k)=>list.map(x=>[x,k]);
   switch(n.type){
-    case 'http'  : return [m.url, m.body, ...m.headers.map(x=>x.value), ...m.queryBindings.map(x=>x.value)];
-    case 'agent' : return [...m.promptPaths, ...m.filePaths].map(p=>p.path);
-    case 'tool'  : return m.argumentBindings.map(x=>x.value);
-    case 'setvar': return m.mappings.filter(v=>v.source!=='literal').map(v=>v.sourcePath);
-    case 'loop'  : case 'filter': case 'split': return [m.collectionPath];
-    case 'switch': return [m.expressionPath];
+    case 'http'  : return [[m,'url'], [m,'body'], ...of(m.headers,'value'), ...of(m.queryBindings,'value')];
+    case 'agent' : return of([...m.promptPaths, ...m.filePaths],'path');
+    case 'tool'  : return of(m.argumentBindings,'value');
+    case 'setvar': return of(m.mappings.filter(v=>v.source!=='literal'),'sourcePath');
+    case 'loop'  : case 'filter': case 'split': return [[m,'collectionPath']];
+    case 'switch': return [[m,'expressionPath']];
     default      : return [];
   }
 }
+const refTexts=n=>refSlots(n).map(([o,k])=>o[k]);
+/** nodes with an edge into n, without the edge that closes a loop (each node once) */
+const realPrevOf=n=>[...new Set(state.edges.filter(e=>e.to===n.id && !isReturn(e)).map(e=>e.from))].map(byId).filter(Boolean);
 /** Reference / globalOutputs problems of the whole workflow: [{n, msg}] */
 function scopeIssues(){
   const out=[], reserved=new Set([...RESERVED_GLOBAL,...startFieldNames()].map(lc));
@@ -83,10 +83,12 @@ function scopeIssues(){
       if(r.scope==='global' && !glc.has(lc(r.name)))
         out.push({n,msg:`reads global.${r.name}, but it is not defined by the Start input, executionId or the globalOutputs of an earlier node`});
       if(r.scope==='context' && cx && cx.closed && !cx.keys.some(k=>lc(k)===lc(r.name)))
-        out.push({n,msg:`reads context.${r.name}, which is not in the output of the previous node "${cx.from.name}" (${cx.keys.join(', ')||'no fields'})`});
+        out.push({n,msg:`reads context.${r.name}, which is not in the output of the previous node "${cx.from.name}" (${cx.keys.join(', ')||'no fields'})`
+          +(hasCases(cx.from) ? ` — what the ${TYPES[cx.from.type].label} received is under ${PREVIOUS}: context.${PREVIOUS}.${r.name}` : '')});
+      const ps=realPrevOf(n), sw=ps.find(q=>q.type==='switch');      // several ways in: contextAt knows nothing, but after a Switch only previous and matchedCase exist
+      if(r.scope==='context' && ps.length>1 && sw && ![PREVIOUS,MATCHED_CASE].some(k=>lc(k)===lc(r.name)))
+        out.push({n,msg:`reads context.${r.name}, but ${ps.length} nodes lead here and after Switch "${sw.name}" what it received is under ${PREVIOUS}: context.${PREVIOUS}.${r.name} — one path cannot fit every way in`});
     }
-    if(n.type==='switch') for(const q of prevOf(n)) if(outputOf(q,n).fields.some(f=>isMatchedCase(f.name) && !f.bySwitch))
-      out.push({n,msg:`adds ${MATCHED_CASE} to the context, which replaces the field "${MATCHED_CASE}" in the output of "${q.name}" — rename that field to keep it`});
     const go=(n.meta.globalOutputs||[]).filter(o=>o.name.trim());
     if(go.length && loopOf(n)) out.push({n,msg:'globalOutputs is not supported inside a Loop body'});
     const names=new Set();
@@ -130,16 +132,20 @@ function nullOnBranch(q,n){
 const narrowNull=(fields,path,isNull)=>fields.map(f=>lc(f.name)!==lc(path[0]) ? f
   : path.length>1 ? {...f, children:narrowNull(f.children||[],path.slice(1),isNull)}
   : isNull ? {...f, type:'null', item:'', children:[]} : {...f, type:f.type.split(' | ').filter(t=>t!=='null').join(' | ')||f.type});
-/** Switch: the context it received, unchanged, + matchedCase. The nearest Switch wins over an earlier one. */
+/** Switch / Conditional Split: the context node q received, as the field previous (its children are the fields of the node(s) before q) */
+function previousField(q,seen,narrow=f=>f){
+  const src=seen.includes(q) ? [] : realPrevOf(q).map(p=>({from:p, ...outputOf(p,q,[...seen,q])})), unknown=src.map(unknownIn).find(Boolean)||null;
+  return {name:PREVIOUS, type:'object', children:narrow(mergeFields(src.map(c=>c.fields))),
+    note:`the context ${TYPES[q.type].label} received${src.length ? `: the output of ${src.map(c=>`"${c.from.name}"`).join(' or ')}` : ''}, unchanged`+(unknown ? ` — fields of "${unknown.name}" are not known` : '')};
+}
+/** Switch: { previous: the context it received, unchanged; matchedCase }. An earlier Switch's matchedCase is at context.previous.matchedCase. */
 function switchOutput(q,n,seen){
-  const src=seen.includes(q) ? [] : prevOf(q).map(p=>({from:p, ...outputOf(p,q,[...seen,q])}));
-  const unknown=src.map(unknownIn).find(Boolean)||null, branch=state.edges.filter(e=>e.from===q.id && e.to===n.id).map(e=>edgeLabel(e)?.text).filter(Boolean);
-  const path=contextPath(q.meta.expressionPath), nul=path ? nullOnBranch(q,n) : null, got=mergeFields(src.map(c=>c.fields));
-  return {unknown,
-    fields:[...(nul===null ? got : narrowNull(got,path,nul)).filter(f=>!isMatchedCase(f.name)),
-      {name:MATCHED_CASE, type:'object', bySwitch:true, children:[{name:'label',type:'string',children:[]},{name:'value',type:'string | null',children:[]},{name:'isDefault',type:'boolean',children:[]}]}],
-    note:`${src.length ? `the output of ${src.map(c=>`"${c.from.name}"`).join(' or ')}, passed on` : 'the context it received'} + ${MATCHED_CASE}`
-      +(branch.length ? ` · branch: ${branch.join(' or ')}` : '')+(unknown ? ` · fields of "${unknown.name}" are not known` : '')};
+  const branch=state.edges.filter(e=>e.from===q.id && e.to===n.id).map(e=>edgeLabel(e)?.text).filter(Boolean);
+  const path=contextPath(q.meta.expressionPath), nul=path ? nullOnBranch(q,n) : null;
+  return {unknown:null,
+    fields:[previousField(q,seen,got=>nul===null ? got : narrowNull(got,path,nul)),
+      {name:MATCHED_CASE, type:'object', children:[{name:'label',type:'string',children:[]},{name:'value',type:'string | null',children:[]},{name:'isDefault',type:'boolean',children:[]}]}],
+    note:`${PREVIOUS} (the context it received) + ${MATCHED_CASE}`+(branch.length ? ` · branch: ${branch.join(' or ')}` : '')};
 }
 /** Filter: the filtered list + firstItem. Both have the item type of the input list, when it is known (`seen` stops at a ring of nodes).
  *  hideChildren: the scope panel lists the fields of an element under firstItem only, where the path is real. */
@@ -153,8 +159,8 @@ function filterOutput(q,seen){
 function splitOutput(q,n,seen){
   const branch=state.edges.filter(e=>e.from===q.id && e.to===n.id).map(e=>edgeLabel(e)?.text).filter(Boolean);
   const o=filterOutput(q,seen), kinds=t=>t.split(' | ').filter(x=>x!=='null').join(' | ')||'item';
-  return {fields:o.fields.map(f=>f.name===FIRST_ITEM ? {...f, type:kinds(f.type)} : f),
-    note:`only the items of ${branch.length ? `branch: ${branch.join(' or ')}` : 'this branch'} + ${FIRST_ITEM} (a branch without items is skipped)`};
+  return {unknown:null, fields:[...o.fields.map(f=>f.name===FIRST_ITEM ? {...f, type:kinds(f.type)} : f), previousField(q,seen)],
+    note:`only the items of ${branch.length ? `branch: ${branch.join(' or ')}` : 'this branch'} + ${FIRST_ITEM} (a branch without items is skipped) + ${PREVIOUS}`};
 }
 /** Merge: one field per branch, holding what the last node of that branch put out */
 function mergeOutput(q,seen){
@@ -231,12 +237,12 @@ function acItemFields(n){
   const flat=(fs,pre)=>fs.flatMap(f=>[{scope:'',path:pre+f.name,type:f.type,from:'field of each element'}, ...(f.type==='array' ? [] : flat(f.children||[],pre+f.name+'.'))]);
   return [{scope:'',path:a,type:list?.item||'',from:'the item itself'}, ...(list ? flat(list.children,a+'.') : [])];
 }
-/** Outline the nodes the clicked node reads from: blue = context source (previous node, and through a Switch or Merge the nodes before it), orange dashed = nodes that export globals */
+/** Outline the nodes the clicked node reads from: blue = context source (previous node, and through a Switch, Conditional Split or Merge the nodes before it), orange dashed = nodes that export globals */
 function markScopes(n){
   els.forEach(el=>el.classList.remove('ctx-src','glob-src'));
   if(!n || n.type==='start' || n.type==='end') return;
   const prev=new Set(prevOf(n).map(q=>q.id));
-  prev.forEach(id=>{ const q=byId(id); if(q.type==='switch' || hasInputs(q)) prevOf(q).forEach(p=>p.id!==n.id && prev.add(p.id)); });      // a Set also visits what is added on the way
+  prev.forEach(id=>{ const q=byId(id); if(hasCases(q) || hasInputs(q)) prevOf(q).forEach(p=>p.id!==n.id && prev.add(p.id)); });      // a Set also visits what is added on the way
   prev.forEach(id=>els.get(id)&&els.get(id).classList.add('ctx-src'));
   ancestorsOf(n).filter(a=>(a.meta.globalOutputs||[]).some(o=>o.name.trim()) && !prev.has(a.id)).forEach(a=>els.get(a.id)&&els.get(a.id).classList.add('glob-src'));
 }
@@ -275,4 +281,61 @@ function globalOutputsSec(m,open){
   return sec('globalOutputs',[
     listEditor(m.globalOutputs,[{key:'name',ph:'caseId'},{key:'sourcePath',ph:'data.caseId',ac:'own'}],()=>({name:'',sourcePath:''}),'Add output'),
     h('small',{class:'note'},'Saves values from THIS node\'s output into global, so later nodes can read global.name. Not supported inside a Loop body; the name must not be executionId, a field of the Start input, or start with "input".')],open);
+}
+/* ---------- Older workflows: a Switch used to pass its context on with matchedCase added ----------
+ * Since 22 Dec 2026 a Switch puts out { previous, matchedCase }. Paths written for the older output read context.x right after a Switch;
+ * they now have to read context.previous.x. matchedCase stays where it was (context.matchedCase is the nearest Switch, as before).
+ * Saved workflows carry state.switchPrevious once their paths are in the new form (internal, never exported). docs/data-scopes.md "Older workflows". */
+const PREV_FMT='switchPrevious';
+/** How many Switches in a row hand their output to n, counted back from n: 0 = none; null = not one way (several nodes lead here, or to a Switch on the way, and a Switch is among them) */
+function switchDepth(n,seen=new Set()){
+  const ps=realPrevOf(n);
+  if(!ps.some(q=>q.type==='switch')) return 0;
+  if(ps.length!==1 || seen.has(ps[0].id)) return null;
+  seen.add(ps[0].id);
+  const d=switchDepth(ps[0],seen);
+  return d===null ? null : d+1;
+}
+/** context references in a text, in path form (context.x, $.context.x) and placeholder form ({{context:x}}, {{context.x}}): 1 = head, 2 = first name, 3 = .second name */
+const CTX_REF_RE=/((?<![\w.$:])(?:\$\.)?context\.|\{\{\s*context\s*:\s*)([A-Za-z_][\w-]*)(\.[A-Za-z_][\w-]*)?/g;
+/** Each reference that the older output explains: under = '' for context.x, or a Merge branch name for context.<under>.x. kind: 'case' (matchedCase, stays), 'prev' (already starts with previous), 'old' */
+function oldRefs(t,under){
+  const out=[];
+  String(t??'').replace(CTX_REF_RE,(m,head,a,b,at)=>{
+    const name=under ? (lc(a)===lc(under) && b ? b.slice(1) : null) : a;
+    if(name!==null) out.push({at, m, head, a, b:b||'', kind:isMatchedCase(name) ? 'case' : lc(name)===lc(PREVIOUS) ? 'prev' : 'old'});
+    return m;
+  });
+  return out;
+}
+/** The text with previous. put in front of every reference that is not matchedCase (k times: one per Switch in a row). withPrev: also references that already start with previous (they named a field "previous" of the older output). */
+function deepenRefs(t,k,under,withPrev){
+  const refs=oldRefs(t,under).filter(r=>r.kind==='old' || (withPrev && r.kind==='prev')); if(!refs.length) return t;
+  let s=String(t), add='previous.'.repeat(k);
+  for(const r of refs.reverse()) s=s.slice(0,r.at)+r.head+(under ? r.a+'.'+add+r.b.slice(1) : add+r.a+r.b)+s.slice(r.at+r.m.length);
+  return s;
+}
+/** Where the older Switch output is read in the open workflow: [{n, slots, k, under}] (n reads it straight after k Switches, or through branch `under` of a Merge) */
+function oldSwitchReaders(){
+  const out=[];
+  for(const n of state.nodes){
+    const slots=refSlots(n).filter(([o,key])=>typeof o[key]==='string'); if(!slots.length) continue;
+    const d=switchDepth(n); if(d) out.push({n, slots, k:d, under:''});
+    const ps=realPrevOf(n);
+    if(ps.length===1 && hasInputs(ps[0])) ps[0].meta.inputs.forEach((x,i)=>{
+      const e=inEdge(ps[0],i), s=e && byId(e.from), a=x.alias.trim(), d2=s && s.type==='switch' && a ? switchDepth(s) : null;
+      if(d2!==null) out.push({n, slots, k:d2+1, under:a});
+    });
+  }
+  return out;
+}
+/** Rewrite the paths of an older workflow for the Switch output { previous, matchedCase }. sure: the workflow is known to be older (saved without the mark);
+ *  otherwise (import) it is taken as older only when no path after a Switch starts with previous yet. Returns the number of texts that changed. */
+function switchPathsIn(sure){
+  const readers=oldSwitchReaders();
+  const newer=!sure && readers.some(r=>r.slots.some(([o,key])=>oldRefs(o[key],r.under).some(x=>x.kind==='prev')));
+  let changed=0;
+  if(!newer) for(const r of readers) for(const sl of r.slots){ const [o,key]=sl, t=o[key], u=deepenRefs(t,r.k,r.under,sure); if(u!==t){ o[key]=u; changed++; } }
+  state[PREV_FMT]=true;
+  return changed;
 }

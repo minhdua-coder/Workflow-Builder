@@ -8,15 +8,19 @@ const setNameInput=()=>{ const n=curItem()?.name||''; $('#wfName').value=n; docu
 
 /** Build a workflow from saved data onto the canvas (replaces the current state) */
 function mountState(s){
-  state={nodes:[],edges:s.edges||[],view:s.view||{x:0,y:0,k:1},seq:s.seq||1,counters:s.counters||{}};
+  state={nodes:[],edges:s.edges||[],view:s.view||{x:0,y:0,k:1},seq:s.seq||1,counters:s.counters||{},[PREV_FMT]:!!s[PREV_FMT]};
   layer.textContent=''; els.clear(); selected=null;
   for(const n of s.nodes){ normalizeNode(n); state.nodes.push(n); mountNode(n); }
   fixPorts();
+  const moved=state[PREV_FMT] ? 0 : switchPathsIn(true);      // saved before a Switch put out { previous, matchedCase }
   for(const e of state.edges) if('routeY' in e){      // saved before return paths followed their Loop: an absolute height
     const l=byId(e.to); if(l && Number.isFinite(e.routeY)) e.run=Math.round(e.routeY-portPos(l,'in').y); delete e.routeY;
   }
   renderPanel(); applyView(); renderEdges();
+  if(moved){ save(true); toast(movedNote(moved),'ok'); }
 }
+/** Message after the paths of an older workflow were rewritten for the Switch output (switchPathsIn) */
+const movedNote=k=>`${k} path${k>1?'s':''} after a Switch now read${k>1?'':'s'} context.${PREVIOUS}.… — a Switch passes on what it received under ${PREVIOUS} (docs/data-scopes.md)`;
 function activate(id){
   histStash();
   lib.currentId=id;
