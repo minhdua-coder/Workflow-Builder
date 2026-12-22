@@ -79,26 +79,30 @@
   #world{position:absolute; left:0; top:0; transform-origin:0 0; width:0; height:0}
   #edges{position:absolute; left:0; top:0; overflow:visible; pointer-events:none}
   #nodes{position:absolute; left:0; top:0}
+  #edgeUi{position:absolute; left:0; top:0; overflow:visible; pointer-events:none; z-index:5}   /* handles of the selected edge: above the nodes */
 
   /* edges */
   .edge{fill:none; stroke:var(--ch-300); stroke-width:2.2; transition:stroke .15s}
-  .edge.selected{stroke:var(--accent); stroke-width:3}
+  .edge-halo{fill:none; stroke:var(--accent); opacity:.2; stroke-linecap:round; pointer-events:none}      /* marks the selected edge without hiding its own style */
+  .edge-g.moving{opacity:.25}
   .edge-pill{cursor:pointer; pointer-events:all}
   .edge-pill rect{fill:#fff; stroke:var(--ch-300); stroke-width:1.2}
   .edge-pill text{fill:var(--text); font:600 10.5px system-ui; text-anchor:middle; dominant-baseline:central; pointer-events:none}
   .edge-pill:hover rect{stroke:var(--accent)}
   .edge-pill.empty rect{stroke:var(--warn); fill:#fff8ec} .edge-pill.empty text{fill:var(--warn)}
   .edge-lbl{fill:var(--muted); font:600 10px system-ui; text-anchor:middle; pointer-events:none}
-  .edge-hit{fill:none; stroke:transparent; stroke-width:18; pointer-events:stroke; cursor:pointer}
+  .edge-hit{fill:none; stroke:transparent; stroke-width:max(18px, calc(20px * var(--ik,1))); pointer-events:stroke; cursor:pointer}
   .edge-hit:hover + .edge{stroke:var(--accent)}
-  .edge-del circle{fill:#fff; stroke:var(--accent); stroke-width:1.5}
-  .edge-del text{fill:var(--accent); font:700 14px system-ui; text-anchor:middle; dominant-baseline:central; pointer-events:none}
-  .edge-del{cursor:pointer; pointer-events:all}
-  .edge-del:hover circle{fill:var(--accent)} .edge-del:hover text{fill:#fff}
-  .edge-handle{cursor:ns-resize; pointer-events:all}
-  .edge-handle rect{fill:#fff; stroke:var(--accent); stroke-width:1.5}
-  .edge-handle text{fill:var(--accent); font:700 11px system-ui; text-anchor:middle; dominant-baseline:central; pointer-events:none}
-  .edge-handle:hover rect{fill:var(--accent)} .edge-handle:hover text{fill:#fff}
+  /* handles: --ik = 1 / zoom keeps them the same size on screen */
+  .eh{pointer-events:all; touch-action:none}
+  .eh > g{transform:scale(var(--ik,1))}
+  .eh .hit{fill:transparent}
+  .eh .dot{fill:#fff; stroke:var(--accent); stroke-width:2}
+  .eh path{fill:none; stroke:var(--accent); stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round}
+  .eh.pt, .eh.add{cursor:move} .eh.run{cursor:ns-resize} .eh.end{cursor:grab}
+  .eh.end .dot{fill:var(--accent); stroke:#fff}
+  .eh:hover .dot{stroke-width:3.5}
+  body.connecting .eh{pointer-events:none}
   .preview{fill:none; stroke:var(--accent); stroke-width:2.4; stroke-dasharray:7 6; pointer-events:none}
   .preview.bad{stroke:var(--bad)}
   /* conveyor-belt effect: dashoffset decreases → dashes slide along the path direction (source → target) */
@@ -106,7 +110,6 @@
     fill:none; stroke:var(--red-500); stroke-width:2.2; stroke-dasharray:6 10; opacity:.85; pointer-events:none;
     animation:flow .7s linear infinite;
   }
-  .edge-flow.selected{stroke:#fff; stroke-width:1.6; opacity:.9}
   @keyframes flow{ from{stroke-dashoffset:16} to{stroke-dashoffset:0} }
   @media (prefers-reduced-motion:reduce){ .edge-flow{animation:none} }
 
@@ -202,6 +205,27 @@
   #tools{position:absolute; right:14px; bottom:12px; display:flex; gap:6px; align-items:center}
   #tools .btn{padding:5px 10px; font-size:12px; background:rgba(255,255,255,.92)}
   #zoomInfo{font-size:12px; color:var(--muted); background:rgba(255,255,255,.85); border:1px solid var(--line); border-radius:9px; padding:5px 10px; pointer-events:none; min-width:46px; text-align:center}
+  /* toolbar of the selected edge */
+  #edgeBar{
+    position:absolute; left:50%; bottom:54px; transform:translateX(-50%); z-index:10; width:max-content; max-width:calc(100% - 16px);
+    display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:4px 10px; padding:6px 8px; cursor:default;
+    background:rgba(255,255,255,.96); border:1px solid var(--line); border-radius:12px; box-shadow:0 10px 26px -12px rgba(20,25,45,.45);
+  }
+  #edgeBar[hidden]{display:none}
+  #edgeBar.top{bottom:auto; top:10px}
+  #edgeBar .grp{display:flex; gap:2px}
+  #edgeBar button{font:inherit; font-size:12px; height:30px; min-width:30px; padding:0 5px; display:inline-flex; align-items:center; justify-content:center; gap:5px;
+    border:1px solid transparent; border-radius:8px; background:transparent; color:var(--text); cursor:pointer}
+  #edgeBar button:hover{background:var(--ch-100)}
+  #edgeBar button[aria-pressed=true]{background:color-mix(in srgb,var(--accent) 10%,#fff); border-color:var(--accent)}
+  #edgeBar button:disabled{opacity:.4; cursor:default; background:transparent}
+  #edgeBar button.act{padding:0 9px; border-color:var(--line)}
+  #edgeBar button.act.danger{color:var(--bad)}
+  #edgeBar svg{width:22px; height:16px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; pointer-events:none}
+  #edgeBar .sw{min-width:26px; padding:0}
+  #edgeBar .sw i{width:16px; height:16px; border-radius:50%; background:var(--sw); pointer-events:none}
+  @media (pointer:coarse){ #edgeBar button{height:36px; min-width:34px} #edgeBar .sw{min-width:30px} }
+  .linkbtn{font:inherit; padding:0; border:0; background:none; color:var(--accent); cursor:pointer; text-decoration:underline}
   .btn.sm{padding:4px 10px; font-size:12px}
   .btn.armed{background:var(--bad); border-color:var(--bad); color:#fff}
   .btn.armed:hover{background:#b91c1c; color:#fff}
@@ -419,6 +443,7 @@
       • Drag (or click) a component onto the canvas.<br>
       • Hover a node → glowing dots appear on both sides.<br>
       • Drag from a dot to another node to connect them.<br>
+      • <b>Click an edge</b> to change its style, bend it or move its ends.<br>
       • <b>Click a node</b> to open its config panel.<br>
       • Select, then press <kbd>Delete</kbd> to remove.<br>
       • <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicates the selected node.
@@ -430,13 +455,13 @@
       <svg id="edges" width="1" height="1">
         <defs>
           <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 z" fill="#adb1b5"/></marker>
-          <marker id="ar-sel" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 z" fill="#e00842"/></marker>
           <marker id="ar-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 z" fill="#b30635"/></marker>
         </defs>
         <g id="gEdges"></g>
         <path id="preview" class="preview" d=""/>
       </svg>
       <div id="nodes"></div>
+      <svg id="edgeUi" width="1" height="1"></svg>
     </div>
     <div id="hint">The flow starts at <b>Start</b> (required); <b>End</b> is optional</div>
     <div id="tools">
@@ -444,6 +469,7 @@
       <button class="btn" id="btnLayout" title="Auto-arrange the nodes">Arrange</button>
       <div id="zoomInfo">100%</div>
     </div>
+    <div id="edgeBar" role="toolbar" aria-label="Edge style" hidden></div>
   </main>
 
   <section id="panel" hidden>
@@ -590,7 +616,7 @@
   const els = new Map();              // nodeId -> element
 
   const $ = s => document.querySelector(s);
-  const canvas=$('#canvas'), world=$('#world'), layer=$('#nodes'), gEdges=$('#gEdges'), preview=$('#preview');
+  const canvas=$('#canvas'), world=$('#world'), layer=$('#nodes'), gEdges=$('#gEdges'), edgeUi=$('#edgeUi'), edgeBar=$('#edgeBar'), preview=$('#preview');
   const SVGNS='http://www.w3.org/2000/svg';
   const svgEl=(t,a={})=>{const e=document.createElementNS(SVGNS,t);for(const k in a)e.setAttribute(k,a[k]);return e};
 
@@ -610,6 +636,7 @@
     canvas.style.backgroundPosition=`${v.x}px ${v.y}px`;
     canvas.style.backgroundSize=`${24*v.k}px ${24*v.k}px`;
     $('#zoomInfo').textContent=Math.round(v.k*100)+'%';
+    if(applyView._k!==v.k){ applyView._k=v.k; world.style.setProperty('--ik',(1/v.k).toFixed(4)); drawHandles(); }
   }
   /** Loop has 1 input (left) and 2 outputs on the right: "completed" (top) and "body" (bottom → nodes that run on each iteration). */
   function portPos(n,side,port){
@@ -637,10 +664,10 @@
   }
   /** n8n-style return path: leaves the child node, runs back to the left of the Loop, then up into the Loop input.
    *  The horizontal run picks its height so it does NOT cross any node (below or above every node in range, whichever is shorter);
-   *  the user can drag the handle when the edge is selected (e.routeY). */
+   *  the user can move that run when the edge is selected (e.run = its height relative to the Loop input, so it follows the Loop). */
   function returnGeom(e,s,l,a,b){
     const xl=l.x-22, xr=a.x+14, lo=Math.min(xl,xr)-6, hi=Math.max(xl,xr)+6;
-    let yb=e && Number.isFinite(e.routeY) ? e.routeY : null;
+    let yb=e && Number.isFinite(e.run) ? b.y+e.run : null;
     if(yb==null){
       const inSpan=state.nodes.filter(n=>n.x-8<hi && n.x+widthOf(n)+8>lo);
       const bottom=Math.max(...inSpan.map(n=>n.y+sizeOf(n).h+LABEL_ROOM))+16;      // below every node (labels included)
@@ -661,6 +688,79 @@
     }
     const L=pts[pts.length-1]; return d+` L${L[0]},${L[1]}`;
   }
+  /* ---------- Edge appearance ----------
+   * e.style  = {shape:'curved'|'straight'|'step', line:'dashed', color:'#rrggbb', width}   only what differs from the default
+   * e.points = [{t,dx,dy}] points the path passes through, in order: position t (0–1) on the straight line between both ends + an offset.
+   *            That way a bend keeps its shape when both nodes move together and follows the nearer node otherwise.
+   * e.run    = Loop return path only (see returnGeom). */
+  const EDGE_SHAPES=['curved','straight','step'], EDGE_W=2.2;
+  const toRel=(a,b,x,y)=>{ const vx=b.x-a.x, vy=b.y-a.y, l=vx*vx+vy*vy, t=l ? Math.min(1,Math.max(0,((x-a.x)*vx+(y-a.y)*vy)/l)) : 0;
+    return {t:+t.toFixed(4), dx:+(x-a.x-vx*t).toFixed(1), dy:+(y-a.y-vy*t).toFixed(1)}; };
+  const fromRel=(a,b,p)=>({x:a.x+(b.x-a.x)*p.t+p.dx, y:a.y+(b.y-a.y)*p.t+p.dy});
+  /** Drop repeated points and points in the middle of a straight run. */
+  function tidyPts(pts){
+    const o=[];
+    for(const p of pts){
+      const q=o[o.length-1], r=o[o.length-2];
+      if(q && Math.abs(q[0]-p[0])<.5 && Math.abs(q[1]-p[1])<.5) continue;
+      if(r && ((r[0]===q[0] && q[0]===p[0] && (q[1]-r[1])*(p[1]-q[1])>0) || (r[1]===q[1] && q[1]===p[1] && (q[0]-r[0])*(p[0]-q[0])>0))) o.pop();
+      o.push(p);
+    }
+    return o;
+  }
+  /** Stepped route (horizontal / vertical runs) that leaves a and enters b horizontally and passes through every point of P. dir: 1 = to the right, -1 = to the left. */
+  function stepPts(a,b,dir,P){
+    const S=18, A=[a.x,a.y], B=[b.x,b.y], ax=a.x+dir*S, bx=b.x-dir*S, fwd=(b.x-a.x)*dir>=2*S;
+    if(!P.length){
+      if(fwd){ const mx=(a.x+b.x)/2; return tidyPts([A,[mx,a.y],[mx,b.y],B]); }
+      const my=Math.abs(a.y-b.y)>2*NODE_H ? (a.y+b.y)/2 : Math.max(a.y,b.y)+NODE_H+LABEL_ROOM;
+      return tidyPts([A,[ax,a.y],[ax,my],[bx,my],[bx,b.y],B]);
+    }
+    if(P.length===1 && fwd && Math.abs(a.y-b.y)>20){      // between the two heights: the point moves the vertical run sideways
+      const p=P[0];
+      if((p.x-a.x)*dir>=8 && (b.x-p.x)*dir>=8 && p.y>=Math.min(a.y,b.y)-6 && p.y<=Math.max(a.y,b.y)+6) return tidyPts([A,[p.x,a.y],[p.x,b.y],B]);
+    }
+    const o=[A,[ax,a.y]]; let cx=ax, cy=a.y;
+    for(const p of P){ o.push([cx,p.y],[p.x,p.y]); cx=p.x; cy=p.y; }
+    o.push([bx,cy],[bx,b.y],B);
+    return tidyPts(o);
+  }
+  /** Smooth curve through every point; both ends are horizontal, like the automatic curve. */
+  function curveThrough(a,b,dir,P){
+    const pts=[a,...P,b], n=pts.length-1;
+    const u=pts.map((p,i)=>{ if(i===0||i===n) return {x:dir,y:0}; const x=pts[i+1].x-pts[i-1].x, y=pts[i+1].y-pts[i-1].y, l=Math.hypot(x,y)||1; return {x:x/l,y:y/l}; });
+    let d=`M${a.x},${a.y}`;
+    for(let i=0;i<n;i++){
+      const p=pts[i], q=pts[i+1], l=Math.hypot(q.x-p.x,q.y-p.y)*.4;
+      d+=` C${p.x+u[i].x*l},${p.y+u[i].y*l} ${q.x-u[i+1].x*l},${q.y-u[i+1].y*l} ${q.x},${q.y}`;
+    }
+    return d;
+  }
+  const edgeShape=(e,ret)=>{ const s=e.style && e.style.shape; return ret ? (s==='curved'?'curved':'step') : (s||'curved'); };
+  /** Everything needed to draw edge e: both ends, the points it passes through (world coordinates) and the path. */
+  function edgeGeom(e,s,d){
+    const {a,b,ret,flip}=edgeEnds(s,d,e), shape=edgeShape(e,ret);
+    if(ret){
+      const rg=returnGeom(e,s,d,a,b), mx=(rg.xl+rg.xr)/2;
+      const path=shape==='curved' ? `M${a.x},${a.y} C${a.x+70},${a.y} ${rg.xr+50},${rg.yb} ${mx},${rg.yb} C${rg.xl-50},${rg.yb} ${b.x-70},${b.y} ${b.x-2},${b.y}` : roundedPath(rg.pts,8);
+      return {a,b,ret,flip,rg,pts:[],path,runAt:{x:mx,y:rg.yb}};
+    }
+    const dir=flip?-1:1, pts=(e.points||[]).map(p=>fromRel(a,b,p)), end={x:b.x-2*dir,y:b.y};
+    const path = shape==='straight' ? roundedPath([[a.x,a.y],...pts.map(p=>[p.x,p.y]),[end.x,end.y]],6)
+      : shape==='step' ? roundedPath(stepPts(a,end,dir,pts),8)
+      : pts.length ? curveThrough(a,end,dir,pts) : (flip?bezFlip:bez)(a.x,a.y,end.x,end.y);
+    return {a,b,ret,flip,rg:null,pts,path};
+  }
+  /** Arrow marker for a color + line width (created on first use). */
+  function markerFor(color,w){
+    const size=Math.round(9+Math.max(0,w-EDGE_W)*2.6), id=`ar-${color.slice(1)}-${size}`;
+    if(!document.getElementById(id)){
+      const m=svgEl('marker',{id,viewBox:'0 0 10 10',refX:9,refY:5,markerWidth:size,markerHeight:size,markerUnits:'userSpaceOnUse',orient:'auto'});
+      m.append(svgEl('path',{d:'M0,1 L10,5 L0,9 z',fill:color})); $('#edges defs').append(m);
+    }
+    return `url(#${id})`;
+  }
+
   const bez=(x1,y1,x2,y2)=>{const dx=Math.max(50,Math.abs(x2-x1)*.5);return `M${x1},${y1} C${x1+dx},${y1} ${x2-dx},${y2} ${x2},${y2}`};
   const bezFlip=(x1,y1,x2,y2)=>{const dx=Math.max(50,Math.abs(x2-x1)*.5);return `M${x1},${y1} C${x1-dx},${y1} ${x2+dx},${y2} ${x2},${y2}`};   // from the left edge to the right edge (target is on the left)
 
@@ -847,35 +947,28 @@
     gEdges.textContent='';
     queueMicrotask(()=>{ try{ refreshScopes(); }catch(e){} });
     state.nodes.forEach(n=>{ if(n.type==='switch') syncSwitch(n); });
-    for(const e of state.edges){
+    handles=null;
+    const isSel=e=>!!selected && selected.kind==='edge' && selected.id===e.id;
+    for(const e of [...state.edges.filter(e=>!isSel(e)),...state.edges.filter(isSel)]){      // the selected edge is drawn last, so it wins where edges overlap
       const s=byId(e.from), d=byId(e.to); if(!s||!d) continue;
-      const {a,b,ret,flip}=edgeEnds(s,d,e);
-      const rg=ret ? returnGeom(e,s,d,a,b) : null;
-      const dPath=ret ? roundedPath(rg.pts,8) : flip ? bezFlip(a.x,a.y,b.x+2,b.y) : bez(a.x,a.y,b.x-2,b.y);
-      const sel = selected && selected.kind==='edge' && selected.id===e.id;
-      const g=svgEl('g');
+      const geo=edgeGeom(e,s,d), {ret,rg}=geo, dPath=geo.path, sel=isSel(e);
+      const st=e.style||{}, w=st.width||EDGE_W, dashed=st.line==='dashed';
+      const g=svgEl('g',{class:'edge-g'+(conn && conn.re===e?' moving':'')});
+      if(sel){ const halo=svgEl('path',{d:dPath,class:'edge-halo'}); halo.style.strokeWidth=w+9; g.append(halo); }
       const hit=svgEl('path',{d:dPath,class:'edge-hit','data-edge':e.id});
-      const vis=svgEl('path',{d:dPath,class:'edge'+(sel?' selected':''), 'marker-end': `url(#${sel?'ar-sel':'ar'})`});
+      const vis=svgEl('path',{d:dPath,class:'edge','marker-end': st.color||dashed||st.width ? markerFor(st.color||(dashed?'#e00842':'#adb1b5'),w) : 'url(#ar)'});
       g.append(hit,vis);
-      const flow=svgEl('path',{d:dPath,class:'edge-flow'+(sel?' selected':'')});   // conveyor belt: dashes run along the edge in the arrow direction (source → target)
+      const flow=svgEl('path',{d:dPath,class:'edge-flow'});   // conveyor belt: dashes run along the edge in the arrow direction (source → target)
       flow.style.animationDelay=`-${((performance.now()/1000)%FLOW_PERIOD).toFixed(3)}s`;  // keep the phase when redrawing
+      if(st.width) vis.style.strokeWidth=flow.style.strokeWidth=w;
+      if(st.color){ vis.style.stroke=`color-mix(in srgb, ${st.color} 42%, #fff)`; flow.style.stroke=st.color; }
+      if(dashed) vis.style.stroke='none';                      // dashed = no continuous line underneath, only the running dashes
       g.append(flow);
       gEdges.appendChild(g);
       const len=ret ? 0 : vis.getTotalLength();
-      if(sel){
-        const mp=ret ? {x:rg.xl+(rg.xr-rg.xl)*.28, y:rg.yb} : vis.getPointAtLength(len*.5);   // return path: the delete button sits on the horizontal run
-        const del=svgEl('g',{class:'edge-del','data-edge-del':e.id,transform:`translate(${mp.x},${mp.y})`});
-        del.append(svgEl('circle',{r:10}), Object.assign(svgEl('text'),{textContent:'×'}));
-        g.append(del);
-        if(ret){   // handle: drag up/down to adjust the height of the horizontal run, double-click to reset to automatic
-          const hd=svgEl('g',{class:'edge-handle','data-edge-handle':e.id,transform:`translate(${rg.xl+(rg.xr-rg.xl)*.6},${rg.yb})`});
-          hd.append(svgEl('rect',{x:-13,y:-8,width:26,height:16,rx:8}), Object.assign(svgEl('text'),{textContent:'⇕'}));
-          const tt=svgEl('title'); tt.textContent='Drag up/down to adjust the return path · double-click to reset'; hd.append(tt);
-          g.append(hd);
-        }
-      }
+      if(sel) handles={e,geo,vis};
       if(ret){   // label for the Loop return path (TargetHandle = continue)
-        const lt=svgEl('text',{class:'edge-lbl',x:(rg.xl+rg.xr)/2,y:rg.yb-6}); lt.textContent='continue'; g.append(lt);
+        const lt=svgEl('text',{class:'edge-lbl',x:(rg.xl+rg.xr)/2,y:rg.yb-(sel?14:6)}); lt.textContent='continue'; g.append(lt);
       }
       const lab=ret ? null : edgeLabel(e);
       if(lab){   // Switch: the case label + value are shown on the edge (click to open the panel and edit)
@@ -888,6 +981,147 @@
         pill.insertBefore(rc,tx);
       }
     }
+    drawHandles(); syncEdgeBar();
+  }
+
+  /* ---------- Selected edge: handles + toolbar ---------- */
+  let handles=null;            // {e, geo, vis} of the selected edge as drawn last
+  /** How far along the path each of its points lies: [0, …points, total length]. */
+  function pathStops(vis,pts){
+    const len=vis.getTotalLength(), n=Math.min(500,Math.max(40,Math.ceil(len/4))), out=[0];
+    if(pts.length){
+      const smp=Array.from({length:n+1},(_,i)=>vis.getPointAtLength(len*i/n)); let from=0;
+      for(const p of pts){
+        let bi=from, bd=Infinity;
+        for(let i=from;i<=n;i++){ const q=(smp[i].x-p.x)**2+(smp[i].y-p.y)**2; if(q<bd-.01){ bd=q; bi=i; } }
+        out.push(len*bi/n); from=bi;
+      }
+    }
+    return [...out,len];
+  }
+  function drawHandles(){
+    edgeUi.textContent='';
+    if(!handles) return;
+    const {e,geo,vis}=handles, k=state.view.k, stops=pathStops(vis,geo.pts), len=stops[stops.length-1], items=[];
+    const put=(kind,idx,p,title,icon,r=16)=>{
+      const g=svgEl('g',{class:'eh '+kind,'data-eh':kind,'data-i':idx,transform:`translate(${p.x},${p.y})`}), z=svgEl('g');
+      z.append(svgEl('circle',{class:'hit',r}), svgEl('circle',{class:'dot',r:kind==='add'?7:kind==='end'?5.5:7}));
+      if(icon) z.append(svgEl('path',{d:icon}));
+      const t=svgEl('title'); t.textContent=title; g.append(t,z); items.push(g);
+    };
+    let first=len/2, last=len/2;            // the handles nearest to both ends
+    if(geo.ret){
+      const at=pathStops(vis,[geo.runAt])[1]; first=last=at;
+      put('run',0,geo.runAt,'Drag up / down to move the return path · double-click to reset','M0,-3.6 V3.6 M-2,-1.8 L0,-3.8 L2,-1.8 M-2,1.8 L0,3.8 L2,1.8');
+    } else {
+      const add=[];
+      for(let i=0;i<stops.length-1;i++) if(!geo.pts.length || (stops[i+1]-stops[i])*k>=76){ const m=(stops[i]+stops[i+1])/2; add.push(m); put('add',i,vis.getPointAtLength(m),'Drag to bend the edge','M-3,0 H3 M0,-3 V3'); }
+      const all=[...add,...stops.slice(1,-1)]; first=Math.min(...all); last=Math.max(...all);
+    }
+    // ends: a little way along the path, clear of the node's own dot; left out when the edge is too short on screen to tell the handles apart
+    const off=12+8/k, g0=(first-off)*k, g1=(len-off-last)*k;
+    if(g0>=14) put('end','src',vis.getPointAtLength(off),'Drag to another node to change where the edge starts',null,Math.min(16,g0*.55));
+    if(g1>=14) put('end','dst',vis.getPointAtLength(len-off),'Drag to another node to change where the edge ends',null,Math.min(16,g1*.55));
+    geo.pts.forEach((p,i)=>put('pt',i,p,'Drag to move this bend · double-click to remove it'));
+    edgeUi.append(...items);
+  }
+
+  const EDGE_COLORS=[['Default',''],['Charcoal','#333d47'],['Red','#e00842'],['Amber','#d97706'],['Green','#16a34a'],['Blue','#2563eb'],['Purple','#5856d6']];
+  const selEdge=()=>selected && selected.kind==='edge' ? state.edges.find(e=>e.id===selected.id) : null;
+  /** Set (or with undefined: clear) one style key of the selected edge. */
+  function setEdgeStyle(key,val){
+    const e=selEdge(); if(!e) return;
+    const st={...e.style}; if(val===undefined) delete st[key]; else st[key]=val;
+    if(Object.keys(st).length) e.style=st; else delete e.style;
+    renderEdges(); save();
+  }
+  const isRet=e=>inBody(byId(e.to),byId(e.from));
+  (function buildEdgeBar(){
+    const btn=(key,val,title,inner,cls='')=>{ const b=document.createElement('button'); b.type='button'; b.title=title; b.setAttribute('aria-label',title); b.className=cls; b.innerHTML=inner; b.dataset.k=key; b.dataset.v=val; return b; };
+    const grp=(...bs)=>{ const g=document.createElement('div'); g.className='grp'; g.append(...bs); return g; };
+    const ic=p=>`<svg viewBox="0 0 22 16" aria-hidden="true">${p}</svg>`;
+    edgeBar.append(
+      grp(btn('shape','curved','Curved line',ic('<path d="M2,13 C12,13 10,3 20,3"/>')), btn('shape','straight','Straight line',ic('<path d="M2,13 L20,3"/>')), btn('shape','step','Stepped line',ic('<path d="M2,13 H11 V3 H20"/>'))),
+      grp(btn('line','','Solid line',ic('<path d="M2,8 H20"/>')), btn('line','dashed','Dashed line',ic('<path d="M2,8 H20" stroke-dasharray="3.4 4.4"/>'))),
+      grp(btn('width','1.2','Thin line',ic('<path d="M3,8 H19" stroke-width="1.2"/>')), btn('width','','Normal line',ic('<path d="M3,8 H19" stroke-width="2.4"/>')), btn('width','4','Thick line',ic('<path d="M3,8 H19" stroke-width="5"/>'))),
+      grp(...EDGE_COLORS.map(([n,c])=>{ const b=btn('color',c,n+' color','<i></i>','sw'); b.style.setProperty('--sw',c||'linear-gradient(135deg,#adb1b5 50%,#e00842 50%)'); return b; })),
+      grp(btn('reset','','Put the path back to automatic','Reset path','act'), btn('delete','','Delete this edge (Delete key)','Delete','act danger')));
+    edgeBar.addEventListener('click',ev=>{
+      const b=ev.target.closest('button'), e=selEdge(); if(!b || !e) return;
+      const k=b.dataset.k, v=b.dataset.v;
+      if(k==='delete') return removeEdge(e.id);
+      if(k==='reset'){ delete e.points; delete e.run; renderEdges(); save(); return; }
+      if(k==='shape') return setEdgeStyle('shape', v===(isRet(e)?'step':'curved') ? undefined : v);
+      setEdgeStyle(k, v==='' ? undefined : k==='width' ? Number(v) : v);
+    });
+  })();
+  function syncEdgeBar(){
+    const e=selEdge(); edgeBar.hidden=!e; if(!e) return;
+    const ret=isRet(e), st=e.style||{}, cur={shape:edgeShape(e,ret), line:st.line||'', width:String(st.width||''), color:st.color||''};
+    edgeBar.querySelectorAll('button').forEach(b=>{
+      const k=b.dataset.k;
+      if(k in cur) b.setAttribute('aria-pressed', cur[k]===b.dataset.v);
+      if(k==='shape' && b.dataset.v==='straight') b.hidden=ret;                       // a straight return path would run through the nodes
+      if(k==='reset') b.disabled = ret ? !Number.isFinite(e.run) : !(e.points||[]).length;
+    });
+  }
+  /** Keep the toolbar away from the spot that was just clicked, so a second click never lands on one of its buttons. */
+  function placeEdgeBar(clientY){ const r=canvas.getBoundingClientRect(); edgeBar.classList.toggle('top', clientY-r.top>r.height-220); }
+
+  /* ---------- Dragging an edge: bends, return path, ends ---------- */
+  let ed=null;                 // {id, pid, kind:'pt'|'add'|'line'|'run'|'end', i, sx, sy, w0, moved, pill}
+  let lastTap=null;            // to recognize a double click / double tap on a handle (handles are redrawn, so dblclick is not reliable)
+  function edgeDragStart(ev,id,kind,i,pill){
+    ed={id, pid:ev.pointerId, kind, i, sx:ev.clientX, sy:ev.clientY, w0:toWorld(ev.clientX,ev.clientY), touch:ev.pointerType==='touch', moved:false, pill};
+  }
+  function edgeDragMove(ev){
+    const e=state.edges.find(x=>x.id===ed.id), s=e&&byId(e.from), d=e&&byId(e.to); if(!e||!s||!d){ ed=null; return; }
+    const w=toWorld(ev.clientX,ev.clientY);
+    if(!ed.moved){
+      if(Math.hypot(ev.clientX-ed.sx,ev.clientY-ed.sy)<(ed.touch?8:4)) return;      // a small hand tremor is still a click
+      ed.moved=true;
+      if(ed.pill){ select({kind:'edge',id:e.id}); placeEdgeBar(ed.sy); }
+      if(ed.kind==='end') return startReconnect(e,ed.i,ev);
+      const geo=edgeGeom(e,s,d);
+      if(geo.ret){ ed.kind='run'; ed.y0=geo.rg.yb; }
+      else if(ed.kind!=='pt'){
+        if(ed.kind==='line'){      // grabbed the line itself: the new bend goes between its neighbours along the path
+          const pth=handles.vis, stops=pathStops(pth,geo.pts), len=stops[stops.length-1];
+          let bl=0, bd=Infinity; for(let i=0;i<=200;i++){ const q=pth.getPointAtLength(len*i/200), dd=(q.x-ed.w0.x)**2+(q.y-ed.w0.y)**2; if(dd<bd){ bd=dd; bl=len*i/200; } }
+          ed.i=stops.slice(1,-1).filter(l=>l<bl).length;
+        }
+        e.points=[...(e.points||[])]; e.points.splice(ed.i,0,toRel(geo.a,geo.b,w.x,w.y)); ed.kind='pt';
+      }
+    }
+    if(conn){ updatePreview(ev); return; }
+    const {a,b}=edgeEnds(s,d,e);
+    if(ed.kind==='run') e.run=Math.round(ed.y0+w.y-ed.w0.y-b.y);
+    else e.points[ed.i]=toRel(a,b,Math.round(w.x),Math.round(w.y));
+    renderEdges();
+  }
+  function edgeDragEnd(ev,cancelled){
+    const g=ed, e=state.edges.find(x=>x.id===g.id); ed=null;
+    if(conn && conn.re){ if(cancelled) endConnect(); else finishConnect(ev); return; }
+    if(g.moved){ save(); return; }
+    if(cancelled || !e) return;
+    if(g.pill){      // click a label on a Switch edge → open the Switch panel at the matching case
+      pendingFocus={id:e.from, idx:e.port}; select({kind:'node',id:e.from},'keep'); renderPanel(true); return;
+    }
+    if(g.kind==='pt' || g.kind==='run'){
+      const now=performance.now(), key=g.id+g.kind+g.i;
+      if(lastTap && lastTap.key===key && now-lastTap.at<450){
+        lastTap=null;
+        if(g.kind==='run') delete e.run; else { e.points.splice(g.i,1); if(!e.points.length) delete e.points; }
+        renderEdges(); save();
+      } else lastTap={key,at:now};
+    }
+  }
+  /** Drag one end of an edge to another node: works like drawing a new edge from the end that stays. The edge itself only changes on a valid drop. */
+  function startReconnect(e,end,ev){
+    const s=byId(e.from), d=byId(e.to), {a,b}=edgeEnds(s,d,e);
+    conn = end==='src' ? {from:e.to, side:'in', p:b, re:e} : {from:e.from, side: inBody(s,d)?'loop':'out', port:e.port, p:a, re:e};
+    document.body.classList.add('connecting');
+    renderEdges(); updatePreview(ev);
   }
 
   function removeEdge(id){
@@ -908,12 +1142,13 @@
   }
 
   /* ===================== Canvas interaction ===================== */
-  let drag=null, conn=null, pan=null, rt=null;
+  let drag=null, conn=null, pan=null;
   let pendingFocus=null;      // {id, idx}: after connecting from a Switch, the panel focuses the label of the new case
 
   canvas.addEventListener('pointerdown', ev=>{
-    if(ev.button!==0) return;
+    if(ev.button!==0 || ed) return;             // ed: a second finger must not start anything while an edge is being dragged
     const t=ev.target;
+    if(t.closest('#edgeBar')) return;
 
     // 1) start connecting from a dot
     const port=t.closest('.port');
@@ -943,19 +1178,18 @@
       select({kind:'node',id:n.id},'keep');          // the panel only changes on release without dragging (see pointerup)
       ev.preventDefault(); return;
     }
-    // 4) edge delete button / select an edge
-    const hdl=t.closest('[data-edge-handle]');
-    if(hdl){ rt={id:hdl.getAttribute('data-edge-handle')}; ev.preventDefault(); return; }
-    const delE=t.closest('[data-edge-del]');
-    if(delE){ removeEdge(delE.getAttribute('data-edge-del')); return; }
+    // 4) handles of the selected edge / select an edge / drag the line to bend it
+    const eh=t.closest('[data-eh]'), se=selEdge();
+    if(eh && se){ const i=eh.getAttribute('data-i'); edgeDragStart(ev,se.id,eh.getAttribute('data-eh'), eh.getAttribute('data-eh')==='end' ? i : Number(i)); ev.preventDefault(); return; }
     const pill=t.closest('[data-case-edge]');
-    if(pill){   // click a label on a Switch edge → open the Switch panel at the matching case
-      const e=state.edges.find(x=>x.id===pill.getAttribute('data-case-edge'));
-      if(e){ pendingFocus={id:e.from, idx:e.port}; select({kind:'node',id:e.from},'keep'); renderPanel(true); }
-      return;
-    }
+    if(pill){ edgeDragStart(ev,pill.getAttribute('data-case-edge'),'line',0,true); ev.preventDefault(); return; }
     const hit=t.closest('[data-edge]');
-    if(hit){ select({kind:'edge',id:hit.getAttribute('data-edge')}); return; }
+    if(hit){
+      const id=hit.getAttribute('data-edge'), was=!!se && se.id===id;
+      if(!was){ select({kind:'edge',id}); placeEdgeBar(ev.clientY); }
+      if(was || ev.pointerType!=='touch') edgeDragStart(ev,id,'line',0);       // touch: the first tap only selects, so a finger that slips does not bend the edge
+      ev.preventDefault(); return;
+    }
 
     // 5) background: deselect + drag to pan
     select(null);
@@ -964,6 +1198,7 @@
   });
 
   window.addEventListener('pointermove', ev=>{
+    if(ed){ if(ev.pointerId===ed.pid) edgeDragMove(ev); return; }
     if(drag){
       if(!drag.moved){
         if(Math.hypot(ev.clientX-drag.sx,ev.clientY-drag.sy)<4) return;   // threshold: a small hand tremor while clicking does not count as a drag
@@ -972,8 +1207,6 @@
       const n=byId(drag.id), w=toWorld(ev.clientX,ev.clientY);
       n.x=Math.round(w.x-drag.ox); n.y=Math.round(w.y-drag.oy);
       placeNode(n); renderEdges();
-    } else if(rt){
-      const e=state.edges.find(x=>x.id===rt.id); if(e){ e.routeY=Math.round(toWorld(ev.clientX,ev.clientY).y); renderEdges(); }
     } else if(conn){
       updatePreview(ev);
     } else if(pan){
@@ -981,13 +1214,14 @@
     }
   });
 
+  window.addEventListener('pointercancel', ev=>{ if(ed && ev.pointerId===ed.pid) edgeDragEnd(ev,true); });
   window.addEventListener('pointerup', ev=>{
+    if(ed){ if(ev.pointerId===ed.pid) edgeDragEnd(ev); return; }
     if(drag){
       els.get(drag.id)?.classList.remove('dragging');
       if(drag.moved) save(); else renderPanel();     // click (no drag) on a node → open the config panel
       drag=null;
     }
-    if(rt){ rt=null; save(); }
     if(conn){ finishConnect(ev); }
     if(pan){ pan=null; canvas.classList.remove('panning'); save(true); }
   });
@@ -1005,22 +1239,41 @@
     const p=conn.p;
     preview.setAttribute('d', conn.side!=='in' ? bez(p.x,p.y,w.x,w.y) : bez(w.x,w.y,p.x,p.y));
     // highlight the node being hovered
-    const over=nodeUnder(ev);
+    const drop=dropAt(ev);
     let bad=false;
     els.forEach((el,id)=>el.classList.remove('drop-ok','drop-bad'));
-    if(over && over!==conn.from){
-      const [s,d]=orient(over); const err=connectError(s,d);
-      els.get(over).classList.add(err?'drop-bad':'drop-ok'); bad=!!err;
-    }
+    if(drop){ els.get(drop.over).classList.add(drop.err?'drop-bad':'drop-ok'); bad=!!drop.err; }
     preview.classList.toggle('bad',bad);
   }
 
+  /** What a drop at the pointer would connect: {over, s, d, side, port, err, same}, or null when it is not over another node. */
+  function dropAt(ev){
+    const over=nodeUnder(ev); if(!over || over===conn.from) return null;
+    const [s,d]=orient(over), re=conn.re;
+    if(!re) return {over,s,d,side:conn.side,port:conn.port,err:connectError(s,d)};
+    // moving an end of an existing edge: same rules, checked as if that edge were not there
+    let side=conn.side, port=conn.port;
+    if(conn.side==='in'){                      // the start of the edge moves: use the exact output dot under the pointer, if any
+      const src=byId(s), pe=document.elementFromPoint(ev.clientX,ev.clientY)?.closest('.port'), ps=pe && pe.dataset.side!=='in' ? pe.dataset : null;
+      if(src.type==='loop') side = ps ? ps.side : inBody(src,byId(d)) ? 'loop' : 'out';
+      if(src.type==='switch') port = ps ? (ps.port==='default'?'default':Number(ps.port)) : s===re.from ? re.port : undefined;
+    }
+    const all=state.edges; state.edges=all.filter(e=>e!==re);
+    let err=null;
+    try{
+      if(byId(s).type==='switch' && port!=null && state.edges.some(e=>e.from===s && e.port===port)) err='This output is already connected to a node';
+      err=err || connectError(s,d,side);
+    } finally{ state.edges=all; }
+    const same = s===re.from && d===re.to && port===re.port && (byId(s).type!=='loop' || side===(inBody(byId(s),byId(d))?'loop':'out'));
+    return {over,s,d,side,port,err:same?null:err,same};
+  }
+
   /** Dragging from the "body" port to a regular node inside the frame → that node becomes part of the body (recorded on drop). */
-  function connectError(s,d){
+  function connectError(s,d,side=conn&&conn.side){
     const l=byId(s), c=byId(d);
-    if(conn && conn.side==='out' && l && c && l.type==='loop' && inBody(l,c)) return 'This node is inside the loop — connect it from the body port (lower dot)';
-    if(conn && conn.side==='loop' && l && c && l.type==='loop' && loopOutCount(l,'loop')>=1) return 'The body port connects only to the FIRST node of the body — later nodes chain from that node';
-    if(conn && conn.side==='loop' && l && c && l.type==='loop' && !inBody(l,c)){
+    if(side==='out' && l && c && l.type==='loop' && inBody(l,c)) return 'This node is inside the loop — connect it from the body port (lower dot)';
+    if(side==='loop' && l && c && l.type==='loop' && loopOutCount(l,'loop')>=1) return 'The body port connects only to the FIRST node of the body — later nodes chain from that node';
+    if(side==='loop' && l && c && l.type==='loop' && !inBody(l,c)){
       if(c.type==='loop'||TYPES[c.type].fixed) return 'The body port connects only to regular nodes (not Start / End / Loop)';
       if(loopOf(c)) return 'This node already belongs to another Loop';
       if(state.edges.some(e=>e.from===s&&e.to===d)) return 'These two nodes are already connected';
@@ -1035,37 +1288,41 @@
   }
 
   function finishConnect(ev){
-    const over=nodeUnder(ev);
-    if(over && over!==conn.from){
-      const [s,d]=orient(over); const err=connectError(s,d);
-      if(err) toast(err,'err');
-      else{
-        if(conn.side==='loop'){   // connecting from the body port: the target becomes a child node and is placed inside the frame
-          const l=byId(s);
-          if(!inBody(l,byId(d))) l.meta.bodyNodeIds=[...l.meta.bodyNodeIds,d];
-        }
-        const edge={id:`edge-${s}-${d}`, from:s, to:d};
-        const sn=byId(s);
-        if(sn.type==='switch') edge.port = (conn.side==='out' && conn.from===s && conn.port!=null) ? conn.port : nextPort(sn);   // the output dot this edge starts from
-        state.edges.push(edge);
-        if(sn.type==='switch') ensureCases(sn);      // dragged to a new node → a new case is added automatically (the user fills in label + value)
-        // chained from a node in the loop body to a regular node → the target joins the body too (multi-node body)
-        const sl=loopOf(sn), dn=byId(d);
-        if(sl && dn.type!=='loop' && !TYPES[dn.type].fixed && !loopOf(dn)) sl.meta.bodyNodeIds=[...sl.meta.bodyNodeIds,d];
-        if(sn.type==='switch'){ pendingFocus={id:s, idx:edge.port}; select({kind:'node',id:s},'keep'); renderPanel(true); save(); }   // open the Switch panel with the cursor already in the new case's label
-        else { select({kind:'edge',id:edge.id}); save(); }
+    const drop=dropAt(ev), re=conn.re;
+    if(drop && drop.err) toast(drop.err,'err');
+    else if(drop && !drop.same){
+      const {s,d}=drop, sn=byId(s), dn=byId(d);
+      const at=re ? state.edges.indexOf(re) : state.edges.length;
+      if(re) state.edges.splice(at,1);
+      if(drop.side==='loop' && sn.type==='loop' && !inBody(sn,dn)) sn.meta.bodyNodeIds=[...sn.meta.bodyNodeIds,d];   // connecting from the body port: the target becomes a child node
+      let id=re && !/^edge-/.test(re.id) ? re.id : `edge-${s}-${d}`; while(state.edges.some(e=>e.id===id)) id+='-2';
+      const edge={id, from:s, to:d};
+      if(sn.type==='switch') edge.port = drop.side!=='in' && conn.from===s && conn.port!=null ? conn.port : re && drop.port!=null ? drop.port : nextPort(sn);   // the output dot this edge starts from
+      if(re){
+        if(re.style) edge.style=re.style;
+        if(re.from===s && re.to===d && re.points) edge.points=re.points;      // only the output dot changed: keep the bends; a new node gets the automatic path
       }
+      state.edges.splice(at,0,edge);
+      if(sn.type==='switch') ensureCases(sn);      // dragged to a new node → a new case is added automatically (the user fills in label + value)
+      // chained from a node in the loop body to a regular node → the target joins the body too (multi-node body)
+      const sl=loopOf(sn);
+      if(sl && dn.type!=='loop' && !TYPES[dn.type].fixed && !loopOf(dn)) sl.meta.bodyNodeIds=[...sl.meta.bodyNodeIds,d];
+      if(re){
+        const os=byId(re.from); if(os && os.type==='switch') trimCases(os);
+        for(const x of [re.from,re.to]) if(!state.edges.some(e=>e.from===x||e.to===x))      // left without any edge: no longer part of a loop body
+          state.nodes.forEach(l=>{ if(l.type==='loop' && l.meta.bodyNodeIds.includes(x)) l.meta.bodyNodeIds=l.meta.bodyNodeIds.filter(b=>b!==x); });
+      }
+      if(sn.type==='switch' && !re){ pendingFocus={id:s, idx:edge.port}; select({kind:'node',id:s},'keep'); renderPanel(true); save(); }   // open the Switch panel with the cursor already in the new case's label
+      else { select({kind:'edge',id:edge.id}); placeEdgeBar(ev.clientY); save(); }
     }
+    endConnect();
+  }
+  function endConnect(){
     conn=null; preview.setAttribute('d','');
     document.body.classList.remove('connecting');
     els.forEach(el=>el.classList.remove('drop-ok','drop-bad'));
     renderEdges();
   }
-
-  canvas.addEventListener('dblclick', ev=>{      // double-click the handle → return path goes back to automatic mode
-    const hd=ev.target.closest && ev.target.closest('[data-edge-handle]'); if(!hd) return;
-    const e=state.edges.find(x=>x.id===hd.getAttribute('data-edge-handle')); if(e){ delete e.routeY; renderEdges(); save(); }
-  });
 
   /* zoom with the mouse wheel, keeping the point under the cursor fixed */
   canvas.addEventListener('wheel', ev=>{
@@ -1085,7 +1342,7 @@
     if(document.body.classList.contains('tab-agents')) return;   // workflow shortcuts are off in the Agents tab
     const typing = ev.target.closest && ev.target.closest('input,textarea,select,[contenteditable]');
     if(typing){ if(ev.key==='Escape') ev.target.blur(); return; }   // typing in the panel: do not delete the node
-    if((ev.key==='Delete'||ev.key==='Backspace') && selected){
+    if((ev.key==='Delete'||ev.key==='Backspace') && selected && !ed){      // not while an edge is being dragged
       if(selected.kind==='node'){
         const n=byId(selected.id);
         if(n && n.type==='start') return toast('Start cannot be deleted');
@@ -1149,6 +1406,7 @@
   function fit(){
     if(!state.nodes.length) return;
     const xs=state.nodes.flatMap(n=>[n.x,n.x+sizeOf(n).w]), ys=state.nodes.flatMap(n=>[n.y,n.y+sizeOf(n).h+(n.type==='loop'?0:LABEL_ROOM-8)]);
+    for(const e of state.edges){ const s=byId(e.from), d=byId(e.to); if(s&&d&&e.points) edgeGeom(e,s,d).pts.forEach(p=>{ xs.push(p.x); ys.push(p.y); }); }      // keep bends in view
     const minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);
     const r=canvas.getBoundingClientRect(), pad=70;
     const k=Math.min(1.2,Math.max(.15,Math.min((r.width-pad*2)/(maxX-minX),(r.height-pad*2)/(maxY-minY))));
@@ -1881,6 +2139,36 @@
     return {src: e.port==='default' ? 'default' : Number.isInteger(e.port) ? 'output-'+e.port : null, tgt:null};
   }
 
+  /** Optional "Appearance" of an edge in the JSON (display only, see docs/edge-appearance.md). null = nothing was adjusted, the key is left out.
+   *  Points are canvas coordinates like node positions; for a Loop return path the single point gives the height of its horizontal run. */
+  function appearanceOut(e){
+    const st=e.style||{}, s=byId(e.from), d=byId(e.to), o={};
+    if(st.shape) o.Shape=st.shape;
+    if(st.line) o.Line=st.line;
+    if(st.color) o.Color=st.color;
+    if(st.width) o.Width=st.width;
+    if(s && d){
+      const g=edgeGeom(e,s,d), pts=g.ret ? (Number.isFinite(e.run) ? [g.runAt] : []) : g.pts;
+      if(pts.length) o.Points=pts.map(p=>({X:Math.round(p.x), Y:Math.round(p.y)}));
+    }
+    return Object.keys(o).length ? o : null;
+  }
+  /** Read "Appearance" into an edge; anything unknown or invalid is ignored. Needs the nodes, ports and loop bodies in place. */
+  function appearanceIn(e,ap,withPoints){
+    if(!ap || typeof ap!=='object') return;
+    const v=k=>ap[k]??ap[k.toLowerCase()], low=k=>String(v(k)??'').toLowerCase(), st={}, w=Number(v('Width')), ret=isRet(e);
+    if(EDGE_SHAPES.includes(low('Shape')) && low('Shape')!==(ret?'step':'curved')) st.shape=low('Shape');
+    if(low('Line')==='dashed') st.line='dashed';
+    if(/^#[0-9a-f]{6}$/.test(low('Color'))) st.color=low('Color');
+    if(w>0 && w!==EDGE_W) st.width=Math.min(8,Math.max(1,w));
+    if(Object.keys(st).length) e.style=st;
+    const num=x=>x==null||x==='' ? NaN : Number(x);
+    const pts=withPoints && Array.isArray(v('Points')) ? v('Points').map(p=>({x:num(p?.X??p?.x), y:num(p?.Y??p?.y)})).filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)).slice(0,50) : [];
+    if(!pts.length) return;
+    const {a,b}=edgeEnds(byId(e.from),byId(e.to),e);
+    if(ret) e.run=Math.round(pts[0].y-b.y); else e.points=pts.map(p=>toRel(a,b,p.x,p.y));
+  }
+
   function buildDefinition(){
     const v=state.view;
     return {workflowDefinition:{
@@ -1888,7 +2176,8 @@
       viewport:{x:Math.round(v.x), y:Math.round(v.y), zoom:+v.k.toFixed(2)},
       nodes:state.nodes.map(nodeToJson),
       edges:state.edges.map(e=>{ const h=edgeHandles(e);   // Switch: output-0, output-1… · Loop: body / completed / continue
-        return {EdgeId:e.id, EdgeType:'balanced', SourceNodeId:e.from, TargetNodeId:e.to, SourceHandle:h.src, TargetHandle:h.tgt}; })
+        const ap=appearanceOut(e);
+        return {EdgeId:e.id, EdgeType:'balanced', SourceNodeId:e.from, TargetNodeId:e.to, SourceHandle:h.src, TargetHandle:h.tgt, ...(ap?{Appearance:ap}:{})}; })
     }};
   }
 
@@ -1909,6 +2198,7 @@
       state.nodes.push(n); mountNode(n);
     }
     if(!state.nodes.some(n=>n.type==='start')) addNode('start',60,260);   // only Start is required
+    const looks=[];      // [edge, Appearance] — applied once ports and loop bodies are known
     for(const e of def.edges||[]){
       const from=e.SourceNodeId??e.sourceNodeId, to=e.TargetNodeId??e.targetNodeId;
       if(byId(from)&&byId(to)&&!state.edges.some(x=>x.from===from&&x.to===to)){
@@ -1921,13 +2211,14 @@
         const fn=byId(from), tn=byId(to);
         if(fn.type==='loop' && sh.toLowerCase()==='body' && !fn.meta.bodyNodeIds.includes(to)) fn.meta.bodyNodeIds.push(to);
         if(tn.type==='loop' && th==='continue' && !tn.meta.bodyNodeIds.includes(from)) tn.meta.bodyNodeIds.push(from);
-        state.edges.push(edge);
+        state.edges.push(edge); looks.push([edge,e.Appearance??e.appearance]);
       }
     }
     let synced=0;      // Agent nodes whose agent is defined in the Agents tab follow that agent's OutputSchema
     for(const n of state.nodes) if(n.type==='agent'){ const was=JSON.stringify(schemaOut(n.meta.outputSchema,true)); if(applyAgentSchema(n.meta) && n.meta.outputSchemaOn && JSON.stringify(schemaOut(n.meta.outputSchema,true))!==was) synced++; }
     expandBodies();
     fixPorts();
+    looks.forEach(([e,ap])=>appearanceIn(e,ap,!missingPos));      // without node positions the saved bends mean nothing
     renderPanel(); applyView(); renderEdges();
     if(missingPos) autoLayout(); else fit();   // only re-arrange when positions are missing
     save();
@@ -2118,6 +2409,8 @@
     };
     draw(); return box;
   }
+  /** Selects an edge from the Switch panel (its label can cover a short edge completely, and clicking the label opens the panel). */
+  const edgeLink=e=>h('button',{class:'linkbtn',type:'button',title:'Select this edge on the canvas to change its style or path',onclick:()=>{ edgeBar.classList.remove('top'); select({kind:'edge',id:e.id}); }},'Edit edge');
   /** Switch: each row = one case ↔ one outgoing edge (same index). Editing the label / value updates the edge right away. */
   function casesEditor(n){
     const m=n.meta, box=h('div');
@@ -2129,14 +2422,14 @@
         const li=tin(c,'label',{ph:'label'}), vi=tin(c,'value',{ph:'match value'});
         [li,vi].forEach(x=>x.addEventListener('input',renderEdges));
         r.append(li,vi,h('button',{class:'xbtn',title:'Remove case (and its edge)',onclick:()=>{ removeCase(n,i); draw(); commit(); }},'×'));
-        box.append(r,h('small',{class:'note',style:'display:block;margin:-2px 0 8px 2px'},tgt ? `output-${i} → ${tgt.name}` : `output-${i} · not connected to any node`));
+        box.append(r,h('small',{class:'note',style:'display:block;margin:-2px 0 8px 2px'},tgt ? [`output-${i} → ${tgt.name} · `,edgeLink(edge)] : `output-${i} · not connected to any node`));
         if(pendingFocus && pendingFocus.id===n.id && pendingFocus.idx===i){ pendingFocus=null; setTimeout(()=>li.focus(),0); }
       });
       box.append(h('button',{class:'addbtn',onclick:()=>{ m.cases.push({label:'',value:''}); draw(); commit(); }},'+ Add case'));
       const de=state.edges.find(e=>e.from===n.id && e.port==='default'), dt=de && byId(de.to);
       box.append(h('div',{style:'margin-top:10px;padding:7px 9px;border:1px solid var(--warn);border-radius:8px;background:#fffaf0;font-size:12px'},
         h('b',{},'default'),' — fixed output (SourceHandle "default"), used when no case matches',
-        h('div',{class:'note'},dt ? `default → ${dt.name}` : 'Not connected — drag from the orange "default" dot at the bottom of the node')));
+        h('div',{class:'note'},dt ? [`default → ${dt.name} · `,edgeLink(de)] : 'Not connected — drag from the orange "default" dot at the bottom of the node')));
     };
     draw(); return box;
   }
@@ -2548,6 +2841,9 @@
     layer.textContent=''; els.clear(); selected=null;
     for(const n of s.nodes){ normalizeNode(n); state.nodes.push(n); mountNode(n); }
     fixPorts();
+    for(const e of state.edges) if('routeY' in e){      // saved before return paths followed their Loop: an absolute height
+      const l=byId(e.to); if(l && Number.isFinite(e.routeY)) e.run=Math.round(e.routeY-portPos(l,'in').y); delete e.routeY;
+    }
     renderPanel(); applyView(); renderEdges();
   }
   function activate(id){
