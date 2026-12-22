@@ -163,10 +163,10 @@ async function autoLayout(){
     if(was>tangle(e)) undone++; else for(const k in old) if(old[k]!==undefined) e[k]=old[k];
   }
   if(undone) toast(`${undone} edge${undone>1?'s':''} bent by hand went back to the automatic path, because the bends would cross other edges or nodes.`);
-  els.forEach(el=>el.classList.add('animating'));
+  els.forEach(el=>el.classList.add('animating')); $('#groups').classList.add('animating');      // group frames glide along with their nodes
   state.nodes.forEach(placeNode);
   // redraw edges while the nodes move
-  const t0=performance.now(); (function tick(){ if(state!==st) return; renderEdges(); if(performance.now()-t0<520) requestAnimationFrame(tick); else { els.forEach(el=>el.classList.remove('animating')); fit(); } })();
+  const t0=performance.now(); (function tick(){ if(state!==st) return; renderEdges(); if(performance.now()-t0<520) requestAnimationFrame(tick); else { els.forEach(el=>el.classList.remove('animating')); $('#groups').classList.remove('animating'); fit(); } })();
   save();
 }
 

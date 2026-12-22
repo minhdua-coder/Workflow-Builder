@@ -144,7 +144,7 @@ function renderEdges(){
       pill.insertBefore(rc,tx);
     }
   }
-  drawHandles(); syncEdgeBar();
+  drawHandles(); syncEdgeBar(); renderGroups();      // group frames follow their nodes
 }
 
 /* ---------- Selected edge: handles + toolbar ---------- */

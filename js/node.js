@@ -90,6 +90,7 @@ function removeNode(id){
   sws.forEach(trimCases);
   els.get(id).remove(); els.delete(id);
   state.nodes.forEach(x=>{ if(x.type==='loop') x.meta.bodyNodeIds=x.meta.bodyNodeIds.filter(b=>b!==id); });
+  dropFromGroups(id);                       // it leaves its group; a group left empty goes
   if(selected && selected.id===id) selected=null;
   renderPanel(); renderEdges(); save();
 }

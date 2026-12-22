@@ -41,12 +41,14 @@
       • <b>Click a node</b> to open its config panel.<br>
       • Select, then press <kbd>Delete</kbd> to remove.<br>
       • <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicates the selected node.<br>
+      • <kbd>Shift</kbd>+click nodes (or <kbd>Shift</kbd>+drag a box) to select several, then <b>Group</b> (<kbd>Ctrl</kbd>+<kbd>G</kbd>) puts them in a named frame. Drag the frame to move them together; double-click its name to rename.<br>
       • <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> (or <kbd>Ctrl</kbd>+<kbd>Y</kbd>) redoes.
     </div>
   </aside>
 
   <main id="canvas">
     <div id="world">
+      <div id="groups"></div>
       <svg id="edges" width="1" height="1">
         <defs>
           <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 z" fill="#adb1b5"/></marker>
@@ -59,8 +61,10 @@
       <div id="nodes"></div>
       <svg id="edgeUi" width="1" height="1"></svg>
     </div>
+    <div id="marquee" hidden></div>
     <div id="hint">The flow starts at <b>Start</b> (required); <b>End</b> is optional</div>
     <div id="tools">
+      <button class="btn" id="btnGroup" disabled>Group</button>
       <button class="btn" id="btnFit" title="Zoom to fit the canvas">Fit</button>
       <button class="btn" id="btnLayout" title="Auto-arrange the nodes">Arrange</button>
       <button class="btn" id="btnMotion" aria-pressed="true">Motion</button>
@@ -151,6 +155,7 @@
 <script src="js/edges.js"></script>
 <script src="js/canvas.js"></script>
 <script src="js/toolbar.js"></script>
+<script src="js/groups.js"></script>
 <script src="js/arrange.js"></script>
 <script src="js/node-meta.js"></script>
 <script src="js/scopes.js"></script>

@@ -9,8 +9,9 @@ const setNameInput=()=>{ const n=curItem()?.name||''; $('#wfName').value=n; docu
 /** Build a workflow from saved data onto the canvas (replaces the current state) */
 function mountState(s){
   state={nodes:[],edges:s.edges||[],view:s.view||{x:0,y:0,k:1},seq:s.seq||1,counters:s.counters||{}};
-  layer.textContent=''; els.clear(); selected=null;
+  layer.textContent=''; els.clear(); selected=null; picked.clear();
   for(const n of s.nodes){ normalizeNode(n); state.nodes.push(n); mountNode(n); }
+  const gs=groupsIn(s.groups); if(gs.length) state.groups=gs;      // display-only frames (groups.js)
   fixPorts();
   const back=s[PREV_FMT] ? previousPathsBack(true) : 0;      // saved while a Switch put out { previous, matchedCase } (22 Dec 2026, a few minutes)
   for(const e of state.edges) if('routeY' in e){      // saved before return paths followed their Loop: an absolute height

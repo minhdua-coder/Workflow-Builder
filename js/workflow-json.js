@@ -156,7 +156,8 @@ function buildDefinition(){
     nodes:state.nodes.map(nodeToJson),
     edges:state.edges.map(e=>{ const h=edgeHandles(e);   // Switch: output-0, output-1… · Loop: body / completed / continue
       const ap=appearanceOut(e);
-      return {EdgeId:e.id, EdgeType:'balanced', SourceNodeId:e.from, TargetNodeId:e.to, SourceHandle:h.src, TargetHandle:h.tgt, ...(ap?{Appearance:ap}:{})}; })
+      return {EdgeId:e.id, EdgeType:'balanced', SourceNodeId:e.from, TargetNodeId:e.to, SourceHandle:h.src, TargetHandle:h.tgt, ...(ap?{Appearance:ap}:{})}; }),
+    ...(groupsOut().length ? {Groups:groupsOut()} : {})      // display only, left out when there are none (docs/groups.md)
   }};
 }
 
@@ -164,7 +165,7 @@ function importWorkflow(obj){
   const def=obj.workflowDefinition||obj;
   if(!Array.isArray(def.nodes)) throw new Error('no "nodes" array found');
   state={nodes:[],edges:[],view:{x:0,y:0,k:1},seq:1,counters:{}};
-  layer.textContent=''; els.clear(); selected=null;
+  layer.textContent=''; els.clear(); selected=null; picked.clear();
   const rev=Object.fromEntries(Object.entries(TYPES).map(([k,c])=>[c.nt,k]));
   rev.variable='setvar';      // accept nodeType "variable" as an alias of set_variable
   let missingPos=false, unknown=0;
@@ -177,6 +178,7 @@ function importWorkflow(obj){
     state.nodes.push(n); mountNode(n);
   }
   if(!state.nodes.some(n=>n.type==='start')) addNode('start',60,260);   // only Start is required
+  const gs=groupsIn(def.Groups??def.groups); if(gs.length) state.groups=gs;      // optional, display only; invalid entries are skipped
   const looks=[];      // [edge, Appearance] — applied once ports and loop bodies are known
   for(const e of def.edges||[]){
     const from=e.SourceNodeId??e.sourceNodeId, to=e.TargetNodeId??e.targetNodeId;

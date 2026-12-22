@@ -48,6 +48,7 @@ function fit(){
   if(!state.nodes.length) return;
   const xs=state.nodes.flatMap(n=>[n.x,n.x+sizeOf(n).w]), ys=state.nodes.flatMap(n=>[n.y,n.y+sizeOf(n).h+(n.type==='loop'?0:LABEL_ROOM-8)]);
   for(const e of state.edges){ const s=byId(e.from), d=byId(e.to); if(s&&d&&(e.points||e.route||e.lane||isRet(e))){ const g=edgeGeom(e,s,d); (g.poly||(g.lane||g.pts).map(p=>[p.x,p.y])).forEach(([x,y])=>{ xs.push(x); ys.push(y); }); } }      // keep bends in view
+  for(const g of groups()){ const b=groupBox(g); if(b){ xs.push(b.x,b.x+b.w); ys.push(b.y,b.y+b.h); } }      // and the group frames
   const minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);
   const r=canvas.getBoundingClientRect(), pad=70;
   const k=Math.min(1.2,Math.max(.15,Math.min((r.width-pad*2)/(maxX-minX),(r.height-pad*2)/(maxY-minY))));

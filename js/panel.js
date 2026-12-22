@@ -388,6 +388,7 @@ function renameNode(oldId,newId){
   const refs=renameNodeRefs(oldId,newId);      // nodes.<old>.x → nodes.<new>.x everywhere
   state.edges.forEach(e=>{ if(e.from===oldId) e.from=newId; if(e.to===oldId) e.to=newId; });
   state.nodes.forEach(x=>{ if(x.type==='loop') x.meta.bodyNodeIds=x.meta.bodyNodeIds.map(b=>b===oldId?newId:b); });
+  renameInGroups(oldId,newId);
   const el=els.get(oldId); els.delete(oldId); els.set(newId,el); el.dataset.id=newId;
   selected={kind:'node',id:newId}; panelId=newId;
   save(); renderEdges(); buildPanel(n);

@@ -438,3 +438,29 @@ body.tab-agents .wf-only{display:none !important}
 #panel details.scp-node{border:0; padding:1px 0}
 .scp-node>summary{cursor:pointer; font-size:12px; margin:3px 0}
 .scp-node>summary code{color:#7c3aed}
+
+/* ---------- Groups: a named frame around some nodes, display only (js/groups.js, docs/groups.md) ---------- */
+#groups{position:absolute; left:0; top:0}
+#groups.animating .ngroup{transition:left .45s ease, top .45s ease, width .45s ease, height .45s ease}
+.ngroup{
+  --g:#666e75;
+  position:absolute; border:1.5px dashed color-mix(in srgb, var(--g) 55%, transparent); border-radius:18px;
+  background:color-mix(in srgb, var(--g) 6%, transparent); cursor:grab;
+}
+.ngroup:hover{border-style:solid}
+.ngroup.selected{border:2px solid var(--g); box-shadow:0 0 0 4px color-mix(in srgb, var(--g) 16%, transparent)}
+.ngroup.dragging{cursor:grabbing}
+.ngroup-head{position:absolute; left:10px; right:10px; top:5px; height:22px; display:flex; align-items:center; gap:6px;
+  font-size:12.5px; font-weight:650; color:var(--g); white-space:nowrap}
+.ngroup-name{overflow:hidden; text-overflow:ellipsis; min-width:0; cursor:text}
+.ngroup-color{width:12px; height:12px; flex:none; border-radius:50%; border:2px solid #fff; box-shadow:0 0 0 1px var(--g); background:var(--g); padding:0; cursor:pointer}
+.ngroup-btn{display:none; flex:none; font:inherit; font-size:11px; font-weight:500; padding:1px 7px; border-radius:6px;
+  border:1px solid var(--line); background:#fff; color:var(--muted); cursor:pointer}
+.ngroup-btn[data-act=rename]{margin-left:auto}
+.ngroup-btn:hover{color:var(--text); border-color:var(--g)}
+.ngroup:hover .ngroup-btn, .ngroup.selected .ngroup-btn{display:inline-block}
+.ngroup-input{font:inherit; font-size:12.5px; font-weight:650; color:var(--text); min-width:0; width:200px; max-width:100%;
+  border:1px solid var(--g); border-radius:6px; padding:1px 6px; background:#fff; user-select:text; -webkit-user-select:text}
+.node.picked{border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent), 0 8px 20px -8px rgba(51,61,71,.3)}
+#marquee{position:absolute; z-index:6; border:1px dashed var(--accent); background:color-mix(in srgb, var(--accent) 7%, transparent); pointer-events:none}
+#marquee[hidden]{display:none}

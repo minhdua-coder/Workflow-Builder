@@ -5,7 +5,7 @@ let pendingFocus=null;      // {id, idx}: after connecting from a Switch, the pa
 canvas.addEventListener('pointerdown', ev=>{
   if(ev.button!==0 || ed) return;             // ed: a second finger must not start anything while an edge is being dragged
   const t=ev.target;
-  if(t.closest('#edgeBar')) return;
+  if(t.closest('#edgeBar') || t.closest('#tools')) return;      // the buttons at the bottom right (Group, Fit, …) keep the selection
 
   // 1) start connecting from a dot
   const port=t.closest('.port');
@@ -34,13 +34,18 @@ canvas.addEventListener('pointerdown', ev=>{
   const nodeEl=t.closest('.node');
   if(nodeEl){
     const n=byId(nodeEl.dataset.id), w=toWorld(ev.clientX,ev.clientY);
+    if(ev.shiftKey||ev.ctrlKey||ev.metaKey){ togglePick(n.id); ev.preventDefault(); return; }     // Shift / Ctrl / Cmd + click: select several nodes (groups.js)
+    const many=picked.has(n.id) && picked.size>1;     // dragging one of several picked nodes moves them all
+    if(!many) picked.clear();
     drag={id:n.id, ox:w.x-n.x, oy:w.y-n.y, sx:ev.clientX, sy:ev.clientY, moved:false};
+    if(many) Object.assign(drag,{wx:w.x, wy:w.y, multi:[...picked].map(byId).filter(Boolean).map(m=>({n:m,x:m.x,y:m.y}))});
     nodeEl.classList.add('dragging');
     select({kind:'node',id:n.id},'keep');          // the panel only changes on release without dragging (see pointerup)
     ev.preventDefault(); return;
   }
   // 4) handles of the selected edge / select an edge / drag the line to bend it
   const eh=t.closest('[data-eh]'), se=selEdge();
+  if(eh || t.closest('[data-case-edge]') || t.closest('[data-edge]')) picked.clear();      // an edge is clicked: the picked nodes are let go
   if(eh && eh.dataset.eid){      // an end handle of the edge under the mouse: select that edge and drag its end
     const id=eh.dataset.eid; hoverEdge=null;
     select({kind:'edge',id}); placeEdgeBar(ev.clientY);
@@ -57,7 +62,13 @@ canvas.addEventListener('pointerdown', ev=>{
     ev.preventDefault(); return;
   }
 
-  // 5) background: deselect + drag to pan
+  // 5) a group frame: select it and drag it with its nodes (groups.js) · Shift / Ctrl / Cmd + drag on the background or a frame: a box that picks nodes
+  const gel=t.closest('.ngroup');
+  if(gel && !ev.shiftKey && !ev.ctrlKey && !ev.metaKey && groupPointerDown(ev,gel)) return;
+  if(ev.shiftKey||ev.ctrlKey||ev.metaKey){ startMarquee(ev); return; }
+
+  // 6) background: deselect + drag to pan
+  picked.clear();
   select(null);
   pan={sx:ev.clientX, sy:ev.clientY, vx:state.view.x, vy:state.view.y};
   canvas.classList.add('panning');
@@ -70,9 +81,12 @@ window.addEventListener('pointermove', ev=>{
       if(Math.hypot(ev.clientX-drag.sx,ev.clientY-drag.sy)<4) return;   // threshold: a small hand tremor while clicking does not count as a drag
       drag.moved=true; hidePanel();                                     // started dragging a node → hide the panel so it stays out of the way
     }
+    if(drag.multi){ dragMany(ev); return; }
     const n=byId(drag.id), w=toWorld(ev.clientX,ev.clientY);
     n.x=Math.round(w.x-drag.ox); n.y=Math.round(w.y-drag.oy);
     placeNode(n); renderEdges();
+  } else if(mq){
+    moveMarquee(ev);
   } else if(conn){
     updatePreview(ev);
   } else if(pan){
@@ -84,10 +98,12 @@ window.addEventListener('pointercancel', ev=>{ if(ed && ev.pointerId===ed.pid) e
 window.addEventListener('pointerup', ev=>{
   if(ed){ if(ev.pointerId===ed.pid) edgeDragEnd(ev); return; }
   if(drag){
-    els.get(drag.id)?.classList.remove('dragging');
-    if(drag.moved) save(); else renderPanel();     // click (no drag) on a node → open the config panel
+    els.get(drag.id)?.classList.remove('dragging'); groupEls.get(drag.group)?.classList.remove('dragging');
+    if(drag.moved) save();
+    else if(!drag.group){ if(drag.multi){ picked.clear(); renderGroups(); } renderPanel(); }     // click (no drag) on a node → open the config panel
     drag=null;
   }
+  if(mq) endMarquee();
   if(conn){ finishConnect(ev); }
   if(pan){ pan=null; canvas.classList.remove('panning'); save(true); }
 });
@@ -226,7 +242,15 @@ window.addEventListener('keydown', ev=>{
   }
   const typing = ev.target.closest && ev.target.closest('input,textarea,select,[contenteditable]');
   if(typing){ if(ev.key==='Escape') ev.target.blur(); return; }   // typing in the panel: do not delete the node
+  if(groupKeys(ev)) return;                                       // Ctrl+G, Ctrl+Shift+G, Ctrl+A (groups.js)
+  if((ev.key==='Delete'||ev.key==='Backspace') && picked.size && !ed && !drag){      // several picked nodes: delete them all, as one undo step
+    const ids=[...picked], keepStart=ids.some(i=>byId(i)?.type==='start');
+    picked.clear(); ids.forEach(removeNode);
+    if(keepStart) toast('Start cannot be deleted');
+    return;
+  }
   if((ev.key==='Delete'||ev.key==='Backspace') && selected && !ed){      // not while an edge is being dragged
+    if(selected.kind==='group') return ungroup(selected.id);       // a frame: only the frame goes, the nodes stay
     if(selected.kind==='node'){
       const n=byId(selected.id);
       if(n && n.type==='start') return toast('Start cannot be deleted');
@@ -238,5 +262,5 @@ window.addEventListener('keydown', ev=>{
     if(selected && selected.kind==='node') duplicateNode(selected.id);
     return;
   }
-  if(ev.key==='Escape') select(null);
+  if(ev.key==='Escape'){ picked.clear(); select(null); }
 });
