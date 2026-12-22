@@ -168,6 +168,7 @@ body.segdrag, body.segdrag *{cursor:var(--segcur) !important}
 .node.t-start{border-radius:32px 14px 14px 32px}
 .node.t-end{border-radius:14px 32px 32px 14px}
 .node.ctx-src{border-color:#2563eb; box-shadow:0 0 0 4px rgba(37,99,235,.22)}
+.node.node-src{border-color:#7c3aed; border-style:dotted; box-shadow:0 0 0 4px rgba(124,58,237,.18)}
 .node.glob-src{border-color:#b45309; border-style:dashed; box-shadow:0 0 0 4px rgba(180,83,9,.16)}
 .scp-head{display:flex; align-items:center; gap:8px; margin:10px 0 4px; font-size:12px; color:var(--muted)}
 .scp-badge{color:#fff; font-weight:700; font-size:11px; padding:2px 8px; border-radius:99px}
@@ -426,3 +427,6 @@ body.tab-agents .wf-only{display:none !important}
   aside{width:150px} .pal-item small{display:none} #hint{display:none}
   #panel{width:min(360px,86vw)}
 }
+
+.scp-node>summary{cursor:pointer; font-size:12px; margin:3px 0}
+.scp-node>summary code{color:#7c3aed}

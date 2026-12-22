@@ -99,7 +99,7 @@ The `context` of the first node of a branch has exactly **two keys**, the same s
 
 A branch runs only when it has items, so the list is never empty and `firstItem` always holds an item: `context.firstItem.id` needs no check for `null`, unlike after a Filter.
 
-The context that the node received is **not** passed on (unlike Switch). A value that the branches need, such as a policy number, has to be in `global` before the split (Start input or `globalOutputs`).
+The context that the node received is **not** passed on (unlike Switch). A value that the branches need, such as a policy number, has to be in `global` before the split (Start input or `globalOutputs`), or is read from the node that holds it: `nodes.<nodeId>.policyNumber` ([node-references.md](node-references.md)).
 
 ### Example
 Context the node above receives:

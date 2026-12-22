@@ -61,7 +61,7 @@ The `context` of the next node has exactly **one key per entry of `inputs`**, al
 * Edge straight from a Conditional Split: `{ "items": […], "firstItem": … }` of that output.
 * Edge straight from a Switch: the context the Switch passes on, with `matchedCase`.
 * Edge from the `completed` output of a Loop: `{ "results": […] }`.
-* Only the **last** node of a branch is in the output. Earlier results of the branch are gone, as everywhere else, unless they were exported with `globalOutputs`.
+* Only the **last** node of a branch is in the output. Earlier results of the branch can still be read by `nodeId` (`nodes.<nodeId>.<field>`, [node-references.md](node-references.md)), or exported with `globalOutputs`.
 
 ### Example
 `conditional-split-1` found items for `output-0` and `default`, none for `output-1`. So `http-1` did not run. The next node receives:

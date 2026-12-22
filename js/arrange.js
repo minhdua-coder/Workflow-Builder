@@ -245,7 +245,7 @@ function importFromObject(obj, name){
   if(!obj || !Array.isArray((obj.workflowDefinition||obj).nodes)) throw new Error('no "nodes" array found');
   newWorkflow(name || undefined);
   const r=importWorkflow(obj); histReset();      // the import opens as a new workflow, so its history starts here
-  toast(`✓ Imported as new workflow "${curItem().name}"\n${state.nodes.length} nodes, ${state.edges.length} edges`+(r.unknown?`\n(${r.unknown} node(s) with an unknown nodeType → converted to Tool)`:'')+(r.synced?`\n(outputSchema of ${r.synced} Agent node(s) updated from the Agents tab)`:''),'ok');
+  toast(`✓ Imported as new workflow "${curItem().name}"\n${state.nodes.length} nodes, ${state.edges.length} edges`+(r.unknown?`\n(${r.unknown} node(s) with an unknown nodeType → converted to Tool)`:'')+(r.synced?`\n(outputSchema of ${r.synced} Agent node(s) updated from the Agents tab)`:'')+(r.back?`\n(${backNote(r.back)})`:''),'ok');
 }
 let impMode='workflow';
 const openImp=(mode)=>{

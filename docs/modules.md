@@ -28,6 +28,7 @@ docs/               specs for the backend and notes on behaviour
 | `arrange.js` | Arrange with ELK (`planLayout`, `runElk`, `setLanes`), Validate, Reset, the Export and Import dialogs |
 | `node-meta.js` | Node metadata: defaults, conditions, cases, aliases, mappings, schemas, and the checks Validate runs on them |
 | `scopes.js` | Data scopes: what each node receives and produces (`contextAt`, `outputOf`, `varsAt`), the Data scopes panel |
+| `node-refs.js` | Node references `nodes.<nodeId>.<field>`: what each node's output is for a later node (`nodeOutputFor`), Validate, suggestions, rename, the nodes section of the Data scopes panel, and the way back from the short-lived `previous` format (docs/node-references.md) |
 | `workflow-json.js` | The exported format: `nodeToJson`, `buildDefinition`, `importWorkflow`, edge `Appearance` |
 | `panel.js` | The config panel of a node, its editors and the per-node JSON editor |
 | `autocomplete.js` | Variable suggestions in `{{ }}` and in variable fields |

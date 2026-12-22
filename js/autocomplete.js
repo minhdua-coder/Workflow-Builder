@@ -2,23 +2,26 @@
  * Fields of the node panel opt in with data-ac:
  *   tpl  — text with placeholders (HTTP url, header values, body): suggests inside {{ … }} and inserts {{scope:name}}
  *   path — the field itself is one variable: suggests right away and inserts scope.name ({{ … }} works in it too)
+ *   Both also suggest nodes.<nodeId>. (every node that runs before this one) and then the fields of that node's output (js/node-refs.js)
  *   own  — a path in this node's own output (globalOutputs.sourcePath) · item — the current item by its alias, or a field of it (conditions of Filter / Conditional Split) */
 const acPop=h('div',{id:'acPop',role:'listbox'}); acPop.hidden=true; document.body.append(acPop);
 let ac=null;            // open popup: {el, items, on, picked, from, to}
 let acMute=false;       // true while a picked value is being inserted
-const AC_COLOR={global:'#b45309', context:'#2563eb', secret:'#666e75', '':'#666e75'};
+const AC_COLOR={global:'#b45309', context:'#2563eb', nodes:'#7c3aed', secret:'#666e75', '':'#666e75'};
 function acClose(){
   if(ac) ac.el.removeAttribute('aria-activedescendant');
   ac=null; acPop.hidden=true;
 }
 /** Filter + rank variables for what was typed: "", "pol", "global.pol", "input:pol" … → [{v, scope}] */
 function acMatch(vars,typed){
-  const q=lc(typed), m=/^(global|input|context|secret)\s*[:.]\s*(.*)$/.exec(q), scope=m&&m[1], rest=m?m[2]:q;
+  const q=lc(typed), m=/^(global|input|context|nodes|secret)\s*[:.]\s*(.*)$/.exec(q), scope=m&&m[1], rest=m?m[2]:q;
+  const deep=rest.includes('.'), base=rest.slice(0,rest.lastIndexOf('.')+1);      // nodes scope: node names first; after "<nodeId>." the next level of its output
   const alias=scope==='input' || (!m && q.length>1 && 'input'.startsWith(q));      // input.x = global.x
   const list=[];
   for(const v of vars) for(const sc of (alias && v.scope==='global' ? (scope?['input']:['input','global']) : [v.scope])){
     if(scope && sc!==scope) continue;
     const p=lc(v.path), last=p.split('.').pop();
+    if(sc==='nodes' && (deep ? v.node || !p.startsWith(base) || p.slice(base.length).includes('.') : !v.node)) continue;
     const rank = !rest ? 0 : p && p.startsWith(rest) ? 0 : p && last.startsWith(rest) ? 1 : !m && sc && sc.startsWith(rest) ? 2 : rest.length>1 && p.includes(rest) ? 3 : -1;
     if(rank>=0 && (v.path || !m)) list.push({v,scope:sc,rank});
   }
@@ -30,12 +33,12 @@ function acAt(el,force){
   if(!n || caret==null || caret!==el.selectionEnd) return null;
   const open=(mode==='tpl'||mode==='path') && /\{\{(\s*)([\w.:\-]*(?:\s*[:.]\s*[\w.\-]*)?)$/.exec(val.slice(0,caret));
   if(open){
-    const typed=open[2], sepM=/^(?:global|context)\s*([:.])/i.exec(typed), sep=sepM?sepM[1]:':';
+    const typed=open[2], sepM=/^(?:global|context|nodes)\s*([:.])/i.exec(typed), sep=sepM?sepM[1]:':';
     const tail=/^[\w.:\-]*\s*\}\}/.exec(val.slice(caret));       // the rest of a placeholder that is already closed gets replaced
     const vars=[...acVars(n), {scope:'secret',path:'',type:'',from:'a secret kept by the backend — type its name'}];
     const items=acMatch(vars,typed).map(({v,scope})=>{
-      const s=scope==='global'||scope==='context' ? sep : ':', more=!v.path;
-      return {text:scope+s+v.path+(more?'':'}}'), label:scope+s+(v.path||'…'), type:v.type, from:v.from, color:AC_COLOR[v.scope], more};
+      const s=scope==='global'||scope==='context'||scope==='nodes' ? sep : ':', more=v.more||!v.path;
+      return {text:scope+s+v.path+(v.node?'.':'')+(more?'':'}}'), label:scope+s+(v.path||'…')+(v.path.endsWith('.')?'…':''), type:v.type, from:v.from, color:AC_COLOR[v.scope], more};
     });
     return {items, from:caret-typed.length, to:caret+(tail?tail[0].length:0), auto:true};
   }
@@ -49,7 +52,7 @@ function acAt(el,force){
   if(mode==='path' && n.type==='tool') vars.push({scope:'context',path:'',whole:true,type:'',from:'the whole output of the previous node'});
   const q=force ? '' : typed.trim();
   const items=acMatch(vars,q).map(({v,scope})=>v.whole ? {text:'context',label:'context',type:'',from:v.from,color:AC_COLOR.context}
-    : {text:(scope?scope+'.':'')+v.path, label:(scope?scope+'.':'')+(v.path||'…'), type:v.type, from:v.from, color:AC_COLOR[v.scope], more:!v.path});
+    : {text:(scope?scope+'.':'')+v.path+(v.node?'.':''), label:(scope?scope+'.':'')+(v.path||'…')+(v.path.endsWith('.')?'…':''), type:v.type, from:v.from, color:AC_COLOR[v.scope], more:v.more||!v.path});
   const full=lc(val.slice(lead.length)), exact=['context','global'].includes(full) || items.some(i=>!i.more && lc(i.text)===full);
   if(!force && items.length===1 && exact) return null;            // already complete
   return {items, from:lead.length, to:val.length, auto:!!q && !exact};

@@ -6,6 +6,7 @@
  *            A Switch is the exception: it passes the context it received on unchanged and adds one key, matchedCase {label, value, isDefault}.
  *            Conditional Split gives each branch its own context: only the items of that branch.
  *            Merge joins branches: context.<alias> = the output of that branch, null when it did not run.
+ *  nodes   — the output of any node that runs before the current one, by nodeId: nodes.<nodeId>.<field> (js/node-refs.js, docs/node-references.md).
  *  JSONPath is only path syntax. Loop passes the current item / index through context; the itemAlias of Filter / Conditional Split is no separate scope (it exists only in their conditions: item.status). */
 const GLOBAL_OUT_TYPES=['http','setvar'];     // nodes known to accept globalOutputs (HTTP, Set Variable)
 const RESERVED_GLOBAL=['executionId'];
@@ -36,8 +37,10 @@ function globalNamesAt(n){
 /** output keys of the single node right before n: {from, keys, closed} (closed = a key outside the list cannot exist) or null when unknown */
 function contextAt(n,seen=[]){
   const ps=prevOf(n);
-  if(ps.length!==1) return null;
-  const q=ps[0];
+  return ps.length!==1 ? null : outKeys(ps[0],n,seen);
+}
+/** output keys node q hands to the next node n: {from, keys, closed} */
+function outKeys(q,n,seen=[]){
   if(q.type==='switch'){      // passes its own context on + matchedCase (`seen` stops at a ring of Switches)
     const c=seen.includes(q) ? null : contextAt(q,[...seen,q]);
     return {from:q, keys:[...(c?c.keys:[]).filter(k=>!isMatchedCase(k)), MATCHED_CASE], closed:!!c && c.closed};
@@ -59,19 +62,21 @@ function refsIn(text){
   t.replace(/(?<![\w.$:])(global|input|context)\.([A-Za-z_][\w-]*)/g,(m,sc,nm)=>{ out.push({scope:sc==='context'?'context':'global', name:nm}); return m; });
   return out;
 }
-/** every text of a node that can hold a reference */
-function refTexts(n){
-  const m=n.meta;
+/** every text of a node that can hold a reference, as [object, key] (so that it can be rewritten: renameNodeRefs, previousPathsBack) */
+function refSlots(n){
+  const m=n.meta, of=(list,k)=>list.map(x=>[x,k]);
   switch(n.type){
-    case 'http'  : return [m.url, m.body, ...m.headers.map(x=>x.value), ...m.queryBindings.map(x=>x.value)];
-    case 'agent' : return [...m.promptPaths, ...m.filePaths].map(p=>p.path);
-    case 'tool'  : return m.argumentBindings.map(x=>x.value);
-    case 'setvar': return m.mappings.filter(v=>v.source!=='literal').map(v=>v.sourcePath);
-    case 'loop'  : case 'filter': case 'split': return [m.collectionPath];
-    case 'switch': return [m.expressionPath];
+    case 'http'  : return [[m,'url'], [m,'body'], ...of(m.headers,'value'), ...of(m.queryBindings,'value')];
+    case 'agent' : return of([...m.promptPaths, ...m.filePaths],'path');
+    case 'tool'  : return of(m.argumentBindings,'value');
+    case 'setvar': return of(m.mappings.filter(v=>v.source!=='literal'),'sourcePath');
+    case 'loop'  : case 'filter': case 'split': return [[m,'collectionPath']];
+    case 'switch': return [[m,'expressionPath']];
     default      : return [];
   }
 }
+/** every text of a node that can hold a reference */
+const refTexts=n=>refSlots(n).map(([o,k])=>o[k]);
 /** Reference / globalOutputs problems of the whole workflow: [{n, msg}] */
 function scopeIssues(){
   const out=[], reserved=new Set([...RESERVED_GLOBAL,...startFieldNames()].map(lc));
@@ -85,6 +90,7 @@ function scopeIssues(){
       if(r.scope==='context' && cx && cx.closed && !cx.keys.some(k=>lc(k)===lc(r.name)))
         out.push({n,msg:`reads context.${r.name}, which is not in the output of the previous node "${cx.from.name}" (${cx.keys.join(', ')||'no fields'})`});
     }
+    nodeRefIssues(n).forEach(msg=>out.push({n,msg}));
     if(n.type==='switch') for(const q of prevOf(n)) if(outputOf(q,n).fields.some(f=>isMatchedCase(f.name) && !f.bySwitch))
       out.push({n,msg:`adds ${MATCHED_CASE} to the context, which replaces the field "${MATCHED_CASE}" in the output of "${q.name}" — rename that field to keep it`});
     const go=(n.meta.globalOutputs||[]).filter(o=>o.name.trim());
@@ -200,10 +206,10 @@ function scopeInfo(n,seen=[]){
   const preds=prevOf(n);
   return {globals:[...globals].map(([name,v])=>({name,...v})), ctx:preds.map(q=>({from:q, ...outputOf(q,n,seen)}))};
 }
-/** Variables node n can read, each once, for the autocomplete. See varsAt. */
+/** Variables node n can read, each once, for the autocomplete: varsAt + the nodes scope (nodeVars). */
 function acVars(n){
   const seen=new Set();
-  return varsAt(n).filter(v=>{ const k=v.scope+'.'+v.path; return !seen.has(k) && seen.add(k); });
+  return [...varsAt(n), ...nodeVars(n)].filter(v=>{ const k=v.scope+'.'+v.path; return !seen.has(k) && seen.add(k); });
 }
 /** Variables node n can read: [{scope, path, type, item (element type of an array, when known), from}], once per node they can come from. Children of objects are listed as a.b; children of an array are not (they need an index). */
 function varsAt(n,seen=[]){
@@ -219,6 +225,8 @@ function varsAt(n,seen=[]){
 }
 /** The list that collectionPath leads to: {item: element type or '', children: fields of one element}; null when it is not known to be a list */
 function sourceList(n,seen=[]){
+  const nm=/^(?:\$\.)?nodes\.([A-Za-z0-9_][\w-]*)\.(.+)$/i.exec(n.meta.collectionPath.trim());
+  if(nm) return nodeListAt(n,nm[1],nm[2].split('.'),[...seen,n]);
   const m=/^(?:\$\.)?(global|input|context)\.(.+)$/i.exec(n.meta.collectionPath.trim()); if(!m) return null;
   const scope=lc(m[1])==='context'?'context':'global', at=varsAt(n,seen).filter(v=>v.scope===scope), hits=at.filter(v=>v.path && lc(v.path)===lc(m[2]));
   if(!hits.length || !hits.every(v=>v.type==='array')) return null;
@@ -233,12 +241,13 @@ function acItemFields(n){
 }
 /** Outline the nodes the clicked node reads from: blue = context source (previous node, and through a Switch or Merge the nodes before it), orange dashed = nodes that export globals */
 function markScopes(n){
-  els.forEach(el=>el.classList.remove('ctx-src','glob-src'));
+  els.forEach(el=>el.classList.remove('ctx-src','glob-src','node-src'));
   if(!n || n.type==='start' || n.type==='end') return;
   const prev=new Set(prevOf(n).map(q=>q.id));
   prev.forEach(id=>{ const q=byId(id); if(q.type==='switch' || hasInputs(q)) prevOf(q).forEach(p=>p.id!==n.id && prev.add(p.id)); });      // a Set also visits what is added on the way
   prev.forEach(id=>els.get(id)&&els.get(id).classList.add('ctx-src'));
   ancestorsOf(n).filter(a=>(a.meta.globalOutputs||[]).some(o=>o.name.trim()) && !prev.has(a.id)).forEach(a=>els.get(a.id)&&els.get(a.id).classList.add('glob-src'));
+  refTexts(n).flatMap(nodeRefsIn).forEach(x=>{ const el=els.get(x.id); if(el && x.id!==n.id) el.classList.add('node-src'); });      // purple = read through nodes.<nodeId>
 }
 function copyPath(t){ copyText(t).then(ok=>toast(ok?`Copied ${t}`:`Select and copy: ${t}`,ok?'ok':'err')); }
 const scpRow=(path,type,note,color,indent=0)=>h('div',{class:'scp-row',title:'Click to copy '+path,style:`--k:${color};margin-left:${indent*14}px`,onclick:()=>copyPath(path)},
@@ -260,7 +269,7 @@ function fillScopes(d,n){
   const info=scopeInfo(n), G='#b45309', C='#2563eb', mg=hasInputs(n);      // a Merge reads nothing itself: show its result, as the next node sees it
   if(mg) info.ctx=[{from:n, ...outputOf(n,null)}];
   d.append(h('summary',{},mg ? 'Data scopes — what the next node can read' : 'Data scopes — what this node can read'),
-    h('small',{class:'note'},'UI help only — not part of the exported / imported JSON. Click a row to copy its path. The blue / orange outlines on the canvas show where the data comes from.'),
+    h('small',{class:'note'},'UI help only — not part of the exported / imported JSON. Click a row to copy its path. The blue / orange / purple outlines on the canvas show where the data comes from.'),
     h('div',{class:'scp-head'},h('span',{class:'scp-badge',style:`background:${G}`},'global'),h('span',{},'shared for the whole run · input.x = global.x')),
     ...info.globals.map(g=>scpRow('global.'+g.name,g.type,g.from,G)),
     h('div',{class:'scp-head'},h('span',{class:'scp-badge',style:`background:${C}`},'context'),
@@ -268,7 +277,8 @@ function fillScopes(d,n){
     ...(info.ctx.length ? info.ctx.flatMap(c=>[
         h('div',{class:'note',style:'margin:4px 0 2px'},h('b',{},c.from.name),` · ${TYPES[c.from.type].label} — ${c.note}`),
         ...treeRows(c.fields,'context.',0,C)])
-      : [h('small',{class:'note'},'No node leads here yet, so the context is empty.')]));
+      : [h('small',{class:'note'},'No node leads here yet, so the context is empty.')]),
+    ...nodeScopeRows(n));
 }
 /** globalOutputs editor: copies values of this node's output (context) into global for the nodes after it */
 function globalOutputsSec(m,open){

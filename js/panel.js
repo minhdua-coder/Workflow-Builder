@@ -114,6 +114,7 @@ function applyNodeJson(n,text){
   const md=full ? (j.metadata ?? {}) : j;
   if(!md || typeof md!=='object' || Array.isArray(md)) throw new Error('"metadata" must be an object');
   if(full && j.nodeId && j.nodeId!==n.id && byId(j.nodeId)) throw new Error(`nodeId "${j.nodeId}" already exists`);
+  if(full && j.nodeId && j.nodeId!==n.id && !NODE_ID_RE.test(j.nodeId)) throw new Error(`nodeId "${j.nodeId}" is not valid: use letters without accents, digits, _ and - (no spaces or dots)`);
   if((n.type==='filter' || n.type==='split') && aliasOf(md)!==aliasOf(n.meta))      // another itemAlias: conditions still written with the old one follow it
     for(const c of [md, ...(Array.isArray(md.cases)?md.cases:[])].flatMap(x=>Array.isArray(x?.conditions)?x.conditions:[])) if(typeof c?.path==='string') c.path=swapAlias(c.path,aliasOf(n.meta),aliasOf(md));
   const meta=metaFromJson(n.type,md,j);        // keys that are left out fall back to their defaults
@@ -384,11 +385,13 @@ const schemaEditor=(s,full)=>h('div',{},
 
 function renameNode(oldId,newId){
   const n=byId(oldId); n.id=newId;
+  const refs=renameNodeRefs(oldId,newId);      // nodes.<old>.x → nodes.<new>.x everywhere
   state.edges.forEach(e=>{ if(e.from===oldId) e.from=newId; if(e.to===oldId) e.to=newId; });
   state.nodes.forEach(x=>{ if(x.type==='loop') x.meta.bodyNodeIds=x.meta.bodyNodeIds.map(b=>b===oldId?newId:b); });
   const el=els.get(oldId); els.delete(oldId); els.set(newId,el); el.dataset.id=newId;
   selected={kind:'node',id:newId}; panelId=newId;
   save(); renderEdges(); buildPanel(n);
+  if(refs) toast(`nodeId "${oldId}" → "${newId}": ${refs} reference${refs>1?'s':''} (${NODES}.${newId}…) updated`,'ok');
 }
 
 function buildPanel(n){
@@ -403,10 +406,11 @@ function buildPanel(n){
     const v=idIn.value.trim();
     if(!v||v===n.id){ idIn.value=n.id; return; }
     if(byId(v)){ toast('nodeId "'+v+'" already exists','err'); idIn.value=n.id; return; }
+    if(!NODE_ID_RE.test(v)){ toast(`nodeId "${v}" is not valid: use letters without accents, digits, _ and - (no spaces or dots), so that ${NODES}.<nodeId> can read it`,'err'); idIn.value=n.id; return; }
     renameNode(n.id,v);
   });
   pbody.append(sec('General',[
-    lbl('nodeId',idIn,'Unique identifier — used in edges and bodyNodeIds'),
+    lbl('nodeId',idIn,`Unique identifier — used in edges, bodyNodeIds and by later nodes to read this node's output: ${NODES}.${n.id}.<field>. Renaming it updates those references.`),
     lbl('displayName',tin(n,'name')),
     h('div',{class:'grid2'},
       lbl('nodeCode',h('input',{type:'text',value:'workflow.'+cfg.nt,disabled:true})),
@@ -528,7 +532,7 @@ function buildPanel(n){
         sec('Output of each branch',[
           lbl('outputVariable',tin(m,'outputVariable',{ph:'items'}),'Field that holds the items of the branch, always a list — the first node of every branch reads it as context.<name>'),
           h('small',{class:'note'},'The output also has firstItem: the first item of the branch. A branch without items is skipped, so in a branch that runs the list has at least one item and context.firstItem.id can be read.'),
-          h('small',{class:'note'},'A branch gets only these two keys, not the rest of the context. Keep other values with globalOutputs on a node before this one and read them as global.<name>.'),
+          h('small',{class:'note'},'A branch gets only these two keys, not the rest of the context. Read a value from before the split by its node: nodes.<nodeId>.<field> (type nodes. for suggestions), or keep it with globalOutputs and read global.<name>.'),
           h('small',{class:'note'},'New node: the backend has to implement it first (docs/node-conditional-split.md).')]));
       break; }
 

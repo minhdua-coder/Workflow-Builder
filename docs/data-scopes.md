@@ -3,7 +3,7 @@
 Source: review of `WORKFLOW_NODE_REFERENCE.md:61-72`, `DataScope.cs` and the controller executor (`…ControllerExecutor.cs:270-273`).
 The conclusions come from reading the docs and code, **not from running a workflow**.
 
-There are **two** data scopes — `global` and `context`.
+There are **two** data scopes — `global` and `context` — plus `nodes.<nodeId>.<field>`, which reads the output of any earlier node by its `nodeId` ([node-references.md](node-references.md)).
 
 ```
 global.*  (= input.*)  : whole run; written by Start/trigger + globalOutputs (never inside a Loop body)
@@ -12,6 +12,7 @@ after a Switch         : context = the context the Switch received + matchedCase
 after a Cond. Split    : context = { items, firstItem } of that branch only          (new node, see node-conditional-split.md)
 after a Merge          : context = { <alias>: output of that branch, or null when it did not run }  (new node, see node-merge.md)
 loop body entry        : context = { currentItem, currentIndex, accumulator? }
+nodes.<nodeId>.*       : output of any node that ran before, by nodeId; kept for the whole run  (new, see node-references.md)
 ```
 
 | Scope | Contents | Lifetime | Written by |
@@ -27,7 +28,7 @@ loop body entry        : context = { currentItem, currentIndex, accumulator? }
 * **Switch** passes its context on and adds `matchedCase`; see [Switch output](#switch-output-matchedcase).
 * **Conditional Split** divides a list over its branches; the first node of a branch gets only the items of that branch plus `firstItem`, not the rest of the context. A branch without items is skipped. See [node-conditional-split.md](node-conditional-split.md).
 * **Merge** joins branches: it waits for every branch that runs, and the next node reads each result as `context.<alias>.<field>`. See [node-merge.md](node-merge.md).
-* Node output by id (`nodes.<id>.output`) does **not** exist yet; use `globalOutputs` to carry a value forward.
+* **Output of any earlier node** by its `nodeId`: `nodes.<nodeId>.<field>` in paths, `{{nodes:<nodeId>.<field>}}` in placeholders. Defined 22 Dec 2026, the backend still has to implement it; see [node-references.md](node-references.md). `globalOutputs` keeps working.
 
 ## Rules and errors
 * `globalOutputs` is not allowed in a Loop body.
@@ -425,7 +426,7 @@ The agent's `OutputSchema` is a JSON Schema and is only read, never changed. The
 If the agent's schema is not an object at the top level (for example a list), the node keeps its own fields and the panel says so.
 
 ## Placeholders (HTTP node only)
-`{{global:x}}`, `{{input:x}}`, `{{context:x}}`, `{{secret:x}}`; `{{global.x}}` and `{{context.x}}` also work, including in `url` (path and query only). There is no `{{item:..}}` placeholder.
+`{{global:x}}`, `{{input:x}}`, `{{context:x}}`, `{{nodes:<nodeId>.x}}`, `{{secret:x}}`; `{{global.x}}`, `{{context.x}}` and `{{nodes.<nodeId>.x}}` also work, including in `url` (path and query only). There is no `{{item:..}}` placeholder.
 
 ## What the builder checks (Validate, and a hint in the Export dialog)
 * `global.x` / `{{global:x}}` that no Start input field, `executionId` or earlier `globalOutputs` defines.
@@ -442,17 +443,19 @@ If the agent's schema is not an object at the top level (for example a list), th
   * a `path` that is itself a link (`https://…`) instead of the path of a variable;
   * a `path` whose type is known and cannot hold a link: `number`, `integer`, `boolean`, `object`, or a list of one of these or of lists. Text that is not a link cannot be recognised, and nothing is reported when the type is not known (HTTP or Tool output, `any`, a list without an item type).
 * Agent `outputSchema` (when it is on): `schemaId`, `version`, field names, duplicate fields, arrays without an item type, and an empty schema that does not allow additional fields.
+* `nodes.<nodeId>` references: an unknown `nodeId`, a node that does not run before this one, a node read from outside its Loop body, a node reading itself, a Conditional Split read where several of its branches lead, and a field that is not in a closed output. Details: [node-references.md](node-references.md#what-the-builder-does-ui-only).
 * Set Variable mappings without a `targetField`, with an invalid or duplicate `targetField`, or without a value.
 
 Open points: whether `literal` is the real key for constants, and whether other nodes (Agent, Tool, Filter) accept `globalOutputs`.
 
 ## Scope viewer in the builder (UI only)
-Clicking a node (except Start / End) shows **"Data scopes — what this node can read"** in its panel: the `global.*` names that exist at that point (executionId, Start input fields and defaults, `globalOutputs` of every earlier node) and the `context.*` fields of the node(s) right before it (Agent `outputSchema` when it is on, Set Variable mappings, Filter `outputVariable` and `firstItem`, Conditional Split the same two keys for the branch that leads here, Loop `currentItem` / `currentIndex` or `results`; HTTP / Tool outputs are unknown). After a Switch it shows the fields that reached the Switch plus `matchedCase`, and which case(s) lead to this node; when the Switch has an `isNull` case, the tested field is shown as `null` on that branch and without `null` on the others; when several nodes lead to the Switch, the fields of all of them. Click a row to copy its path. On the canvas the previous node is outlined blue (context source; after a Switch also the node before the Switch) and nodes that export globals are outlined orange/dashed. This is computed from the graph and is never written to or read from the exported / imported JSON.
+Clicking a node (except Start / End) shows **"Data scopes — what this node can read"** in its panel: the `global.*` names that exist at that point (executionId, Start input fields and defaults, `globalOutputs` of every earlier node) and the `context.*` fields of the node(s) right before it (Agent `outputSchema` when it is on, Set Variable mappings, Filter `outputVariable` and `firstItem`, Conditional Split the same two keys for the branch that leads here, Loop `currentItem` / `currentIndex` or `results`; HTTP / Tool outputs are unknown). After a Switch it shows the fields that reached the Switch plus `matchedCase`, and which case(s) lead to this node; when the Switch has an `isNull` case, the tested field is shown as `null` on that branch and without `null` on the others; when several nodes lead to the Switch, the fields of all of them. Below that, a **nodes** section lists every node that runs before this one, folded, with the fields of its output (`nodes.<nodeId>.<field>`). Click a row to copy its path. On the canvas the previous node is outlined blue (context source; after a Switch also the node before the Switch) nodes that export globals are outlined orange/dashed, and nodes read through `nodes.` are outlined purple/dotted. This is computed from the graph and is never written to or read from the exported / imported JSON.
 
 ## Variable autocomplete in the builder (UI only)
 * **Inside `{{ }}`** (HTTP `url`, header values, `body`, and the HTTP Node JSON editor): typing `{{` lists the variables the node can read; the pick is inserted as `{{global:x}}` / `{{context:x}}` and closed when needed. Typing `global.` keeps the dot form, `input:` lists the same names as `global`, and `secret:` only inserts the prefix (the builder does not know the secret names).
 * **Fields that are one variable**: `queryBindings`, `argumentBindings`, `promptPaths[].path`, `filePaths[].path`, `collectionPath` (Loop, Filter, Conditional Split), `expressionPath`, `mappings[].sourcePath`. The list opens when an empty field is focused or while typing, and inserts the plain path (`global.x`, `context.x`; a leading `$.` is kept). Literal constants get no suggestions.
 * `globalOutputs[].sourcePath` suggests the node's own fields (Set Variable only; HTTP responses are unknown). Filter and Conditional Split condition `path` suggests the alias itself and, when the list comes from a schema, the fields of one item (`item.status`). A name typed without the alias gets it when the field is left; a new `itemAlias` is written into the conditions right away.
+* **`nodes`**: typing `nodes.` (or `{{nodes:`) lists the nodes that run before this one, with their `displayName`; picking one inserts `nodes.<nodeId>.` and lists the fields of its output, one level at a time. See [node-references.md](node-references.md).
 * Keys: ↑ / ↓, Enter, Tab, Esc; Ctrl+Space (or ↓ in a one-line field) opens the list.
 * After a Filter or a branch of a Conditional Split, `context.firstItem` is suggested too. Its fields (`context.firstItem.id`) are listed when the item type of the filtered list is known: an Agent `outputSchema` or Start `inputSchema` array with `items`, also through a Switch or another Filter.
 * Children of objects are listed as `a.b`. Whether the backend resolves nested names in the colon form (`{{global:a.b}}`) has not been checked.

@@ -12,10 +12,12 @@ function mountState(s){
   layer.textContent=''; els.clear(); selected=null;
   for(const n of s.nodes){ normalizeNode(n); state.nodes.push(n); mountNode(n); }
   fixPorts();
+  const back=s[PREV_FMT] ? previousPathsBack(true) : 0;      // saved while a Switch put out { previous, matchedCase } (22 Dec 2026, a few minutes)
   for(const e of state.edges) if('routeY' in e){      // saved before return paths followed their Loop: an absolute height
     const l=byId(e.to); if(l && Number.isFinite(e.routeY)) e.run=Math.round(e.routeY-portPos(l,'in').y); delete e.routeY;
   }
   renderPanel(); applyView(); renderEdges();
+  if(back){ save(true); toast(backNote(back),'ok'); }
 }
 function activate(id){
   histStash();
