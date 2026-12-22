@@ -9,6 +9,7 @@ There are **two** data scopes — `global` and `context`.
 global.*  (= input.*)  : whole run; written by Start/trigger + globalOutputs (never inside a Loop body)
 context.* (default)    : output of the node right before; replaced after every node
 after a Switch         : context = the context the Switch received + matchedCase   (agreed target, see "Switch output")
+after a Cond. Split    : context = { items, firstItem } of that branch only          (new node, see node-conditional-split.md)
 loop body entry        : context = { currentItem, currentIndex, accumulator? }
 ```
 
@@ -23,6 +24,7 @@ loop body entry        : context = { currentItem, currentIndex, accumulator? }
 * **Loop** has no scope of its own. The first node of the body gets `context = { itemAlias, indexAlias, accumulator? }` (defaults `currentItem`, `currentIndex`); `global` is untouched. Output: `results[]`, plus `accumulator` for Reduce / DoUntil. Loops cannot be nested.
 * **Filter** uses the alias `item` only to evaluate its conditions. Its output is the filtered list plus `firstItem`; see [Filter output](#filter-output-limit-and-firstitem).
 * **Switch** passes its context on and adds `matchedCase`; see [Switch output](#switch-output-matchedcase).
+* **Conditional Split** divides a list over its branches; the first node of a branch gets only the items of that branch plus `firstItem`, not the rest of the context. See [node-conditional-split.md](node-conditional-split.md).
 * Node output by id (`nodes.<id>.output`) does **not** exist yet; use `globalOutputs` to carry a value forward.
 
 ## Rules and errors
@@ -347,6 +349,7 @@ If the agent's schema is not an object at the top level (for example a list), th
 * A Switch that receives a field called `matchedCase` from a node other than a Switch: the Switch replaces it.
 * `globalOutputs` inside a Loop body; names equal to `executionId` or a Start input field, the `input` prefix, duplicates, or a missing `sourcePath`.
 * Filter `limit` that is not a whole number of 1 or more, and an `outputVariable` named `firstItem` (it collides with the key for the first matching item; upper and lower case are treated as the same).
+* Conditional Split: no case at all, a case without a condition, a condition without a value (operators that need one), an empty `collectionPath` or `outputVariable`, and an `outputVariable` named `firstItem`. After it, `context.x` other than its two keys is reported.
 * Agent `promptPaths` entries without an `alias` or a `path`, and duplicate aliases.
 * Agent `filePaths`: the same checks, plus
   * an alias that is also used in `promptPaths`: the two lists share the names the prompt uses, so an alias should occur only once;
@@ -358,12 +361,12 @@ If the agent's schema is not an object at the top level (for example a list), th
 Open points: whether `literal` is the real key for constants, and whether other nodes (Agent, Tool, Filter) accept `globalOutputs`.
 
 ## Scope viewer in the builder (UI only)
-Clicking a node (except Start / End) shows **"Data scopes — what this node can read"** in its panel: the `global.*` names that exist at that point (executionId, Start input fields and defaults, `globalOutputs` of every earlier node) and the `context.*` fields of the node(s) right before it (Agent `outputSchema` when it is on, Set Variable mappings, Filter `outputVariable` and `firstItem`, Loop `currentItem` / `currentIndex` or `results`; HTTP / Tool outputs are unknown). After a Switch it shows the fields that reached the Switch plus `matchedCase`, and which case(s) lead to this node; when several nodes lead to the Switch, the fields of all of them. Click a row to copy its path. On the canvas the previous node is outlined blue (context source; after a Switch also the node before the Switch) and nodes that export globals are outlined orange/dashed. This is computed from the graph and is never written to or read from the exported / imported JSON.
+Clicking a node (except Start / End) shows **"Data scopes — what this node can read"** in its panel: the `global.*` names that exist at that point (executionId, Start input fields and defaults, `globalOutputs` of every earlier node) and the `context.*` fields of the node(s) right before it (Agent `outputSchema` when it is on, Set Variable mappings, Filter `outputVariable` and `firstItem`, Conditional Split the same two keys for the branch that leads here, Loop `currentItem` / `currentIndex` or `results`; HTTP / Tool outputs are unknown). After a Switch it shows the fields that reached the Switch plus `matchedCase`, and which case(s) lead to this node; when several nodes lead to the Switch, the fields of all of them. Click a row to copy its path. On the canvas the previous node is outlined blue (context source; after a Switch also the node before the Switch) and nodes that export globals are outlined orange/dashed. This is computed from the graph and is never written to or read from the exported / imported JSON.
 
 ## Variable autocomplete in the builder (UI only)
 * **Inside `{{ }}`** (HTTP `url`, header values, `body`, and the HTTP Node JSON editor): typing `{{` lists the variables the node can read; the pick is inserted as `{{global:x}}` / `{{context:x}}` and closed when needed. Typing `global.` keeps the dot form, `input:` lists the same names as `global`, and `secret:` only inserts the prefix (the builder does not know the secret names).
-* **Fields that are one variable**: `queryBindings`, `argumentBindings`, `promptPaths[].path`, `filePaths[].path`, `collectionPath` (Loop, Filter), `expressionPath`, `mappings[].sourcePath`. The list opens when an empty field is focused or while typing, and inserts the plain path (`global.x`, `context.x`; a leading `$.` is kept). Literal constants get no suggestions.
-* `globalOutputs[].sourcePath` suggests the node's own fields (Set Variable only; HTTP responses are unknown). Filter condition `path` suggests the fields of one element when the list comes from a schema.
+* **Fields that are one variable**: `queryBindings`, `argumentBindings`, `promptPaths[].path`, `filePaths[].path`, `collectionPath` (Loop, Filter, Conditional Split), `expressionPath`, `mappings[].sourcePath`. The list opens when an empty field is focused or while typing, and inserts the plain path (`global.x`, `context.x`; a leading `$.` is kept). Literal constants get no suggestions.
+* `globalOutputs[].sourcePath` suggests the node's own fields (Set Variable only; HTTP responses are unknown). Filter and Conditional Split condition `path` suggests the fields of one element when the list comes from a schema.
 * Keys: ↑ / ↓, Enter, Tab, Esc; Ctrl+Space (or ↓ in a one-line field) opens the list.
-* After a Filter, `context.firstItem` is suggested too. Its fields (`context.firstItem.id`) are listed when the item type of the filtered list is known: an Agent `outputSchema` or Start `inputSchema` array with `items`, also through a Switch or another Filter.
+* After a Filter or a branch of a Conditional Split, `context.firstItem` is suggested too. Its fields (`context.firstItem.id`) are listed when the item type of the filtered list is known: an Agent `outputSchema` or Start `inputSchema` array with `items`, also through a Switch or another Filter.
 * Children of objects are listed as `a.b`. Whether the backend resolves nested names in the colon form (`{{global:a.b}}`) has not been checked.

@@ -342,6 +342,8 @@
   .lrow{display:grid; gap:6px; margin-bottom:6px; align-items:center}
   .xbtn{width:26px; height:26px; padding:0; border:1px solid var(--line); border-radius:7px; background:#fff; color:var(--muted); cursor:pointer; font-size:14px; line-height:1}
   .xbtn:hover{background:var(--bad); border-color:var(--bad); color:#fff}
+  .xbtn.mv:hover{background:var(--ch-100); border-color:var(--ch-300); color:var(--text)}
+  .xbtn:disabled{opacity:.35; pointer-events:none}
   .addbtn{font:inherit; font-size:12px; padding:5px 10px; border:1px dashed #c4c9d8; border-radius:8px; background:transparent; color:var(--c); cursor:pointer; width:100%}
   .addbtn:hover{background:color-mix(in srgb, var(--c) 8%, #fff); border-color:var(--c)}
   .fcard{border:1px solid var(--line); border-radius:10px; padding:8px; margin-bottom:8px; background:#fafbfe}
@@ -554,18 +556,24 @@
   // Loop (ForEach) is a container: it has its own size; nodes in bodyNodeIds sit inside the frame
   const LABEL_ROOM = 44;      // room for the label under a node
   const PORT_STEP = 22;       // vertical gap between the Switch output dots
-  /** Switch: output dots in order = connected ports (with an edge) + 1 empty dot to connect more + the fixed "default" dot (port 'default'). */
+  /** Switch and Conditional Split share their outputs: meta.cases[i] ↔ the edge from dot i (SourceHandle output-i) + the fixed "default" dot.
+   *  Switch sends the whole run into one branch; Conditional Split divides a list, so several branches can get items in the same run. */
+  const hasCases = n => !!n && (n.type==='switch' || n.type==='split');
+  const newCase = n => n.type==='split' ? {label:'', matchMode:'all', conditions:[newCondition()]} : {label:'',value:''};
+  /** Output dots in order = connected ports (with an edge) + 1 empty dot to connect more + the fixed "default" dot (port 'default').
+   *  Conditional Split also shows a dot for every case that is not connected yet. */
   function switchSlots(n){
     const used=[...new Set(state.edges.filter(e=>e.from===n.id && Number.isInteger(e.port)).map(e=>e.port))];
+    if(n.type==='split') n.meta.cases.forEach((c,i)=>{ if(!used.includes(i)) used.push(i); });
     let p=0; while(used.includes(p)) p++;                 // empty dot = the smallest port (case) that has no edge yet
     return [...[...used,p].sort((a,b)=>a-b),'default'];   // the "default" dot is always the last one and never goes away
   }
   const nextPort = n => { const used=new Set(state.edges.filter(e=>e.from===n.id && Number.isInteger(e.port)).map(e=>e.port)); let p=0; while(used.has(p)) p++; return p; };
-  const blankCase = c => !c || (!String(c.label??'').trim() && !String(c.value??'').trim());
+  const blankCase = c => !c || (!String(c.label??'').trim() && !String(c.value??'').trim() && !(c.conditions||[]).some(filledCondition));
   /** Edge i ↔ case i (SourceHandle output-i). Make sure every port in use has a case. */
   function ensureCases(n){
     const mx=Math.max(-1,...state.edges.filter(e=>e.from===n.id && Number.isInteger(e.port)).map(e=>e.port));
-    while(n.meta.cases.length<=mx) n.meta.cases.push({label:'',value:''});
+    while(n.meta.cases.length<=mx) n.meta.cases.push(newCase(n));
   }
   /** Drop blank trailing cases that no edge uses any more (after an edge / target node is removed). */
   function trimCases(n){
@@ -579,7 +587,14 @@
     n.meta.cases.splice(i,1);
     renderEdges(); save();
   }
-  const sizeOf = n => ({w:NODE_W, h: n && n.type==='switch' ? Math.max(NODE_H, switchSlots(n).length*PORT_STEP+20) : NODE_H});
+  /** Conditional Split: move case i one place up or down. An item goes to the first case that matches, so the order counts; each edge stays with its case. */
+  function moveCase(n,i,j){
+    const cs=n.meta.cases; if(!cs[i] || !cs[j]) return;
+    [cs[i],cs[j]]=[cs[j],cs[i]];
+    state.edges.forEach(e=>{ if(e.from===n.id) e.port = e.port===i ? j : e.port===j ? i : e.port; });
+    renderEdges(); save();
+  }
+  const sizeOf = n => ({w:NODE_W, h: hasCases(n) ? Math.max(NODE_H, switchSlots(n).length*PORT_STEP+20) : NODE_H});
   const widthOf = n => sizeOf(n).w;
   const STORE = 'workflow-builder-v1';          // legacy key (single workflow) — only used to migrate data into the library
   const LIB_KEY = 'workflow-builder-lib-v1';    // multi-workflow library
@@ -594,6 +609,7 @@
     setvar: svgIcon('<path d="M4 20l1-4.2L16.3 4.5a2.1 2.1 0 0 1 3 3L8 18.8z"/><path d="M14.5 6.3l3.2 3.2"/>'),
     loop  : svgIcon('<path d="M20 11a8 8 0 0 0-14-4.5L4 8.5"/><path d="M4 4v4.5h4.5"/><path d="M4 13a8 8 0 0 0 14 4.5l2-2"/><path d="M20 20v-4.5h-4.5"/>'),
     switch: svgIcon('<path d="M3 12h4.5"/><path d="M7.5 12c3.5 0 3-6 7.5-6H20"/><path d="M7.5 12c3.5 0 3 6 7.5 6H20"/><path d="M17.5 3.5 20 6l-2.5 2.5M17.5 15.5 20 18l-2.5 2.5"/>'),
+    split : svgIcon('<path d="M3 6h3.5M3 12h3.5M3 18h3.5"/><path d="M10 12h2.5c2.5 0 2-6 4.5-6h3.5M12.5 12h8M12.5 12c2.5 0 2 6 4.5 6h3.5"/><path d="M18.5 4l2 2-2 2M18.5 10l2 2-2 2M18.5 16l2 2-2 2"/>'),
     filter: svgIcon('<path d="M3.5 5h17l-6.5 8v6.5l-4-2V13z"/>'),
     tool  : svgIcon('<path d="M14.7 6.3a4 4 0 0 0-5.3 5.1l-5.9 5.9a2 2 0 0 0 2.8 2.8l5.9-5.9a4 4 0 0 0 5.1-5.3l-2.5 2.5-2.4-.6-.6-2.4z"/>'),
   };
@@ -606,12 +622,13 @@
     setvar:{label:'Set Variable', sub:'Assign vars',    icon:ICONS.setvar, color:'#79736f'},
     loop  :{label:'Loop',         sub:'Iterate',        icon:ICONS.loop,   color:'#4645ab'},
     switch:{label:'Switch',       sub:'Branch',         icon:ICONS.switch, color:'#c64a67'},
+    split :{label:'Conditional Split', sub:'Split a list',  icon:ICONS.split,  color:'#a8483a'},
     filter:{label:'Filter',       sub:'Filter a list',  icon:ICONS.filter, color:'#7a5195'},
     tool  :{label:'Tool',         sub:'MCP tool',       icon:ICONS.tool,   color:'#666e75'},
   };
-  const PALETTE = ['http','agent','setvar','filter','loop','switch','tool','end'];   // a workflow can contain several End nodes
+  const PALETTE = ['http','agent','setvar','filter','loop','switch','split','tool','end'];   // a workflow can contain several End nodes
   // nodeType trong JSON (nodeCode = "workflow." + nodeType)
-  const NODE_TYPE = {start:'start', end:'end', http:'http', agent:'agent', setvar:'set_variable', loop:'loop', switch:'switch', filter:'filter', tool:'mcp_tool'};
+  const NODE_TYPE = {start:'start', end:'end', http:'http', agent:'agent', setvar:'set_variable', loop:'loop', switch:'switch', split:'conditional_split', filter:'filter', tool:'mcp_tool'};
   for(const k in TYPES) TYPES[k].nt = NODE_TYPE[k];
 
   /* ===================== State ===================== */
@@ -646,7 +663,7 @@
   function portPos(n,side,port){
     const x = side==='in' ? n.x : n.x+widthOf(n);
     if(n.type==='loop' && side!=='in') return {x, y:n.y+(side==='loop' ? NODE_H-18 : 18)};
-    if(n.type==='switch' && side==='out'){      // several output dots, stacked vertically and centered on the node height
+    if(hasCases(n) && side==='out'){      // several output dots, stacked vertically and centered on the node height
       const sl=switchSlots(n); let i=sl.indexOf(port); if(i<0) i=sl.length-1;
       return {x, y:n.y+sizeOf(n).h/2+(i-(sl.length-1)/2)*PORT_STEP};
     }
@@ -659,7 +676,7 @@
     if(inBody(s,d)) a=portPos(s,'loop');
     if(inBody(d,s)) ret=true;
     // The target does not have to be on the right: the side is picked automatically. If the target is left of the source, go from the source's left edge to the target's right edge.
-    const fixedSide=n=>n.type==='loop' || n.type==='switch';          // Loop / Switch have fixed dots on the right
+    const fixedSide=n=>n.type==='loop' || hasCases(n);          // Loop / Switch / Conditional Split have fixed dots on the right
     if(!ret && !inBody(s,d) && !fixedSide(s) && !fixedSide(d)){
       const fa={x:s.x, y:a.y}, fb={x:d.x+widthOf(d), y:b.y};
       if(fa.x-fb.x > b.x-a.x){ a=fa; b=fb; flip=true; }
@@ -901,12 +918,12 @@
       `<div class="ic">${cfg.icon}</div>` +
       `<div class="lbl"><b></b><small>${cfg.sub}</small></div>` +
       (n.type!=='start' ? '<button class="del" title="Delete node">×</button>' : '') +
-      (n.type!=='end' && n.type!=='switch' ? '<div class="port out" data-side="out"></div>' : '');   // Switch: output dots are built dynamically (syncSwitch)
+      (n.type!=='end' && !hasCases(n) ? '<div class="port out" data-side="out"></div>' : '');   // Switch / Conditional Split: output dots are built dynamically (syncSwitch)
     el.querySelector('b').textContent = n.name || cfg.label;
     layer.appendChild(el);
     els.set(n.id,el);
     placeNode(n);
-    if(n.type==='switch') syncSwitch(n);
+    if(hasCases(n)) syncSwitch(n);
   }
   function placeNode(n){ const el=els.get(n.id); el.style.left=n.x+'px'; el.style.top=n.y+'px'; }
 
@@ -950,7 +967,7 @@
 
   function removeNode(id){
     const n=byId(id); if(!n||n.type==='start') return;
-    const sws=[...new Set(state.edges.filter(e=>e.to===id).map(e=>byId(e.from)).filter(x=>x && x.type==='switch'))];
+    const sws=[...new Set(state.edges.filter(e=>e.to===id).map(e=>byId(e.from)).filter(hasCases))];
     state.nodes=state.nodes.filter(x=>x.id!==id);
     state.edges=state.edges.filter(e=>e.from!==id&&e.to!==id);
     sws.forEach(trimCases);
@@ -981,11 +998,11 @@
     return null;
   }
 
-  /** Edges leaving a Switch need their own unique port numbers (old data / JSON without SourceHandle → assigned in order). */
+  /** Edges leaving a Switch / Conditional Split need their own unique port numbers (old data / JSON without SourceHandle → assigned in order). */
   function fixPorts(){
     for(const n of state.nodes){
       const own=state.edges.filter(e=>e.from===n.id);
-      if(n.type!=='switch'){ own.forEach(e=>{ delete e.port; }); continue; }
+      if(!hasCases(n)){ own.forEach(e=>{ delete e.port; }); continue; }
       const taken=new Set();
       let hasDefault=false;      // at most one edge can leave from the fixed "default" dot
       for(const e of own){
@@ -1000,7 +1017,8 @@
   function syncSwitch(n){
     const el=els.get(n.id); if(!el) return;
     const sl=switchSlots(n), used=new Set(state.edges.filter(e=>e.from===n.id).map(e=>e.port));
-    const sig=sl.map(p=>p+(used.has(p)?'u':'f')).join(',');
+    const split=n.type==='split', nameOf=p=>split && n.meta.cases[p] ? `Case ${p+1}${n.meta.cases[p].label.trim() ? ` "${n.meta.cases[p].label.trim()}"` : ''}` : '';
+    const sig=sl.map(p=>p+(used.has(p)?'u':'f')+nameOf(p)).join(',');
     if(el._sig===sig) return; el._sig=sig;
     el.querySelectorAll('.port.out,.plabel').forEach(x=>x.remove());
     const h=sizeOf(n).h; el.style.height=h+'px';
@@ -1008,29 +1026,33 @@
       const d=document.createElement('div');
       const dflt=p==='default', top=h/2+(i-(sl.length-1)/2)*PORT_STEP;
       d.className='port out '+(used.has(p)?'used':'free')+(dflt?' dflt':''); d.dataset.side='out'; d.dataset.port=p;
-      d.title=dflt ? (used.has(p)?'Default output already connected':'Default output — taken when no case matches. Drag from this dot to connect a node')
-                   : (used.has(p)?'Output already connected':'Drag from this dot to connect another node');
+      d.title=dflt ? (used.has(p)?'Default output already connected':split ? 'Default output — gets the items that match no case. Drag from this dot to connect a node' : 'Default output — taken when no case matches. Drag from this dot to connect a node')
+                   : (nameOf(p) ? nameOf(p)+' — ' : '')+(used.has(p)?'Output already connected':nameOf(p) ? 'drag from this dot to connect a node' : 'Drag from this dot to connect another node');
       d.style.top=top+'px';
       el.appendChild(d);
       if(dflt){ const lb=document.createElement('div'); lb.className='plabel pl-dflt'; lb.textContent='default'; lb.style.top=(top-7)+'px'; el.appendChild(lb); }
     });
   }
 
-  /** Label shown on an edge leaving a Switch: "label = value" of the matching case. */
+  /** Label shown on an edge leaving a Switch: "label = value" of the matching case. Conditional Split: the label, or the conditions when there is none. */
   function edgeLabel(e){
     const s=byId(e.from);
-    if(s && s.type==='switch' && e.port==='default') return {text:'default', empty:false, dflt:true};
-    if(!s || s.type!=='switch' || !Number.isInteger(e.port)) return null;
-    const c=s.meta.cases[e.port];
+    if(hasCases(s) && e.port==='default') return {text:'default', empty:false, dflt:true};
+    if(!hasCases(s) || !Number.isInteger(e.port)) return null;
+    const c=s.meta.cases[e.port], cut=(t,max=28)=>t.length>max ? t.slice(0,max-1)+'…' : t;
+    if(s.type==='split'){
+      const lab=String(c?.label??'').trim(), on=(c?.conditions||[]).some(filledCondition);
+      return on ? {text:lab ? cut(lab) : cut(caseSummary(c),20), empty:false} : {text:cut(`⚠ ${lab ? lab+': ' : ''}no condition`), empty:true};
+    }
     let t=c ? [c.label,c.value].map(x=>String(x??'').trim()).filter(Boolean).join(' = ') : '';
-    const empty=!t; if(empty) t='⚠ label / value not set'; else if(t.length>28) t=t.slice(0,27)+'…';
+    const empty=!t; if(empty) t='⚠ label / value not set'; else t=cut(t);
     return {text:t, empty};
   }
 
   function renderEdges(){
     gEdges.textContent=''; showSeg(null);
     queueMicrotask(()=>{ try{ refreshScopes(); }catch(e){} });
-    state.nodes.forEach(n=>{ if(n.type==='switch') syncSwitch(n); });
+    state.nodes.forEach(n=>{ if(hasCases(n)) syncSwitch(n); });
     handles=null;
     const isSel=e=>!!selected && selected.kind==='edge' && selected.id===e.id;
     for(const e of [...state.edges.filter(e=>!isSel(e)),...state.edges.filter(isSel)]){      // the selected edge is drawn last, so it wins where edges overlap
@@ -1055,7 +1077,7 @@
         const lt=svgEl('text',{class:'edge-lbl',x:(rg.xl+rg.xr)/2,y:rg.yb-(sel?14:6)}); lt.textContent='continue'; g.append(lt);
       }
       const lab=ret ? null : edgeLabel(e);
-      if(lab){   // Switch: the case label + value are shown on the edge (click to open the panel and edit)
+      if(lab){   // Switch / Conditional Split: the case label + value are shown on the edge (click to open the panel and edit)
         const pt=vis.getPointAtLength(len*.4);
         const pill=svgEl('g',{class:'edge-pill'+(lab.empty?' empty':''),'data-case-edge':e.id,transform:`translate(${pt.x},${pt.y})`});
         const tx=svgEl('text',{y:0}); tx.textContent=lab.text; pill.append(tx);
@@ -1290,7 +1312,7 @@
   function removeEdge(id){
     const src=byId((state.edges.find(e=>e.id===id)||{}).from);
     state.edges=state.edges.filter(e=>e.id!==id);
-    if(src && src.type==='switch') trimCases(src);
+    if(hasCases(src)) trimCases(src);
     if(selected&&selected.id===id) selected=null;
     renderEdges(); save();
   }
@@ -1318,7 +1340,7 @@
     if(port){
       const node=byId(port.closest('.node').dataset.id);
       const side=port.dataset.side;       // 'in' | 'out' (done) | 'loop'
-      if(node.type==='switch' && side==='out' && port.classList.contains('used')){   // each dot connects to only 1 node
+      if(hasCases(node) && side==='out' && port.classList.contains('used')){   // each dot connects to only 1 node
         toast(port.dataset.port==='default' ? 'The default output is already connected to a node.' : 'This output is already connected to a node.\nDrag from the empty dot below to add another.','err');
         select({kind:'node',id:node.id},'hide'); ev.preventDefault(); return;
       }
@@ -1419,12 +1441,12 @@
     if(conn.side==='in'){                      // the start of the edge moves: use the exact output dot under the pointer, if any
       const src=byId(s), pe=document.elementFromPoint(ev.clientX,ev.clientY)?.closest('.port'), ps=pe && pe.dataset.side!=='in' ? pe.dataset : null;
       if(src.type==='loop') side = ps ? ps.side : inBody(src,byId(d)) ? 'loop' : 'out';
-      if(src.type==='switch') port = ps ? (ps.port==='default'?'default':Number(ps.port)) : s===re.from ? re.port : undefined;
+      if(hasCases(src)) port = ps ? (ps.port==='default'?'default':Number(ps.port)) : s===re.from ? re.port : undefined;
     }
     const all=state.edges; state.edges=all.filter(e=>e!==re);
     let err=null;
     try{
-      if(byId(s).type==='switch' && port!=null && state.edges.some(e=>e.from===s && e.port===port)) err='This output is already connected to a node';
+      if(hasCases(byId(s)) && port!=null && state.edges.some(e=>e.from===s && e.port===port)) err='This output is already connected to a node';
       err=err || connectError(s,d,side);
     } finally{ state.edges=all; }
     const same = s===re.from && d===re.to && port===re.port && (byId(s).type!=='loop' || side===(inBody(byId(s),byId(d))?'loop':'out'));
@@ -1460,22 +1482,22 @@
       if(drop.side==='loop' && sn.type==='loop' && !inBody(sn,dn)) sn.meta.bodyNodeIds=[...sn.meta.bodyNodeIds,d];   // connecting from the body port: the target becomes a child node
       let id=re && !/^edge-/.test(re.id) ? re.id : `edge-${s}-${d}`; while(state.edges.some(e=>e.id===id)) id+='-2';
       const edge={id, from:s, to:d};
-      if(sn.type==='switch') edge.port = drop.side!=='in' && conn.from===s && conn.port!=null ? conn.port : re && drop.port!=null ? drop.port : nextPort(sn);   // the output dot this edge starts from
+      if(hasCases(sn)) edge.port = drop.side!=='in' && conn.from===s && conn.port!=null ? conn.port : re && drop.port!=null ? drop.port : nextPort(sn);   // the output dot this edge starts from
       if(re){
         if(re.style) edge.style=re.style;
         if(re.from===s && re.to===d) for(const k of ['points','route']) if(re[k]) edge[k]=re[k];      // only the output dot changed: keep the bends; a new node gets the automatic path
       }
       state.edges.splice(at,0,edge);
-      if(sn.type==='switch') ensureCases(sn);      // dragged to a new node → a new case is added automatically (the user fills in label + value)
+      if(hasCases(sn)) ensureCases(sn);      // dragged to a new node → a new case is added automatically (the user fills in label + value)
       // chained from a node in the loop body to a regular node → the target joins the body too (multi-node body)
       const sl=loopOf(sn);
       if(sl && dn.type!=='loop' && !TYPES[dn.type].fixed && !loopOf(dn)) sl.meta.bodyNodeIds=[...sl.meta.bodyNodeIds,d];
       if(re){
-        const os=byId(re.from); if(os && os.type==='switch') trimCases(os);
+        const os=byId(re.from); if(hasCases(os)) trimCases(os);
         for(const x of [re.from,re.to]) if(!state.edges.some(e=>e.from===x||e.to===x))      // left without any edge: no longer part of a loop body
           state.nodes.forEach(l=>{ if(l.type==='loop' && l.meta.bodyNodeIds.includes(x)) l.meta.bodyNodeIds=l.meta.bodyNodeIds.filter(b=>b!==x); });
       }
-      if(sn.type==='switch' && !re){ pendingFocus={id:s, idx:edge.port}; select({kind:'node',id:s},'keep'); renderPanel(true); save(); }   // open the Switch panel with the cursor already in the new case's label
+      if(hasCases(sn) && !re){ pendingFocus={id:s, idx:edge.port}; select({kind:'node',id:s},'keep'); renderPanel(true); save(); }   // open the Switch panel with the cursor already in the new case's label
       else { select({kind:'edge',id:edge.id}); placeEdgeBar(ev.clientY); save(); }
     }
     endConnect();
@@ -1746,6 +1768,10 @@
   const FILTER_NO_VALUE=['isEmpty','isNotEmpty','exists','notExists'];
   const FILTER_TEXT_OPS=['contains','notContains','startsWith','endsWith','matches'];   // always compared as text
   const newCondition=()=>({path:'', operator:'equals', value:''});
+  const filledCondition=c=>c.path.trim()!=='' || FILTER_NO_VALUE.includes(c.operator) || String(c.value)!=='';      // a row that is still blank is not exported
+  const conditionsOut=list=>list.filter(filledCondition).map(c=>{ const o={path:c.path, operator:c.operator}, v=conditionValueOut(c); if(v!==undefined) o.value=v; return o; });
+  const conditionsIn=list=>(Array.isArray(list)?list:[]).map(c=>({path:String(c?.path??c?.field??''), operator:FILTER_OPS.includes(c?.operator)?c.operator:'equals', value:conditionText(c?.value,c?.operator)}));
+  const matchModeIn=v=>String(v).toLowerCase()==='any'?'any':'all';
   const FIRST_ITEM='firstItem';                 // key of the Filter output beside outputVariable: the first matching item, null when nothing matches
   /** Filter limit: kept as the text that was typed. '' = no limit (undefined = key left out of the JSON); text that is no number is exported as it is, so it is reported and not lost */
   const limitOut=v=>{ const t=String(v??'').trim(); return t==='' ? undefined : /^[+-]?\d+(\.\d+)?$/.test(t) ? Number(t) : t; };
@@ -1755,6 +1781,25 @@
     const out=[], l=limitOut(n.meta.limit), name=n.meta.outputVariable.trim();
     if(l!==undefined && !(Number.isSafeInteger(l) && l>=1)) out.push(`limit must be a whole number of 1 or more, or empty to keep every matching item (now: ${n.meta.limit.trim()})`);
     if(lc(name.split('.')[0])===lc(FIRST_ITEM)) out.push(`outputVariable "${name}" collides with ${FIRST_ITEM}, the key that holds the first matching item — choose another name for the list`);
+    return out;
+  }
+  /* Conditional Split: divides a list over its cases. Each item goes to the FIRST case it matches; items that match no case go to the default output.
+   * A branch gets only its own items, in the shape of a Filter output: {outputVariable: [items], firstItem}. */
+  const OP_SIGN={equals:'=',notEquals:'≠',greaterThan:'>',greaterThanOrEqual:'≥',lessThan:'<',lessThanOrEqual:'≤'};
+  /** "status = valid and …" — shown on the edge when the case has no label */
+  const caseSummary=c=>c.conditions.filter(filledCondition).map(x=>[x.path.trim()||'item',OP_SIGN[x.operator]||x.operator,FILTER_NO_VALUE.includes(x.operator)?'':String(x.value)].filter(Boolean).join(' ')).join(c.matchMode==='any'?' or ':' and ');
+  /** Conditional Split: messages for cases, conditions and outputVariable */
+  function splitIssues(n){
+    const m=n.meta, out=[], name=m.outputVariable.trim();
+    if(!m.cases.length) out.push('no case defined — every item would go to the default output');
+    m.cases.forEach((c,i)=>{
+      const who=`case ${i+1}${c.label.trim() ? ` "${c.label.trim()}"` : ''}`, rows=c.conditions.filter(filledCondition);
+      if(!rows.length) out.push(`${who} has no condition`);
+      rows.forEach(x=>{ if(!FILTER_NO_VALUE.includes(x.operator) && !String(x.value).trim()) out.push(`${who}: "${[x.path.trim()||'item',x.operator].join(' ')}" has no value (use isEmpty to test for empty text)`); });
+    });
+    if(!m.collectionPath.trim()) out.push('collectionPath is empty — choose the list to split');
+    if(!name) out.push('outputVariable is empty — the branches need a name for their list');
+    if(lc(name.split('.')[0])===lc(FIRST_ITEM)) out.push(`outputVariable "${name}" collides with ${FIRST_ITEM}, the key that holds the first item of the branch — choose another name for the list`);
     return out;
   }
   /** Typed value for the JSON: "true"/"false"/numbers become real booleans/numbers; wrap in double quotes to keep text ("123"). */
@@ -1821,6 +1866,7 @@
       case 'tool'  : return {toolRegistryId:'', argumentBindings:[]};
       case 'setvar': return {mappings:[], globalOutputs:[]};   // rows: see newMapping()
       case 'switch': return {expressionPath:'', cases:[], defaultCase:''};
+      case 'split' : return {collectionPath:'$.data', itemAlias:'item', cases:[], outputVariable:'items'};
       case 'filter': return {collectionPath:'$.data', itemAlias:'item', matchMode:'all', conditions:[], limit:'', outputVariable:'filteredItems'};
       default      : return {};
     }
@@ -1966,7 +2012,8 @@
    *            and every value exported with a node's globalOutputs. Nodes (e.g. Set Variable) never write to global directly.
    *  context — the output of the node right BEFORE the current one (default scope; replaced after every node, never accumulated).
    *            A Switch is the exception: it passes the context it received on unchanged and adds one key, matchedCase {label, value, isDefault}.
-   *  JSONPath is only path syntax. Loop passes the current item / index through context; Filter's itemAlias is no separate scope. */
+   *            Conditional Split gives each branch its own context: only the items of that branch.
+   *  JSONPath is only path syntax. Loop passes the current item / index through context; the itemAlias of Filter / Conditional Split is no separate scope. */
   const GLOBAL_OUT_TYPES=['http','setvar'];     // nodes known to accept globalOutputs (HTTP, Set Variable)
   const RESERVED_GLOBAL=['executionId'];
   const MATCHED_CASE='matchedCase';             // the one key a Switch adds to the context it passes on
@@ -2008,6 +2055,7 @@
     if(q.type==='agent' && q.meta.outputSchemaOn){ const sc=q.meta.outputSchema; return {from:q, keys:sc.fields.map(f=>f.name.trim()).filter(Boolean), closed:!sc.allowAdditionalFields && sc.fields.length>0}; }
     if(q.type==='agent') return {from:q, keys:['text'], closed:true};      // no outputSchema: the output is only { text }
     if(q.type==='filter') return {from:q, keys:[...new Set([q.meta.outputVariable.trim(), FIRST_ITEM])].filter(Boolean), closed:false};
+    if(q.type==='split') return {from:q, keys:[...new Set([q.meta.outputVariable.trim(), FIRST_ITEM])].filter(Boolean), closed:!!q.meta.outputVariable.trim()};      // exactly these two keys
     return {from:q, keys:[], closed:false};
   }
   /** global./input./context. references in a text: path form (global.x) and placeholder form ({{global:x}}) */
@@ -2025,7 +2073,7 @@
       case 'agent' : return [...m.promptPaths, ...m.filePaths].map(p=>p.path);
       case 'tool'  : return m.argumentBindings.map(x=>x.value);
       case 'setvar': return m.mappings.filter(v=>v.source!=='literal').map(v=>v.sourcePath);
-      case 'loop'  : case 'filter': return [m.collectionPath];
+      case 'loop'  : case 'filter': case 'split': return [m.collectionPath];
       case 'switch': return [m.expressionPath];
       default      : return [];
     }
@@ -2058,9 +2106,10 @@
     }
     return out;
   }
-  /** all problems that Validate reports (Set Variable rows + Filter limit / outputVariable + Agent promptPaths, filePaths and outputSchema + references + globalOutputs) */
+  /** all problems that Validate reports (Set Variable rows + Filter limit / outputVariable + Conditional Split cases + Agent promptPaths, filePaths and outputSchema + references + globalOutputs) */
   const allIssues=()=>[...state.nodes.filter(n=>n.type==='setvar').flatMap(n=>mappingIssues(n).map(msg=>({n,msg}))),
     ...state.nodes.filter(n=>n.type==='filter').flatMap(n=>filterIssues(n).map(msg=>({n,msg}))),
+    ...state.nodes.filter(n=>n.type==='split').flatMap(n=>splitIssues(n).map(msg=>({n,msg}))),
     ...state.nodes.filter(n=>n.type==='agent').flatMap(n=>[...pathRowIssues(n,'promptPaths'), ...filePathIssues(n), ...(n.meta.outputSchemaOn?schemaIssues(n.meta.outputSchema):[])].map(msg=>({n,msg}))), ...scopeIssues()];
   /* ---------- Scope visualisation (UI only — never part of the exported / imported JSON) ---------- */
   const litType=v=>{ const t=typedConstant(v); return t===null ? 'null' : Array.isArray(t) ? 'array' : typeof t==='object' ? 'object' : typeof t==='number' ? (Number.isInteger(t)?'integer':'number') : typeof t; };
@@ -2092,6 +2141,11 @@
         {name:FIRST_ITEM, type:[...new Set([...(item||'item').split(' | '),'null'])].join(' | '), children}],
       note:`filtered list + ${FIRST_ITEM} (null when nothing matches)`};
   }
+  /** Conditional Split: the same two keys as a Filter, holding only the items of the branch that leads to n */
+  function splitOutput(q,n,seen){
+    const branch=state.edges.filter(e=>e.from===q.id && e.to===n.id).map(e=>edgeLabel(e)?.text).filter(Boolean);
+    return {...filterOutput(q,seen), note:`only the items of ${branch.length ? `branch: ${branch.join(' or ')}` : 'this branch'} + ${FIRST_ITEM} (null when there are none)`};
+  }
   /** What node q puts into the context of the node after it (n = that next node): {fields:[{name,type,required?,children}], note, unknown? (see unknownIn)} */
   function outputOf(q,n,seen=[]){
     switch(q.type){
@@ -2100,6 +2154,7 @@
                      return {fields:fieldTree(q.meta.outputSchema.fields), note: q.meta.outputSchema.allowAdditionalFields ? 'outputSchema (extra fields allowed)' : 'outputSchema (closed)'};
       case 'setvar': return {fields:q.meta.mappings.filter(r=>r.targetField.trim()).map(r=>({name:r.targetField.trim(), type:r.source==='literal'?litType(r.literal):'from '+(r.sourcePath.trim()||'?'), children:[]})), note:'result of the mappings'};
       case 'filter': return filterOutput(q,seen);
+      case 'split' : return splitOutput(q,n,seen);
       case 'loop'  : return inBody(q,n)
         ? {fields:[{name:q.meta.itemAlias.trim()||'currentItem', type:'item', children:[]},{name:q.meta.indexAlias.trim()||'currentIndex', type:'integer', children:[]}], note:'entry of the loop body (+ accumulator when configured)'}
         : {fields:[{name:'results', type:'array', children:[]}], note:'after the loop (+ accumulator for Reduce / DoUntil)'};
@@ -2149,7 +2204,7 @@
     const sure=at.every(v=>v.path) && hits.every(v=>v.item);           // a node with unknown fields may bring another kind of list
     return {item: sure ? [...new Set(hits.flatMap(v=>v.item.split(' | ')))].join(' | ') : '', children: mergeFields(hits.map(v=>v.children||[]))};
   }
-  /** Filter: fields of one element of the input list, when the list's schema is known */
+  /** Filter / Conditional Split: fields of one element of the input list, when the list's schema is known */
   function acItemFields(n){
     const list=sourceList(n);
     const flat=(fs,pre='')=>fs.flatMap(f=>[{scope:'',path:pre+f.name,type:f.type,from:'field of each element'}, ...(f.type==='array' ? [] : flat(f.children||[],pre+f.name+'.'))]);
@@ -2236,10 +2291,13 @@
         break;
       case 'filter':
         md={collectionPath:m.collectionPath, itemAlias:m.itemAlias, matchMode:m.matchMode,
-            conditions:m.conditions.filter(c=>c.path.trim() || FILTER_NO_VALUE.includes(c.operator) || String(c.value)!=='').map(c=>{
-              const o={path:c.path, operator:c.operator}, v=conditionValueOut(c); if(v!==undefined) o.value=v; return o; }),
+            conditions:conditionsOut(m.conditions),
             ...(limitOut(m.limit)===undefined ? {} : {limit:limitOut(m.limit)}),      // optional: empty → no key at all
             outputVariable:m.outputVariable};
+        break;
+      case 'split':
+        md={collectionPath:m.collectionPath, itemAlias:m.itemAlias,
+            cases:m.cases.map(c=>({label:c.label, matchMode:c.matchMode, conditions:conditionsOut(c.conditions)})), outputVariable:m.outputVariable};
         break;
       case 'switch':
         md={expressionPath:m.expressionPath, cases:m.cases.map(c=>({label:c.label,value:c.value}))};
@@ -2283,10 +2341,12 @@
       case 'setvar':
         d.mappings=(md.mappings||md.variables||[]).map(mappingFromJson); break;   // `variables` = older shape
       case 'filter':
-        Object.assign(d,{collectionPath:md.collectionPath??d.collectionPath, itemAlias:md.itemAlias||d.itemAlias, matchMode:String(md.matchMode).toLowerCase()==='any'?'any':'all',
+        Object.assign(d,{collectionPath:md.collectionPath??d.collectionPath, itemAlias:md.itemAlias||d.itemAlias, matchMode:matchModeIn(md.matchMode),
           limit:limitIn(md.limit), outputVariable:md.outputVariable??d.outputVariable,
-          conditions:(md.conditions||[]).map(c=>({path:String(c.path??c.field??''), operator:FILTER_OPS.includes(c.operator)?c.operator:'equals',
-            value: conditionText(c.value,c.operator)}))}); break;
+          conditions:conditionsIn(md.conditions)}); break;
+      case 'split':
+        Object.assign(d,{collectionPath:md.collectionPath??d.collectionPath, itemAlias:md.itemAlias||d.itemAlias, outputVariable:md.outputVariable??d.outputVariable,
+          cases:(Array.isArray(md.cases)?md.cases:[]).map(c=>({label:String(c?.label??''), matchMode:matchModeIn(c?.matchMode), conditions:conditionsIn(c?.conditions)}))}); break;
       case 'switch':
         Object.assign(d,{expressionPath:md.expressionPath||'', cases:(md.cases||[]).map(c=>({label:c.label||'',value:String(c.value??'')})), defaultCase:md.defaultCase||''}); break;
     }
@@ -2294,7 +2354,7 @@
     return d;
   }
 
-  /** SourceHandle / TargetHandle of an edge. Loop: body (into the loop body) · completed (out of the loop) · continue (child node back to the Loop). Switch: output-N, or "default" for the fixed default dot. */
+  /** SourceHandle / TargetHandle of an edge. Loop: body (into the loop body) · completed (out of the loop) · continue (child node back to the Loop). Switch / Conditional Split: output-N, or "default" for the fixed default dot. */
   function edgeHandles(e){
     const s=byId(e.from), d=byId(e.to);
     if(s && s.type==='loop') return {src: inBody(s,d)?'body':'completed', tgt:null};
@@ -2375,7 +2435,7 @@
         const edge={id:e.EdgeId??e.edgeId??`edge-${from}-${to}`, from, to};
         const sh=String(e.SourceHandle??e.sourceHandle??''), th=String(e.TargetHandle??e.targetHandle??'').toLowerCase();
         const hm=/(\d+)$/.exec(sh);
-        if(byId(from).type==='switch' && sh.toLowerCase()==='default') edge.port='default';
+        if(hasCases(byId(from)) && sh.toLowerCase()==='default') edge.port='default';
         else if(hm) edge.port=Number(hm[1]);
         // Loop: SourceHandle "body" / TargetHandle "continue" tell us which nodes belong to the loop body
         const fn=byId(from), tn=byId(to);
@@ -2461,8 +2521,8 @@
     box.textContent=''; const b=schemaIssuesBox(schemaIssues(n.meta.outputSchema)); if(b) box.append(b);
   }
   function refreshFilterIssues(n,box=$('#fltIssues')){
-    if(!box || n.type!=='filter') return;
-    box.textContent=''; const b=schemaIssuesBox(filterIssues(n)); if(b) box.append(b);
+    if(!box || (n.type!=='filter' && n.type!=='split')) return;
+    box.textContent=''; const b=schemaIssuesBox(n.type==='split' ? splitIssues(n) : filterIssues(n)); if(b) box.append(b);
   }
   function outputSchemaSec(n){
     const m=n.meta, box=h('div');
@@ -2519,7 +2579,7 @@
       n.meta.bodyNodeIds=[...new Set(n.meta.bodyNodeIds)].filter(b=>b!==n.id && byId(b) && byId(b).type!=='loop' && !TYPES[byId(b).type].fixed);
       state.nodes.forEach(x=>{ if(x!==n && x.type==='loop') x.meta.bodyNodeIds=x.meta.bodyNodeIds.filter(b=>!n.meta.bodyNodeIds.includes(b)); });
     }
-    if(n.type==='switch') ensureCases(n);
+    if(hasCases(n)) ensureCases(n);
     els.get(n.id).querySelector('b').textContent=n.name || TYPES[n.type].label;
     if(full && j.nodeId && j.nodeId!==n.id) renameNode(n.id,j.nodeId);   // also rebuilds the panel
     else buildPanel(n);
@@ -2600,6 +2660,34 @@
       box.append(h('div',{style:'margin-top:10px;padding:7px 9px;border:1px solid var(--warn);border-radius:8px;background:#fffaf0;font-size:12px'},
         h('b',{},'default'),' — fixed output (SourceHandle "default"), used when no case matches',
         h('div',{class:'note'},dt ? [`default → ${dt.name} · `,edgeLink(de)] : 'Not connected — drag from the orange "default" dot at the bottom of the node')));
+    };
+    draw(); return box;
+  }
+  /** Conditional Split: one card per case = label + conditions ↔ one outgoing edge (same index). Checked from top to bottom, so a case can be moved. */
+  function splitCasesEditor(n){
+    const m=n.meta, box=h('div');
+    const draw=()=>{
+      box.textContent='';
+      const move=(i,j)=>{ moveCase(n,i,j); draw(); commit(); };
+      m.cases.forEach((c,i)=>{
+        const edge=state.edges.find(e=>e.from===n.id && e.port===i), tgt=edge && byId(edge.to), li=tin(c,'label',{ph:`label of case ${i+1}`});
+        const top=h('div',{class:'top'},li,
+          h('button',{class:'xbtn mv',title:'Move up — checked earlier',disabled:i===0,onclick:()=>move(i,i-1)},'↑'),
+          h('button',{class:'xbtn mv',title:'Move down — checked later',disabled:i===m.cases.length-1,onclick:()=>move(i,i+1)},'↓'),
+          h('button',{class:'xbtn',title:'Remove case (and its edge)',onclick:()=>{ removeCase(n,i); draw(); commit(); }},'×'));
+        top.style.gridTemplateColumns='minmax(0,1fr) 26px 26px 26px';
+        const body=h('div',{}, lbl('matchMode',sel(c,'matchMode',['all','any'])), conditionsEditor(c.conditions));
+        for(const ev of ['input','change','click']) body.addEventListener(ev,renderEdges);      // the edge can show the conditions
+        li.addEventListener('input',renderEdges);
+        box.append(h('div',{class:'fcard'},top,body,h('small',{class:'note',style:'display:block;margin-top:6px'},
+          tgt ? [`output-${i} → ${tgt.name} · `,edgeLink(edge)] : `output-${i} · not connected: items of this case go nowhere`)));
+        if(pendingFocus && pendingFocus.id===n.id && pendingFocus.idx===i){ pendingFocus=null; setTimeout(()=>li.focus(),0); }
+      });
+      box.append(h('button',{class:'addbtn',onclick:()=>{ m.cases.push(newCase(n)); draw(); renderEdges(); commit(); }},'+ Add case'));
+      const de=state.edges.find(e=>e.from===n.id && e.port==='default'), dt=de && byId(de.to);
+      box.append(h('div',{style:'margin-top:10px;padding:7px 9px;border:1px solid var(--warn);border-radius:8px;background:#fffaf0;font-size:12px'},
+        h('b',{},'default'),' — fixed output (SourceHandle "default"), gets the items that match no case',
+        h('div',{class:'note'},dt ? [`default → ${dt.name} · `,edgeLink(de)] : 'Not connected: those items go nowhere. To use them, drag from the orange "default" dot at the bottom of the node')));
     };
     draw(); return box;
   }
@@ -2826,6 +2914,24 @@
             h('small',{class:'note'},'The output also has firstItem: the first matching item, or null when nothing matches. The next node reads context.firstItem, no [0] needed. When it is null, a path inside it such as context.firstItem.id does not exist, and a node that reads a missing path fails.'),
             h('small',{class:'note'},'The result goes to context for the next node only. Filter has no globalOutputs of its own — keep the list for later nodes by exporting it from a Set Variable node that follows (globalOutputs).'),
             h('small',{class:'note'},'No JSON sample exists for this node — the structure is a guess; adjust it if your backend differs.')]));
+        break; }
+
+      case 'split': {
+        const issues=h('div',{id:'fltIssues'}); refreshFilterIssues(n,issues);
+        pbody.append(
+          h('p',{class:'note',style:'margin:12px 0 0'},'Divides a list over several branches. Each item goes to the first case it matches, from top to bottom; items that match no case go to default. Several branches can get items in the same run.'),
+          sec('Source list',[
+            lbl('collectionPath',tin(m,'collectionPath',{ph:'$.data.items',ac:'path'}),'Path of the input list to split'),
+            lbl('itemAlias',tin(m,'itemAlias',{ph:'item'}),'Name of the current element while the conditions are evaluated')]),
+          sec('cases',[issues,
+            splitCasesEditor(n),
+            h('small',{class:'note'},'Drag from an empty dot of the node to another node → a case is added when needed. Case i ↔ SourceHandle output-i, the same as for a Switch.'),
+            h('small',{class:'note'},'matchMode: all = every condition must match (AND) · any = at least one (OR). path is relative to each element (e.g. status or $.address.city; leave empty to test the element itself, for lists of plain values). true / false / numbers are typed; wrap in double quotes to keep text ("123"). in / notIn take comma-separated values.')]),
+          sec('Output of each branch',[
+            lbl('outputVariable',tin(m,'outputVariable',{ph:'items'}),'Field that holds the items of the branch, always a list — the first node of every branch reads it as context.<name>'),
+            h('small',{class:'note'},'The output also has firstItem: the first item of the branch, or null when the branch has no items. A path inside null, such as context.firstItem.id, does not exist, and a node that reads a missing path fails.'),
+            h('small',{class:'note'},'A branch gets only these two keys, not the rest of the context. Keep other values with globalOutputs on a node before this one and read them as global.<name>.'),
+            h('small',{class:'note'},'New node: the backend has to implement it first (docs/node-conditional-split.md).')]));
         break; }
 
       case 'setvar':
