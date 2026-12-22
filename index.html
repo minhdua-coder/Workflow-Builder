@@ -578,7 +578,13 @@
     return [...[...used,p].sort((a,b)=>a-b),'default'];   // the "default" dot is always the last one and never goes away
   }
   const nextPort = n => { const used=new Set(state.edges.filter(e=>e.from===n.id && Number.isInteger(e.port)).map(e=>e.port)); let p=0; while(used.has(p)) p++; return p; };
-  const blankCase = c => !c || (!String(c.label??'').trim() && !String(c.value??'').trim() && !(c.conditions||[]).some(filledCondition));
+  /** Switch case: how it compares the value at expressionPath. No operator (every case made before "is null" existed) = equals the text in `value`.
+   *  isNull = the value exists and is null; such a case has no value. Another operator in imported JSON is kept as it is and reported. */
+  const IS_NULL='isNull';
+  const caseOp = c => { const o=String(c?.operator??'').trim(); return !o || o.toLowerCase()==='equals' ? 'equals' : o.toLowerCase()==='isnull' ? IS_NULL : o; };
+  const isNullCase = c => caseOp(c)===IS_NULL;
+  const caseOut = c => ({label:c.label, ...(caseOp(c)==='equals' ? {} : {operator:caseOp(c)}), ...(isNullCase(c) ? {} : {value:c.value})});
+  const blankCase = c => !c || (caseOp(c)==='equals' && !String(c.label??'').trim() && !String(c.value??'').trim() && !(c.conditions||[]).some(filledCondition));
   /** Edge i ↔ case i (SourceHandle output-i). Make sure every port in use has a case. */
   function ensureCases(n){
     const mx=Math.max(-1,...state.edges.filter(e=>e.from===n.id && Number.isInteger(e.port)).map(e=>e.port));
@@ -1126,6 +1132,7 @@
       const lab=String(c?.label??'').trim(), on=(c?.conditions||[]).some(filledCondition);
       return on ? {text:lab ? cut(lab) : cut(caseSummary(c,aliasOf(s.meta)),20), empty:false} : {text:cut(`⚠ ${lab ? lab+': ' : ''}no condition`), empty:true};
     }
+    if(isNullCase(c)){ const lab=String(c.label??'').trim(); return {text:lab ? cut(lab,18)+': is null' : 'is null', empty:false}; }
     let t=c ? [c.label,c.value].map(x=>String(x??'').trim()).filter(Boolean).join(' = ') : '';
     const empty=!t; if(empty) t='⚠ label / value not set'; else t=cut(t);
     return {text:t, empty};
@@ -1979,6 +1986,25 @@
     });
     return out;
   }
+  /** expressionPath of a Switch as names inside context (context.a.b → ['a','b']); null for every other path */
+  const contextPath=p=>{ const m=/^(?:\$\.)?context\.(.+)$/i.exec(String(p??'').trim()); return m && m[1].split('.'); };
+  /** Switch: messages for "is null" cases (nothing is reported for a Switch without them) and for operators that do not exist */
+  function switchIssues(n){
+    const out=[], cs=n.meta.cases, who=i=>`case ${i+1}${cs[i].label.trim() ? ` "${cs[i].label.trim()}"` : ''}`, nulls=cs.map((c,i)=>isNullCase(c)?i:-1).filter(i=>i>=0);
+    cs.forEach((c,i)=>{ if(!['equals',IS_NULL].includes(caseOp(c))) out.push(`${who(i)}: operator "${caseOp(c)}" does not exist — use equals or ${IS_NULL}`); });
+    nulls.slice(1).forEach(i=>out.push(`${who(i)} is never reached: ${who(nulls[0])} already takes null`));
+    if(nulls.length){
+      const path=n.meta.expressionPath.trim(), at=contextPath(path);
+      if(!path) out.push(`expressionPath is empty — ${who(nulls[0])} needs the path of the value to test`);
+      const vars=at && varsAt(n).filter(v=>v.scope==='context');
+      if(at) for(let k=1;k<at.length;k++){
+        const parent=at.slice(0,k).join('.');
+        if(!vars.some(v=>lc(v.path)===lc(parent) && v.type.split(' | ').includes('null'))) continue;
+        out.push(`expressionPath reads a field inside context.${parent}, which can be null itself. The path is then missing, which is not the same as null: the node fails and ${who(nulls[0])} is not taken. Use context.${parent}`); break;
+      }
+    }
+    return out;
+  }
   /** Typed value for the JSON: "true"/"false"/numbers become real booleans/numbers; wrap in double quotes to keep text ("123"). */
   function conditionValueOut(c){
     const typed=v=>{ const t=String(v).trim(); if(/^".*"$/.test(t) && t.length>=2){ try{ return JSON.parse(t); }catch(e){ return t.slice(1,-1); } } return coerce(t); };
@@ -2293,6 +2319,7 @@
     ...state.nodes.filter(n=>n.type==='filter').flatMap(n=>filterIssues(n).map(msg=>({n,msg}))),
     ...state.nodes.filter(n=>n.type==='split').flatMap(n=>splitIssues(n).map(msg=>({n,msg}))),
     ...state.nodes.filter(hasInputs).flatMap(n=>mergeIssues(n).map(msg=>({n,msg}))),
+    ...state.nodes.filter(n=>n.type==='switch').flatMap(n=>switchIssues(n).map(msg=>({n,msg}))),
     ...state.nodes.filter(n=>n.type==='agent').flatMap(n=>[...pathRowIssues(n,'promptPaths'), ...filePathIssues(n), ...(n.meta.outputSchemaOn?schemaIssues(n.meta.outputSchema):[])].map(msg=>({n,msg}))), ...scopeIssues()];
   /* ---------- Scope visualisation (UI only — never part of the exported / imported JSON) ---------- */
   const litType=v=>{ const t=typedConstant(v); return t===null ? 'null' : Array.isArray(t) ? 'array' : typeof t==='object' ? 'object' : typeof t==='number' ? (Number.isInteger(t)?'integer':'number') : typeof t; };
@@ -2306,12 +2333,24 @@
   }
   /** The node whose fields the builder cannot know, for one entry of outputOf (looks through a Switch); null when they are known */
   const unknownIn=c=>'unknown' in c ? c.unknown : !c.fields.length && c.from.type!=='start' ? c.from : null;
+  /** What an "is null" case tells about the value at expressionPath on the way from Switch q to n: true = it is null, false = it is not, null = not known */
+  function nullOnBranch(q,n){
+    const ports=state.edges.filter(e=>e.from===q.id && e.to===n.id).map(e=>e.port), at=q.meta.cases.map(isNullCase);
+    if(!ports.length || !at.includes(true)) return null;
+    const on=ports.map(p=>p!=='default' && !!at[p]);
+    return on.every(Boolean) ? true : on.some(Boolean) ? null : false;
+  }
+  /** The same fields with the one at path (names) narrowed: null → type null without children, not null → the type without null */
+  const narrowNull=(fields,path,isNull)=>fields.map(f=>lc(f.name)!==lc(path[0]) ? f
+    : path.length>1 ? {...f, children:narrowNull(f.children||[],path.slice(1),isNull)}
+    : isNull ? {...f, type:'null', item:'', children:[]} : {...f, type:f.type.split(' | ').filter(t=>t!=='null').join(' | ')||f.type});
   /** Switch: the context it received, unchanged, + matchedCase. The nearest Switch wins over an earlier one. */
   function switchOutput(q,n,seen){
     const src=seen.includes(q) ? [] : prevOf(q).map(p=>({from:p, ...outputOf(p,q,[...seen,q])}));
     const unknown=src.map(unknownIn).find(Boolean)||null, branch=state.edges.filter(e=>e.from===q.id && e.to===n.id).map(e=>edgeLabel(e)?.text).filter(Boolean);
+    const path=contextPath(q.meta.expressionPath), nul=path ? nullOnBranch(q,n) : null, got=mergeFields(src.map(c=>c.fields));
     return {unknown,
-      fields:[...mergeFields(src.map(c=>c.fields)).filter(f=>!isMatchedCase(f.name)),
+      fields:[...(nul===null ? got : narrowNull(got,path,nul)).filter(f=>!isMatchedCase(f.name)),
         {name:MATCHED_CASE, type:'object', bySwitch:true, children:[{name:'label',type:'string',children:[]},{name:'value',type:'string | null',children:[]},{name:'isDefault',type:'boolean',children:[]}]}],
       note:`${src.length ? `the output of ${src.map(c=>`"${c.from.name}"`).join(' or ')}, passed on` : 'the context it received'} + ${MATCHED_CASE}`
         +(branch.length ? ` · branch: ${branch.join(' or ')}` : '')+(unknown ? ` · fields of "${unknown.name}" are not known` : '')};
@@ -2500,7 +2539,7 @@
         md={inputs:m.inputs.map(x=>({alias:x.alias}))};
         break;
       case 'switch':
-        md={expressionPath:m.expressionPath, cases:m.cases.map(c=>({label:c.label,value:c.value}))};
+        md={expressionPath:m.expressionPath, cases:m.cases.map(caseOut)};
         if(m.defaultCase) md.defaultCase=m.defaultCase;
         break;
     }
@@ -2550,7 +2589,7 @@
       case 'merge':
         d.inputs=(Array.isArray(md.inputs)?md.inputs:[]).map(x=>({alias:String((typeof x==='string' ? x : x?.alias)??'')})); break;
       case 'switch':
-        Object.assign(d,{expressionPath:md.expressionPath||'', cases:(md.cases||[]).map(c=>({label:c.label||'',value:String(c.value??'')})), defaultCase:md.defaultCase||''}); break;
+        Object.assign(d,{expressionPath:md.expressionPath||'', cases:(md.cases||[]).map(c=>({label:c.label||'',value:String(c.value??''),...(caseOp(c)==='equals' ? {} : {operator:caseOp(c)})})), defaultCase:md.defaultCase||''}); break;
     }
     if(type!=='http' && GLOBAL_OUT_TYPES.includes(type)) d.globalOutputs=(md.globalOutputs||[]).map(o=>({name:o.name||'',sourcePath:o.sourcePath||''}));
     return d;
@@ -2724,6 +2763,10 @@
     if(!box || n.type!=='agent') return;
     box.textContent=''; const b=schemaIssuesBox(schemaIssues(n.meta.outputSchema)); if(b) box.append(b);
   }
+  function refreshSwitchIssues(n,box=$('#swIssues')){
+    if(!box || n.type!=='switch') return;
+    box.textContent=''; const b=schemaIssuesBox(switchIssues(n)); if(b) box.append(b);
+  }
   function refreshFilterIssues(n,box=$('#fltIssues'),outBox=$('#fltOutIssues')){
     if(n.type!=='filter' && n.type!=='split' && !hasInputs(n)) return;
     const show=(el,list)=>{ if(!el) return; el.textContent=''; const b=schemaIssuesBox(list); if(b) el.append(b); };
@@ -2799,7 +2842,7 @@
     if(commitHook) return commitHook();
     const n=curNode; if(!n) return;
     els.get(n.id).querySelector('b').textContent = n.name || TYPES[n.type].label;
-    save(); refreshJson(n); refreshScopes(); refreshSchemaIssues(n); refreshFilterIssues(n);
+    save(); refreshJson(n); refreshScopes(); refreshSchemaIssues(n); refreshFilterIssues(n); refreshSwitchIssues(n);
   }
 
   /* --- control builders --- */
@@ -2857,10 +2900,14 @@
       box.textContent='';
       m.cases.forEach((c,i)=>{
         const edge=state.edges.find(e=>e.from===n.id && e.port===i), tgt=edge && byId(edge.to);
-        const r=h('div',{class:'lrow'}); r.style.gridTemplateColumns='minmax(0,1fr) minmax(0,1fr) 26px';
-        const li=tin(c,'label',{ph:'label'}), vi=tin(c,'value',{ph:'match value'});
+        const r=h('div',{class:'lrow'}); r.style.gridTemplateColumns='minmax(0,1fr) 78px minmax(0,1fr) 26px';
+        const li=tin(c,'label',{ph:'label'}), vi=tin(c,'value',{ph:'match value'}), cur=caseOp(c);
+        const op=h('select',{title:'equals: the value is this text · is null: the value exists and is null',style:'padding-left:6px;padding-right:2px'},
+          [['equals','equals'],[IS_NULL,'is null'],...(['equals',IS_NULL].includes(cur) ? [] : [[cur,cur]])].map(([v,t])=>h('option',{value:v},t))); op.value=cur;
+        const showVal=()=>{ const no=isNullCase(c); vi.disabled=no; vi.value=no ? '' : c.value; vi.placeholder=no ? '—' : 'match value'; }; showVal();
+        op.addEventListener('change',()=>{ if(op.value==='equals') delete c.operator; else c.operator=op.value; showVal(); renderEdges(); commit(); });
         [li,vi].forEach(x=>x.addEventListener('input',renderEdges));
-        r.append(li,vi,h('button',{class:'xbtn',title:'Remove case (and its edge)',onclick:()=>{ removeCase(n,i); draw(); commit(); }},'×'));
+        r.append(li,op,vi,h('button',{class:'xbtn',title:'Remove case (and its edge)',onclick:()=>{ removeCase(n,i); draw(); commit(); }},'×'));
         box.append(r,h('small',{class:'note',style:'display:block;margin:-2px 0 8px 2px'},tgt ? [`output-${i} → ${tgt.name} · `,edgeLink(edge)] : `output-${i} · not connected to any node`));
         if(pendingFocus && pendingFocus.id===n.id && pendingFocus.idx===i){ pendingFocus=null; setTimeout(()=>li.focus(),0); }
       });
@@ -3161,7 +3208,7 @@
           sec('Output',[outIssues,
             lbl('limit (optional)',tin(m,'limit',{ph:'empty = keep all'}),'Keep at most the first N items that match, in list order. Whole number of 1 or more; empty = no limit, and the key is left out of the JSON.'),
             lbl('outputVariable',tin(m,'outputVariable',{ph:'filteredItems'}),'Field of this node\'s output that holds the filtered list — the next node reads it as context.<name>'),
-            h('small',{class:'note'},'The output also has firstItem: the first matching item, or null when nothing matches. The next node reads context.firstItem, no [0] needed. When it is null, a path inside it such as context.firstItem.id does not exist, and a node that reads a missing path fails.'),
+            h('small',{class:'note'},'The output also has firstItem: the first matching item, or null when nothing matches. The next node reads context.firstItem, no [0] needed. When it is null, a path inside it such as context.firstItem.id does not exist, and a node that reads a missing path fails. To branch on it, put a Switch on context.firstItem with an "is null" case.'),
             h('small',{class:'note'},'The result goes to context for the next node only. Filter has no globalOutputs of its own — keep the list for later nodes by exporting it from a Set Variable node that follows (globalOutputs).'),
             h('small',{class:'note'},'No JSON sample exists for this node — the structure is a guess; adjust it if your backend differs.')]));
         break; }
@@ -3206,16 +3253,19 @@
           globalOutputsSec(m,true));
         break;
 
-      case 'switch':
+      case 'switch': {
+        const swIssues=h('div',{id:'swIssues'}); refreshSwitchIssues(n,swIssues);
         pbody.append(
-          h('p',{class:'note',style:'margin:12px 0 0'},'Output: the context this node received, unchanged, plus matchedCase = { label, value, isDefault }. The next node reads context.matchedCase.label. On the default branch: label "default", value null, isDefault true.'),
+          h('p',{class:'note',style:'margin:12px 0 0'},'Output: the context this node received, unchanged, plus matchedCase = { label, value, isDefault }. The next node reads context.matchedCase.label. On the default branch: label "default", value null, isDefault true. On an "is null" case: its label, value null, isDefault false.'),
           sec('Condition',[lbl('expressionPath',tin(m,'expressionPath',{ph:'$.status',ac:'path'}),'Value used to branch'),
             lbl('defaultCase',tin(m,'defaultCase',{ph:'(optional) default branch'}))]),
           sec('cases',[
+            swIssues,
             casesEditor(n),
+            h('small',{class:'note'},'Cases are checked from top to bottom; the first match is taken. "is null" matches when the value at expressionPath exists and is null. To branch when a Filter found nothing, set expressionPath to context.firstItem (not to a field inside it) and add an "is null" case; the other branches can then read context.firstItem.id safely.'),
             h('small',{class:'note'},'Drag from the empty dot of the Switch to a node → a new case is added automatically; fill in its label + match value, both are shown on the edge. Case i ↔ SourceHandle output-i. The orange "default" dot at the bottom is always there (SourceHandle "default").'),
             h('small',{class:'note'},'No JSON sample exists for this node — the structure is a guess; adjust it if your backend differs.')]));
-        break;
+        break; }
 
       case 'end':
         pbody.append(h('p',{class:'note',style:'margin:12px 0'},'Finish node — it has no config of its own (metadata: {}).'));

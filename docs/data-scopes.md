@@ -77,7 +77,7 @@ Output when no case matches (edge `SourceHandle: "default"`), here with `status`
 | Key | A case matched | Default branch |
 |---|---|---|
 | `label` | `cases[i].label` as configured (`""` when it was left empty) | `"default"` |
-| `value` | `cases[i].value` as configured, a string | `null`: no case value applies. The value that was compared is still at `expressionPath` |
+| `value` | `cases[i].value` as configured, a string; `null` for an `isNull` case | `null`: no case value applies. The value that was compared is still at `expressionPath` |
 | `isDefault` | `false` | `true` |
 
 What the backend has to do:
@@ -85,12 +85,64 @@ What the backend has to do:
 1. **Pass the received context through.** Copy every key as it is. If the Switch returns only `matchedCase`, everything the nodes before it produced is lost, because the next node sees only the output of the node right before it.
 2. **Always write all three keys**, also on the default branch, so that a path such as `context.matchedCase.value` exists there with the value `null`.
 3. **Overwrite an existing `matchedCase`.** With a Switch after a Switch the nearest one wins. A field of that name from any other node is replaced too; Validate warns about it.
-4. **Use `isDefault` to recognise the default branch**, not the label: a normal case may also be labelled "default".
+4. **Use `isDefault` to recognise the default branch**, not the label (a normal case may also be labelled "default") and not `value` (it is `null` for an `isNull` case too).
 5. If the received context is not a JSON object (a list or plain text), a key cannot be added. This case has not been agreed.
 
 `matchedCase` lives as long as any other context: only the node right after the Switch reads it, unless that node is another Switch. To keep it longer, put a Set Variable after the Switch, map `context.matchedCase.label` (and every other field that is still needed, because its output replaces the context) and export it with `globalOutputs`. Inside a Loop body `globalOutputs` is not allowed.
 
-The exported Switch metadata did not change; `matchedCase` is runtime output only.
+`matchedCase` is runtime output only; it is not part of the exported metadata.
+
+## Switch cases: `equals` and `isNull`
+> **Agreed target (22 Dec 2026), to be implemented by the backend.** The builder already edits, exports, imports and checks this. The backend code was not checked and no workflow was run.
+
+`metadata.cases[]` has two kinds of case:
+
+| Case | JSON | Matches when |
+|---|---|---|
+| equals text | `{ "label": "Approved", "value": "approved" }` | the value at `expressionPath` equals `value`, as before. There is **no `operator` key**; read a missing `operator` as `"equals"` |
+| is null | `{ "label": "Not found", "operator": "isNull" }` | the path in `expressionPath` exists and its value is `null`. There is **no `value` key** |
+
+Existing workflows do not change: a case without `operator` is exported exactly as before.
+
+Branching when a Filter found nothing:
+
+```json
+"metadata": {
+  "expressionPath": "context.firstItem",
+  "cases": [
+    { "label": "Not found", "operator": "isNull" }
+  ]
+}
+```
+
+The edge of the case (`SourceHandle: "output-0"`) goes to End or to the "nothing found" steps. The `default` edge goes on with the item; there `context.firstItem.id` can be read safely.
+
+Output on the "is null" branch, with `{ "filteredItems": [], "firstItem": null }` received:
+
+```json
+{
+  "filteredItems": [],
+  "firstItem": null,
+  "matchedCase": { "label": "Not found", "value": null, "isDefault": false }
+}
+```
+
+The rule, step by step:
+
+1. **Resolve `expressionPath`.** If the path does not exist, the node **fails** with `NODE_EXECUTION_FAILED`. No case is checked and the default branch is not taken. A missing path is not `null`.
+2. **Check the cases in list order** and take the first one that matches.
+   * `isNull` matches only the value `null`. It does not match `""`, `"null"`, `0`, `false`, `[]` or `{}`.
+   * An `equals` case never matches `null`, not even with the value `""` or `"null"`.
+3. **No match: take `default`.** A `null` value therefore goes to `default` when there is no `isNull` case.
+4. **Any other `operator`** is an error: reject the workflow, do not treat it as `equals`.
+
+| Value at `expressionPath` | `isNull` case | `equals` case |
+|---|---|---|
+| path exists, value is `null` | matches | does not match |
+| path exists, any other value | does not match | compared with `value` |
+| path does not exist (`context.firstItem.id` while `firstItem` is `null`, or a wrong name) | the node fails | the node fails |
+
+Why a missing path fails: it is the rule for the other nodes too, and a misspelled path would otherwise look like "nothing found". Check this against the backend: if a Switch with a missing path goes to `default` today, step 1 changes that.
 
 ## Filter output (`limit` and `firstItem`)
 > **Agreed target (22 Dec 2026), to be implemented by the backend.** The builder already edits, exports, imports, suggests and checks this. The backend code was not checked and no workflow was run. The rest of the Filter metadata (`collectionPath`, `itemAlias`, `matchMode`, `conditions`, `outputVariable`) is still the builder's own proposal.
@@ -169,12 +221,11 @@ What the backend has to do (besides the [condition paths](#condition-paths-and-i
 ### When `firstItem` is `null`
 `context.firstItem` exists, but **`context.firstItem.id` does not**: there is no object to read `id` from. By the rule for missing paths, an Agent `promptPaths` entry, a Set Variable mapping or a `globalOutputs` entry with that path fails the node. `firstItem` removes the `[0]` error, not this one.
 
-What a workflow can do today:
+What a workflow can do:
 
+* **Branch with a Switch** on `context.firstItem` and an `isNull` case: null goes to its own branch, and the other branches can read `context.firstItem.id`. See [Switch cases](#switch-cases-equals-and-isnull).
 * **Pass the whole `context.firstItem`** (Agent `promptPaths`, Set Variable) and let the receiver handle `null`. This relies on point 4.
 * **Loop over the filtered list**, with `limit` 1 for only the first item, and read `context.currentItem.id` in the loop body. With an empty list there is nothing to iterate over, so the body should not run (backend not checked). `globalOutputs` is not allowed in the body.
-
-**A Switch cannot test for `null` today.** A case is only a `label` and a text `value` compared with the value at `expressionPath`; there is no "is null" or "exists". A Switch on `context.firstItem` cannot tell the two situations apart with a text value, and a Switch on `context.firstItem.id` reads the missing path itself.
 
 ### Open points for the backend
 None of these is settled. The proposals are the builder side's suggestions.
@@ -182,7 +233,6 @@ None of these is settled. The proposals are the builder side's suggestions.
 | Case | To decide | Proposal |
 |---|---|---|
 | reading a field of a `null` value (`context.firstItem.id`) | fail, or resolve to `null` | not proposed; today's rule for missing paths says fail |
-| branching on "no match" | how a Switch recognises `null` | not agreed; needs a new kind of case in the builder and the backend |
 | `collectionPath` does not exist, is `null` or is not a list | fail or treat as an empty list | fail, as for other missing paths; do not hide it as "nothing matches" |
 | `conditions` is empty | keep every item or none | keep every item, so that `limit` alone takes the first N |
 | the first matching element is itself `null` (a list with `null` values) | `firstItem` is `null` although something matched | accept it; the list shows the difference |
@@ -377,6 +427,7 @@ If the agent's schema is not an object at the top level (for example a list), th
 ## What the builder checks (Validate, and a hint in the Export dialog)
 * `global.x` / `{{global:x}}` that no Start input field, `executionId` or earlier `globalOutputs` defines.
 * `context.x` that is not in the output of the previous node (Set Variable mappings, or an Agent's closed output schema when it is on). Through a Switch the fields of the node before it count too, plus `matchedCase`.
+* Switch with an `isNull` case: an empty `expressionPath`, a second `isNull` case (never reached), and an `expressionPath` that reads a field inside a value that can be `null` itself (`context.firstItem.id` instead of `context.firstItem`). Also a case `operator` that does not exist.
 * A Switch that receives a field called `matchedCase` from a node other than a Switch: the Switch replaces it.
 * `globalOutputs` inside a Loop body; names equal to `executionId` or a Start input field, the `input` prefix, duplicates, or a missing `sourcePath`.
 * Filter `limit` that is not a whole number of 1 or more, and an `outputVariable` named `firstItem` (it collides with the key for the first matching item; upper and lower case are treated as the same).
@@ -393,7 +444,7 @@ If the agent's schema is not an object at the top level (for example a list), th
 Open points: whether `literal` is the real key for constants, and whether other nodes (Agent, Tool, Filter) accept `globalOutputs`.
 
 ## Scope viewer in the builder (UI only)
-Clicking a node (except Start / End) shows **"Data scopes — what this node can read"** in its panel: the `global.*` names that exist at that point (executionId, Start input fields and defaults, `globalOutputs` of every earlier node) and the `context.*` fields of the node(s) right before it (Agent `outputSchema` when it is on, Set Variable mappings, Filter `outputVariable` and `firstItem`, Conditional Split the same two keys for the branch that leads here, Loop `currentItem` / `currentIndex` or `results`; HTTP / Tool outputs are unknown). After a Switch it shows the fields that reached the Switch plus `matchedCase`, and which case(s) lead to this node; when several nodes lead to the Switch, the fields of all of them. Click a row to copy its path. On the canvas the previous node is outlined blue (context source; after a Switch also the node before the Switch) and nodes that export globals are outlined orange/dashed. This is computed from the graph and is never written to or read from the exported / imported JSON.
+Clicking a node (except Start / End) shows **"Data scopes — what this node can read"** in its panel: the `global.*` names that exist at that point (executionId, Start input fields and defaults, `globalOutputs` of every earlier node) and the `context.*` fields of the node(s) right before it (Agent `outputSchema` when it is on, Set Variable mappings, Filter `outputVariable` and `firstItem`, Conditional Split the same two keys for the branch that leads here, Loop `currentItem` / `currentIndex` or `results`; HTTP / Tool outputs are unknown). After a Switch it shows the fields that reached the Switch plus `matchedCase`, and which case(s) lead to this node; when the Switch has an `isNull` case, the tested field is shown as `null` on that branch and without `null` on the others; when several nodes lead to the Switch, the fields of all of them. Click a row to copy its path. On the canvas the previous node is outlined blue (context source; after a Switch also the node before the Switch) and nodes that export globals are outlined orange/dashed. This is computed from the graph and is never written to or read from the exported / imported JSON.
 
 ## Variable autocomplete in the builder (UI only)
 * **Inside `{{ }}`** (HTTP `url`, header values, `body`, and the HTTP Node JSON editor): typing `{{` lists the variables the node can read; the pick is inserted as `{{global:x}}` / `{{context:x}}` and closed when needed. Typing `global.` keeps the dot form, `input:` lists the same names as `global`, and `secret:` only inserts the prefix (the builder does not know the secret names).

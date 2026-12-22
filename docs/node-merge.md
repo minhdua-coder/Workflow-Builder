@@ -79,7 +79,7 @@ The `context` of the next node has exactly **one key per entry of `inputs`**, al
 
 It reads `context.ocr.fullName` and `context.others.firstItem.id`. `context.ocr.status` and a `status` of another branch stay apart.
 
-`context.customer` exists and is `null`. **`context.customer.id` does not exist**, and by today's rule a node that reads a missing path fails. This happens whenever a branch is skipped, so it needs a decision; see the open points.
+`context.customer` exists and is `null`. **`context.customer.id` does not exist**, and by today's rule a node that reads a missing path fails. This happens whenever a branch is skipped, so it needs a decision; see the open points. A workflow can branch on it: a Switch on `context.customer` with an `isNull` case, see [Switch cases](data-scopes.md#switch-cases-equals-and-isnull).
 
 ## What the backend has to do
 1. Register `workflow.merge` and read the metadata above.
