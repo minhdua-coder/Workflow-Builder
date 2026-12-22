@@ -1191,12 +1191,16 @@
     // End is optional: without an End, every node only needs to be reachable from Start
     const bad=ns.filter(n=>!fromStart.has(n.id)||(ends.length>0&&!toEnd.has(n.id)));
     els.forEach(el=>el.classList.remove('warn'));
+    const issues=ns.filter(n=>n.type==='setvar').flatMap(n=>variableIssues(n).map(msg=>({n,msg})));
     if(ends.length && !ends.some(e=>fromStart.has(e.id))){
       bad.forEach(n=>els.get(n.id).classList.add('warn'));
       toast('✗ There is no path from Start to any End node','err');
     } else if(bad.length){
       bad.forEach(n=>els.get(n.id).classList.add('warn'));
       toast(ends.length ? `✗ ${bad.length} node(s) are not on a Start → End path (orange outline)` : `✗ ${bad.length} node(s) are not connected from Start (orange outline)`,'err');
+    } else if(issues.length){
+      issues.forEach(i=>els.get(i.n.id).classList.add('warn'));
+      toast(`✗ ${issues.length} problem(s) in Set Variable nodes (orange outline)\n${issues.slice(0,3).map(i=>`• "${i.n.name}": ${i.msg}`).join('\n')}`+(issues.length>3?'\n…':''),'err');
     } else toast(`✓ Workflow is valid — ${ns.length} nodes, ${state.edges.length} edges`,'ok');
     setTimeout(()=>els.forEach(el=>el.classList.remove('warn')),3500);
   }
@@ -1322,6 +1326,37 @@
     };
     return v==null ? '' : Array.isArray(v) ? v.map(one).join(',') : one(v);
   }
+  /* Set Variable rows: {name, valueType:'path'|'value', valuePath, value} — path reads from the data (valuePath), value is a constant */
+  const VAR_NAME_RE=/^[A-Za-z_][A-Za-z0-9_.-]*$/;
+  const newVariable=()=>({name:'', valueType:'path', valuePath:'', value:''});
+  /** Constant typed from text: true/false/numbers, {…} / […] as JSON, "double quotes" keep text */
+  function typedConstant(v){
+    const t=String(v).trim();
+    if(/^".*"$/.test(t) && t.length>=2){ try{ return JSON.parse(t); }catch(e){ return t.slice(1,-1); } }
+    if(/^[\[{]/.test(t)){ try{ return JSON.parse(t); }catch(e){} }
+    return coerce(t);
+  }
+  const variableToJson=v=>Object.assign({name:v.name}, v.valueType==='value' ? {value:typedConstant(v.value)} : {valuePath:v.valuePath}, v._extra||{});
+  const variableFromJson=v=>{
+    const known=['name','valuePath','value'], ex=Object.fromEntries(Object.entries(v||{}).filter(([k])=>!known.includes(k)));
+    const isVal = v && !('valuePath' in v) && 'value' in v;
+    const r=Object.assign(newVariable(),{name:String(v&&v.name||''), valueType:isVal?'value':'path', valuePath:isVal?'':String(v&&v.valuePath||''), value:isVal?conditionText(v.value,'equals'):''});
+    if(Object.keys(ex).length) r._extra=ex;
+    return r;
+  };
+  /** Problems in a Set Variable node (shown by Validate) */
+  function variableIssues(n){
+    const rows=n.meta.variables, out=[], seen=new Set();
+    if(!rows.some(v=>v.name.trim())) out.push('no variable defined');
+    rows.forEach((v,i)=>{
+      const nm=v.name.trim(), filled=v.valueType==='value' ? String(v.value)!=='' : v.valuePath.trim()!=='';
+      if(!nm){ if(filled) out.push(`row ${i+1} has a value but no name (it is not exported)`); return; }
+      if(!VAR_NAME_RE.test(nm)) out.push(`"${nm}" is not a valid variable name (letters, digits, _ . - ; must not start with a digit)`);
+      if(seen.has(nm)) out.push(`variable "${nm}" is defined twice`); seen.add(nm);
+      if(!filled) out.push(`"${nm}" has no ${v.valueType==='value'?'value':'valuePath'}`);
+    });
+    return out;
+  }
   function uniqueId(base){ let id=base,i=1; while(byId(id)) id=`${base}-${++i}`; return id; }
 
   function defaultMeta(type){
@@ -1332,7 +1367,7 @@
       case 'agent' : return {outputSchema:newSchema('agent.output',false), bindingMode:'reference', agentId:'', agentRevisionNo:1};
       case 'loop'  : return {mode:'SequentialForEach', collectionPath:'$.data', itemAlias:'item', indexAlias:'index', maxIterations:100, continueOnIterationError:false, bodyNodeIds:[]};
       case 'tool'  : return {toolRegistryId:'', argumentBindings:[]};
-      case 'setvar': return {variables:[]};
+      case 'setvar': return {variables:[]};   // rows: see newVariable()
       case 'switch': return {expressionPath:'', cases:[], defaultCase:''};
       case 'filter': return {collectionPath:'$.data', itemAlias:'item', matchMode:'all', conditions:[], outputVariable:'filteredItems'};
       default      : return {};
@@ -1396,7 +1431,7 @@
         md={toolRegistryId:m.toolRegistryId, argumentBindings:kvToObj(m.argumentBindings)};
         break;
       case 'setvar':
-        md={variables:m.variables.filter(v=>v.name.trim()).map(v=>({name:v.name,valuePath:v.valuePath}))};
+        md={variables:m.variables.filter(v=>v.name.trim()).map(variableToJson)};
         break;
       case 'filter':
         md={collectionPath:m.collectionPath, itemAlias:m.itemAlias, matchMode:m.matchMode,
@@ -1441,7 +1476,7 @@
       case 'tool':
         Object.assign(d,{toolRegistryId:md.toolRegistryId||'', argumentBindings:objToKv(md.argumentBindings)}); break;
       case 'setvar':
-        d.variables=(md.variables||[]).map(v=>({name:v.name||'',valuePath:v.valuePath||''})); break;
+        d.variables=(md.variables||[]).map(variableFromJson); break;
       case 'filter':
         Object.assign(d,{collectionPath:md.collectionPath??d.collectionPath, itemAlias:md.itemAlias||d.itemAlias, matchMode:String(md.matchMode).toLowerCase()==='any'?'any':'all',
           outputVariable:md.outputVariable??d.outputVariable,
@@ -1698,6 +1733,24 @@
     };
     draw(); return box;
   }
+  /** Set Variable rows: name · source (valuePath | value) · valuePath / constant */
+  function variablesEditor(arr){
+    const box=h('div');
+    const draw=()=>{
+      box.textContent='';
+      arr.forEach((v,i)=>{
+        const r=h('div',{class:'lrow'}); r.style.gridTemplateColumns='minmax(0,1fr) 108px minmax(0,1.3fr) 26px';
+        const key=v.valueType==='value' ? 'value' : 'valuePath';
+        const op=h('select',{},['valuePath','value'].map(o=>h('option',{value:o},o))); op.value=key;
+        op.addEventListener('change',()=>{ v.valueType=op.value==='value'?'value':'path'; draw(); commit(); });
+        r.append(tin(v,'name',{ph:'variable name'}),op,tin(v,key,{ph:key==='value'?'constant, e.g. 0 · true · "text"':'$.data.caseId'}),
+          h('button',{class:'xbtn',title:'Remove variable',onclick:()=>{ arr.splice(i,1); draw(); commit(); }},'×'));
+        box.append(r);
+      });
+      box.append(h('button',{class:'addbtn',onclick:()=>{ arr.push(newVariable()); draw(); commit(); }},'+ Add variable'));
+    };
+    draw(); return box;
+  }
   /** Filter conditions: path · operator · value (value is disabled for operators that need none) */
   function conditionsEditor(arr){
     const box=h('div');
@@ -1867,7 +1920,8 @@
 
       case 'setvar':
         pbody.append(sec('variables',[
-          listEditor(m.variables,[{key:'name',ph:'variable name'},{key:'valuePath',ph:'path / value'}],()=>({name:'',valuePath:''}),'Add variable'),
+          variablesEditor(m.variables),
+          h('small',{class:'note'},'Each variable is either read from the data (valuePath, e.g. $.data.caseId) or set to a constant (value). Constants: true / false / numbers are typed, {…} / […] are parsed as JSON, wrap in double quotes to keep text ("123"). Read a variable later with {{global:name}}.'),
           h('small',{class:'note'},'No JSON sample exists for this node — the structure is a guess; adjust it if your backend differs.')]));
         break;
 
