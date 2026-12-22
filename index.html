@@ -1271,7 +1271,7 @@
     if(!obj || !Array.isArray((obj.workflowDefinition||obj).nodes)) throw new Error('no "nodes" array found');
     newWorkflow(name || undefined);
     const r=importWorkflow(obj);
-    toast(`✓ Imported as new workflow "${curItem().name}"\n${state.nodes.length} nodes, ${state.edges.length} edges`+(r.unknown?`\n(${r.unknown} node(s) with an unknown nodeType → converted to Tool)`:''),'ok');
+    toast(`✓ Imported as new workflow "${curItem().name}"\n${state.nodes.length} nodes, ${state.edges.length} edges`+(r.unknown?`\n(${r.unknown} node(s) with an unknown nodeType → converted to Tool)`:'')+(r.synced?`\n(outputSchema of ${r.synced} Agent node(s) updated from the Agents tab)`:''),'ok');
   }
   let impMode='workflow';
   const openImp=(mode)=>{
@@ -1315,9 +1315,9 @@
   $('#btnClear').onclick=()=>{ if(confirm('Clear everything in this workflow and start over?\n(The workflow name is kept)')) reset(); };
 
   /* ===================== Node metadata & JSON conversion ===================== */
-  const FIELD_TYPES=['string','number','integer','boolean','object','array'];
+  const FIELD_TYPES=['string','number','integer','boolean','object','array','any'];
   const HTTP_METHODS=['GET','POST','PUT','PATCH','DELETE'];
-  const newField=()=>({name:'',type:'string',required:false,sensitive:false,description:'',fields:[],allowAdditionalFields:true});
+  const newField=()=>({name:'',type:'string',required:false,sensitive:false,description:'',fields:[],allowAdditionalFields:true,items:null});      // fields / allowAdditionalFields: type object · items: one field describing the elements, type array
   const newSchema=(schemaId,allowAdditionalFields=true)=>({schemaId,version:1,description:'',allowAdditionalFields,fields:[]});
 
   /* Filter node: keeps the items of a list that satisfy the conditions (matchMode all = AND, any = OR) */
@@ -1431,13 +1431,38 @@
   const kvToObj=(rows,typed)=>Object.fromEntries(rows.filter(r=>r.key.trim()).map(r=>[r.key.trim(), typed?coerce(r.value):r.value]));
   const objToKv=o=>Object.entries(o||{}).map(([key,v])=>({key, value: typeof v==='string' ? v : JSON.stringify(v)}));
 
+  /** Only the keys that belong to the type are written: object → fields (+ allowAdditionalFields), array → items */
   const fieldOut=(f,full)=>{
-    const kids=f.fields.filter(x=>x.name.trim()).map(x=>fieldOut(x,full));
-    if(full) return {name:f.name,type:f.type,required:f.required,sensitive:f.sensitive,description:f.description,fields:kids,allowAdditionalFields:f.allowAdditionalFields};
-    const o={name:f.name,type:f.type}; if(f.required) o.required=true; if(kids.length) o.fields=kids; return o;
+    const o={name:f.name,type:f.type};
+    if(full) Object.assign(o,{required:!!f.required,sensitive:!!f.sensitive,description:f.description}); else if(f.required) o.required=true;
+    return typeKeysOut(o,f,full);
   };
-  const fieldIn=f=>({...newField(), name:f.name||'', type:f.type||'string', required:!!f.required, sensitive:!!f.sensitive,
-    description:f.description||'', allowAdditionalFields:f.allowAdditionalFields!==false, fields:(f.fields||[]).map(fieldIn)});
+  const typeKeysOut=(o,f,full)=>{
+    if(f.type==='object'){
+      const kids=f.fields.filter(x=>x.name.trim()).map(x=>fieldOut(x,full));
+      if(full||kids.length) o.fields=kids;
+      if(full) o.allowAdditionalFields=f.allowAdditionalFields;
+    } else if(f.type==='array' && f.items && f.items.type) o.items=itemsOut(f.items,full);
+    return o;
+  };
+  const itemsOut=(f,full)=>{
+    const o={name:f.name||'item',type:f.type};
+    if(full && f.sensitive) o.sensitive=true;
+    if(full && f.description) o.description=f.description;
+    return typeKeysOut(o,f,full);
+  };
+  /** Field JSON → editor model. Also brings older data to the current shape: `fields` on an array described the elements → items of type object */
+  const fieldIn=f=>{
+    const kids=Array.isArray(f.fields)?f.fields:[], it=f.items, isIt=it && typeof it==='object' && !Array.isArray(it);
+    const o={...newField(), name:f.name||'', type:f.type||(kids.length?'object':isIt?'array':'string'), required:!!f.required, sensitive:!!f.sensitive,
+      description:f.description||'', allowAdditionalFields:f.allowAdditionalFields!==false};
+    if(o.type==='array'){
+      o.items = isIt ? {...fieldIn(it), name:it.name||'item', type:it.type||(Array.isArray(it.fields)&&it.fields.length?'object':'')}
+        : kids.length ? {...newField(), name:'item', type:'object', fields:kids.map(fieldIn), allowAdditionalFields:o.allowAdditionalFields} : null;
+      o.allowAdditionalFields=true;
+    } else o.fields=kids.map(fieldIn);
+    return o;
+  };
   const schemaOut=(s,full)=>{
     const o={schemaId:s.schemaId, version:Number(s.version)||1};
     if(full && s.description) o.description=s.description;
@@ -1448,6 +1473,35 @@
   const schemaIn=(s,def)=>({...def, schemaId:s?.schemaId??def.schemaId, version:s?.version??1, description:s?.description||'',
     allowAdditionalFields: s && 'allowAdditionalFields' in s ? !!s.allowAdditionalFields : def.allowAdditionalFields,
     fields:(s?.fields||[]).map(fieldIn)});
+  /** Workflows saved by an older version of this page: bring their fields to the current shape */
+  const upgradeState=st=>{ for(const n of (st&&st.nodes)||[]) for(const k of ['inputSchema','outputSchema']){ const sc=n.meta&&n.meta[k]; if(sc && Array.isArray(sc.fields)) sc.fields=sc.fields.map(fieldIn); } };
+
+  /* Rules of the Agent node's outputSchema (docs/data-scopes.md) */
+  const SCHEMA_ID_RE=/^[A-Za-z0-9._:-]{1,120}$/, SCHEMA_FIELD_RE=/^[A-Za-z_][A-Za-z0-9_-]{0,63}$/;
+  function schemaIssues(sc){
+    const out=[];
+    if(!SCHEMA_ID_RE.test(sc.schemaId??'')) out.push(`outputSchema: schemaId "${sc.schemaId??''}" is not valid (1–120 letters, digits, . _ : -)`);
+    if(!(Number.isInteger(Number(sc.version)) && Number(sc.version)>=1)) out.push('outputSchema: version must be a whole number, 1 or higher');
+    if(!sc.fields.some(f=>f.name.trim()) && !sc.allowAdditionalFields) out.push('outputSchema: no fields, and allowAdditionalFields is off — add fields or switch it on (an empty schema accepts any object only when it is on)');
+    const list=(fs,pre)=>{
+      const seen=new Set();
+      fs.forEach((f,i)=>{
+        if(!f.name.trim()){ out.push(`outputSchema: field ${i+1}${pre?` in "${pre.slice(0,-1)}"`:''} has no name (it is not exported)`); return; }
+        const p=pre+f.name;
+        if(!SCHEMA_FIELD_RE.test(f.name)) out.push(`outputSchema: field name "${p}" is not valid (starts with a letter or _, then letters, digits, _ or -, at most 64, no dot)`);
+        if(seen.has(f.name)) out.push(`outputSchema: field "${p}" is defined twice`); seen.add(f.name);
+        inner(f,p);
+      });
+    };
+    const inner=(f,p)=>{
+      if(f.type==='object') list(f.fields,p+'.');
+      else if(f.type==='array'){
+        if(!f.items || !f.items.type || f.items.type==='any') out.push(`outputSchema: array "${p}" needs an item type${f.items&&f.items.type==='any'?' other than any':''} — without one OpenAI rejects the schema`);
+        else inner(f.items,p+'[]');
+      }
+    };
+    list(sc.fields,''); return out;
+  }
 
   /* ===================== Data scopes ===================== *
    * The backend has two scopes:
@@ -1486,6 +1540,7 @@
                                            : {from:q, keys:['results'], closed:false};                                                                         // after the loop: results[] (+ accumulator)
     if(q.type==='setvar') return {from:q, keys:[...new Set(q.meta.mappings.map(v=>v.targetField.trim().split('.')[0]).filter(Boolean))], closed:true};       // the mapping result is the node's output
     if(q.type==='agent' && q.meta.outputSchemaOn){ const sc=q.meta.outputSchema; return {from:q, keys:sc.fields.map(f=>f.name.trim()).filter(Boolean), closed:!sc.allowAdditionalFields && sc.fields.length>0}; }
+    if(q.type==='agent') return {from:q, keys:['text'], closed:true};      // no outputSchema: the output is only { text }
     if(q.type==='filter') return {from:q, keys:[q.meta.outputVariable.trim()].filter(Boolean), closed:false};
     return {from:q, keys:[], closed:false};
   }
@@ -1535,16 +1590,16 @@
     }
     return out;
   }
-  /** all problems that Validate reports (Set Variable rows + Agent promptPaths + references + globalOutputs) */
+  /** all problems that Validate reports (Set Variable rows + Agent promptPaths and outputSchema + references + globalOutputs) */
   const allIssues=()=>[...state.nodes.filter(n=>n.type==='setvar').flatMap(n=>mappingIssues(n).map(msg=>({n,msg}))),
-    ...state.nodes.filter(n=>n.type==='agent').flatMap(n=>promptPathIssues(n).map(msg=>({n,msg}))), ...scopeIssues()];
+    ...state.nodes.filter(n=>n.type==='agent').flatMap(n=>[...promptPathIssues(n), ...(n.meta.outputSchemaOn?schemaIssues(n.meta.outputSchema):[])].map(msg=>({n,msg}))), ...scopeIssues()];
   /* ---------- Scope visualisation (UI only — never part of the exported / imported JSON) ---------- */
   const litType=v=>{ const t=typedConstant(v); return t===null ? 'null' : Array.isArray(t) ? 'array' : typeof t==='object' ? 'object' : typeof t==='number' ? (Number.isInteger(t)?'integer':'number') : typeof t; };
-  const fieldTree=fs=>(fs||[]).filter(f=>f.name.trim()).map(f=>({name:f.name.trim(), type:f.type, required:!!f.required, children:fieldTree(f.fields)}));
+  const fieldTree=fs=>(fs||[]).filter(f=>f.name.trim()).map(f=>({name:f.name.trim(), type:f.type, required:!!f.required, children:fieldTree(f.type==='object' ? f.fields : f.type==='array' && f.items && f.items.type==='object' ? f.items.fields : [])}));
   /** What node q puts into the context of the node after it (n = that next node): {fields:[{name,type,required?,children}], note} */
   function outputOf(q,n){
     switch(q.type){
-      case 'agent' : if(!q.meta.outputSchemaOn) return {fields:[], note:'outputSchema is off — fields are not known'};
+      case 'agent' : if(!q.meta.outputSchemaOn) return {fields:[{name:'text', type:'string', children:[]}], note:'outputSchema is off — the answer is plain text'};
                      return {fields:fieldTree(q.meta.outputSchema.fields), note: q.meta.outputSchema.allowAdditionalFields ? 'outputSchema (extra fields allowed)' : 'outputSchema (closed)'};
       case 'setvar': return {fields:q.meta.mappings.filter(r=>r.targetField.trim()).map(r=>({name:r.targetField.trim(), type:r.source==='literal'?litType(r.literal):'from '+(r.sourcePath.trim()||'?'), children:[]})), note:'result of the mappings'};
       case 'filter': return {fields:[{name:q.meta.outputVariable.trim()||'(outputVariable)', type:'array', children:[]}], note:'filtered list'};
@@ -1779,12 +1834,14 @@
         state.edges.push(edge);
       }
     }
+    let synced=0;      // Agent nodes whose agent is defined in the Agents tab follow that agent's OutputSchema
+    for(const n of state.nodes) if(n.type==='agent'){ const was=JSON.stringify(schemaOut(n.meta.outputSchema,true)); if(applyAgentSchema(n.meta) && n.meta.outputSchemaOn && JSON.stringify(schemaOut(n.meta.outputSchema,true))!==was) synced++; }
     expandBodies();
     fixPorts();
     renderPanel(); applyView(); renderEdges();
     if(missingPos) autoLayout(); else fit();   // only re-arrange when positions are missing
     save();
-    return {unknown};
+    return {unknown,synced};
   }
 
   /* ===================== Config panel ===================== */
@@ -1825,8 +1882,8 @@
       if(!pick.value) return; m.agentId=pick.value;
       const a=agFind(m.agentId);
       if(a && a.def.OutputSchema){      // a schema that is switched off is refreshed too, but stays off
-        m.outputSchema=deriveNodeSchema(a.def.OutputSchema,m.outputSchema);
-        if(m.outputSchemaOn) toast('✓ outputSchema copied from the agent','ok'); else toast('This agent has an OutputSchema, but outputSchema is off on this node');
+        const lost=applyAgentSchema(m);
+        if(m.outputSchemaOn) toast('✓ outputSchema copied from the agent'+lostToast(lost),'ok'); else toast('This agent has an OutputSchema, but outputSchema is off on this node');
       }
       commit(); buildPanel(n);
     });
@@ -1840,24 +1897,30 @@
   /** Shown above the outputSchema editor when the chosen agent defines an OutputSchema (the node's schema follows it) */
   function agentSchemaNote(n){
     const a=agFind(n.meta.agentId); if(!a || !a.def.OutputSchema) return null;
+    const r=convertAgentSchema(a.def.OutputSchema,n.meta.outputSchema), differs=JSON.stringify(schemaOut(r.schema,true))!==JSON.stringify(schemaOut(n.meta.outputSchema,true));
     return h('div',{class:'note',style:'margin:2px 0 8px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:#f8fafc'},
-      `Derived from the OutputSchema of agent "${agName(a)}" and kept in sync when that schema changes (manual edits here are overwritten by the next change). `,
-      h('button',{class:'btn',style:'font-size:11.5px;padding:2px 8px;margin-top:4px',onclick:()=>{ n.meta.outputSchema=deriveNodeSchema(a.def.OutputSchema,n.meta.outputSchema); commit(); buildPanel(n); toast('✓ outputSchema re-synced from the agent','ok'); }},'Re-sync now'));
+      `Derived from the OutputSchema of agent "${agName(a)}" and kept in sync when that schema changes (manual edits here are overwritten by the next change; "sensitive", schemaId and version are kept). `,
+      differs ? h('b',{style:'color:var(--warn)'},'This node currently differs from the agent. ') : null,
+      h('button',{class:'btn',style:'font-size:11.5px;padding:2px 8px;margin-top:4px',onclick:()=>{ const lost=applyAgentSchema(n.meta); commit(); buildPanel(n); toast('✓ outputSchema re-synced from the agent'+lostToast(lost),'ok'); }},'Re-sync now'),
+      schemaNotesBox(r.notes));
   }
   /** outputSchema is optional: the switch decides whether metadata.outputSchema is exported. Switched off, the fields stay in n.meta so they come back when it is switched on again. */
+  function refreshSchemaIssues(n,box=$('#schIssues')){
+    if(!box || n.type!=='agent') return;
+    box.textContent=''; const b=schemaIssuesBox(schemaIssues(n.meta.outputSchema)); if(b) box.append(b);
+  }
   function outputSchemaSec(n){
     const m=n.meta, box=h('div');
     const draw=()=>{
       box.textContent='';
-      if(m.outputSchemaOn) box.append(...[agentSchemaNote(n),schemaEditor(m.outputSchema,true)].filter(Boolean));
-      else box.append(h('small',{class:'note'},'Off — the outputSchema key is left out of the JSON and the output fields of this node are unknown to the next node.'
+      if(m.outputSchemaOn) { box.append(...[agentSchemaNote(n),h('div',{id:'schIssues'}),schemaEditor(m.outputSchema,true)].filter(Boolean)); refreshSchemaIssues(n,box.querySelector('#schIssues')); }
+      else box.append(h('small',{class:'note'},'Off — the outputSchema key is left out of the JSON and the output is only { "text": "…" }, read as context.text by the next node.'
         +(m.outputSchema.fields.length ? ' The fields you had are kept and come back when you switch it on.' : '')));
     };
     const i=h('input',{type:'checkbox',id:'outSchemaOn',checked:!!m.outputSchemaOn});
     i.addEventListener('change',()=>{
       m.outputSchemaOn=i.checked;
-      const a=agFind(m.agentId);
-      if(i.checked && !m.outputSchema.fields.length && a && a.def.OutputSchema) m.outputSchema=deriveNodeSchema(a.def.OutputSchema,m.outputSchema);
+      if(i.checked && !m.outputSchema.fields.length) applyAgentSchema(m);
       draw(); commit();
     });
     draw();
@@ -1866,8 +1929,7 @@
   function agIdInput(n){
     const i=tin(n.meta,'agentId',{ph:'Agent GUID'});
     i.addEventListener('change',()=>{      // after typing: refresh the picker / note, and take the agent's output schema when it has one
-      const a=agFind(n.meta.agentId);
-      if(a && a.def.OutputSchema){ n.meta.outputSchema=deriveNodeSchema(a.def.OutputSchema,n.meta.outputSchema); commit(); }
+      if(applyAgentSchema(n.meta)) commit();
       buildPanel(n);
     });
     return i;
@@ -1890,7 +1952,9 @@
     if(full && j.nodeId && j.nodeId!==n.id && byId(j.nodeId)) throw new Error(`nodeId "${j.nodeId}" already exists`);
     const meta=metaFromJson(n.type,md,j);        // keys that are left out fall back to their defaults
     if(n.type==='agent' && !meta.outputSchemaOn) meta.outputSchema=n.meta.outputSchema;      // key removed = switched off; keep the fields for when it is switched on again
+    const otherAgent=n.type==='agent' && lc(meta.agentId)!==lc(n.meta.agentId);
     n.meta=meta;
+    if(otherAgent) applyAgentSchema(n.meta);      // pointed at another agent: its OutputSchema applies, as when the agent is picked
     if(full){
       if(typeof j.displayName==='string') n.name=j.displayName;
       const pos=j.position||{}, x=pos.X??pos.x, y=pos.Y??pos.y;
@@ -1911,7 +1975,7 @@
     if(commitHook) return commitHook();
     const n=curNode; if(!n) return;
     els.get(n.id).querySelector('b').textContent = n.name || TYPES[n.type].label;
-    save(); refreshJson(n); refreshScopes();
+    save(); refreshJson(n); refreshScopes(); refreshSchemaIssues(n);
   }
 
   /* --- control builders --- */
@@ -2042,13 +2106,32 @@
           h('button',{class:'xbtn',title:'Remove field',onclick:()=>{ arr.splice(i,1); draw(); commit(); }},'×')));
         const flags=h('div',{class:'flags'}, chk(f,'required','required',''));
         if(full) flags.append(chk(f,'sensitive','sensitive',''));
+        if(full && f.type==='object') flags.append(chk(f,'allowAdditionalFields','allowAdditionalFields',''));
         card.append(flags);
         if(full) card.append(tin(f,'description',{ph:'description'}));
-        if(f.type==='object'||f.type==='array'||f.fields.length)
-          card.append(h('div',{class:'sub'}, h('small',{},'Child fields'), fieldsEditor(f.fields,full)));
+        if(f.type==='object') card.append(h('div',{class:'sub'}, h('small',{},'Child fields'), fieldsEditor(f.fields,full)));
+        if(f.type==='array') card.append(itemsEditor(f,full));
         box.append(card);
       });
       box.append(h('button',{class:'addbtn',onclick:()=>{ arr.push(newField()); draw(); commit(); }},'+ Add field'));
+    };
+    draw(); return box;
+  }
+  /** Elements of an array: item type, plus child fields (object) or the inner items (array) */
+  function itemsEditor(f,full){
+    const box=h('div',{class:'sub'});
+    const draw=()=>{
+      box.textContent='';
+      const it=f.items, pick=h('select',{class:'itemtype'}, h('option',{value:''},'— choose —'), FIELD_TYPES.map(t=>h('option',{value:t},t)));
+      pick.value=it&&it.type||'';
+      pick.addEventListener('change',()=>{ if(!f.items) f.items={...newField(),name:'item'}; f.items.type=pick.value; draw(); commit(); });
+      box.append(lbl('Item type (items)',pick));
+      if(!it) return;
+      if(it.type==='object'){
+        if(full) box.append(chk(it,'allowAdditionalFields','allowAdditionalFields'));
+        box.append(h('small',{},'Fields of each item'), fieldsEditor(it.fields,full));
+      }
+      if(it.type==='array') box.append(itemsEditor(it,full));
     };
     draw(); return box;
   }
@@ -2471,41 +2554,215 @@
     if(!isObj(v)) throw new Error('OutputSchema must be a JSON object (a JSON Schema) or null');
     return v;
   }
-  /** JSON Schema (agent OutputSchema) → the node's outputSchema model {schemaId, version, allowAdditionalFields, fields:[{name,type,required,sensitive,description,fields,allowAdditionalFields}]}.
-   *  properties → fields · required[] → required · nested object / array-of-object → child fields · additionalProperties → allowAdditionalFields (top level defaults to false like a new Agent node; nested defaults to true). */
-  function jsonSchemaFields(sch){
-    const props=isObj(sch&&sch.properties) ? sch.properties : {}, req=Array.isArray(sch&&sch.required) ? sch.required : [];
-    return Object.entries(props).map(([name,pr])=>{
-      pr=isObj(pr) ? pr : {};
-      let t=Array.isArray(pr.type) ? pr.type.find(x=>x!=='null') : pr.type;
-      if(!t) t=pr.properties ? 'object' : pr.items ? 'array' : 'string';
-      const f=Object.assign(newField(),{name, type:FIELD_TYPES.includes(t)?t:'string', required:req.includes(name), description:strOr(pr.description)});
-      const inner = f.type==='array' ? (isObj(pr.items)?pr.items:null) : f.type==='object' ? pr : null;
-      if(inner && (inner.type==='object' || isObj(inner.properties))){
-        f.fields=jsonSchemaFields(inner);
-        if(typeof inner.additionalProperties==='boolean') f.allowAdditionalFields=inner.additionalProperties;
+  /* ---- Agent OutputSchema (JSON Schema) → the node's outputSchema ----
+   * Two different structures:
+   *   agent: {type, properties:{name:{…}}, required:[names], additionalProperties, items, $ref …}
+   *   node : {schemaId, version, description, allowAdditionalFields, fields:[{name,type,required,sensitive,description, fields + allowAdditionalFields (object) | items (array)}]}
+   * The agent's schema is only read, never changed. Whatever the node structure has no place for is reported in `notes` ([{path,what}]) and never exported.
+   * Values the agent does not state (schemaId, version, sensitive, additionalProperties when absent) stay as they are on the node, matched by field path.
+   * The mapping table is in docs/data-scopes.md. */
+  const SCH_TYPE_ALIAS={int:'integer',long:'integer',float:'number',double:'number',decimal:'number',bool:'boolean',list:'array'};
+  const SCH_SILENT=['type','properties','required','items','prefixItems','additionalProperties','unevaluatedProperties','description','sensitive','x-sensitive','nullable',
+    '$schema','$id','id','$anchor','$comment','$defs','definitions','title','example','examples','deprecated','readOnly','writeOnly','strict'];   // converted, reported separately, or plain annotations
+  const SCH_MAX_FIELDS=2000;
+  /** {name, strict, schema:{…}} · {type:"json_schema", json_schema:{schema}} · {format:{schema}} → the schema itself */
+  function unwrapSchema(js){
+    for(let i=0;i<5 && isObj(js);i++){
+      if(['properties','$ref','allOf','anyOf','oneOf','fields','items'].some(k=>k in js)) break;
+      let inner=js.json_schema??js.jsonSchema??js.schema??js.Schema??(isObj(js.format)?js.format:undefined);
+      if(typeof inner==='string'){ try{ inner=JSON.parse(inner); }catch(e){} }
+      if(!isObj(inner)) break;
+      js = inner.description==null && js.description!=null && !('$ref' in inner) ? {...inner, description:js.description} : inner;
+    }
+    return js;
+  }
+  /** A schema already written in the node's own shape (fields:[…]) → JSON Schema, so that one converter handles both */
+  function fromNodeShape(s){
+    if(!isObj(s) || !Array.isArray(s.fields)) return s;
+    const {fields,allowAdditionalFields,...rest}=s, named=fields.filter(f=>isObj(f) && f.name!=null);
+    const own=f=>{
+      const {name,required,fields:kids,items,allowAdditionalFields:al,...o}=f, ap=typeof al==='boolean' ? {additionalProperties:al} : {};
+      if(String(o.type).toLowerCase()==='array'){
+        if(isObj(items)) return {...o, items:own(items)};
+        return Array.isArray(kids)&&kids.length ? {...o, items:fromNodeShape({type:'object',fields:kids,allowAdditionalFields:al})} : {...o,...ap};
+      }
+      return Array.isArray(kids)&&kids.length ? fromNodeShape({...o,fields:kids,allowAdditionalFields:al}) : {...o,...ap};
+    };
+    return {...rest, type:'object', properties:Object.fromEntries(named.map(f=>[String(f.name),own(f)])), required:named.filter(f=>f.required===true).map(f=>String(f.name)),
+      ...(typeof allowAdditionalFields==='boolean' ? {additionalProperties:allowAdditionalFields} : {})};
+  }
+  const schTypes=k=>(Array.isArray(k.type)?k.type:k.type==null?[]:[k.type]).map(t=>String(t).trim().toLowerCase()).map(t=>SCH_TYPE_ALIAS[t]||t);
+  /** Types of a schema without `type`, read from its other keywords */
+  function schGuess(k){
+    if(isObj(k.properties) || Array.isArray(k.required) || k.additionalProperties!==undefined || k.patternProperties) return ['object'];
+    if(k.items!==undefined || k.prefixItems) return ['array'];
+    const vals=Array.isArray(k.enum) ? k.enum : 'const' in k ? [k.const] : null;
+    if(vals) return [...new Set(vals.map(v=>v===null?'null':Array.isArray(v)?'array':typeof v==='number'?(Number.isInteger(v)?'integer':'number'):typeof v))];
+    if(['format','pattern','minLength','maxLength'].some(x=>x in k)) return ['string'];
+    if(['minimum','maximum','exclusiveMinimum','exclusiveMaximum','multipleOf'].some(x=>x in k)) return ['number'];
+    return [];
+  }
+  const schKinds=k=>{ const t=schTypes(k); return t.length ? t : schGuess(k); };
+  /** Convert. prev = the node's current outputSchema (its own values are kept). Returns {schema, notes}. */
+  function convertAgentSchema(js,prev){
+    const notes=[], note=(path,what)=>{ if(!notes.some(x=>x.path===path&&x.what===what)) notes.push({path,what}); };
+    const root=fromNodeShape(unwrapSchema(js));
+    let count=0;
+    const lookup=ref=>{
+      if(typeof ref!=='string' || ref[0]!=='#') return undefined;
+      for(const base of [root,js]){
+        let c=base;
+        try{ for(const p of ref.slice(1).split('/').slice(1)) c=c==null?undefined:c[decodeURIComponent(p).replace(/~1/g,'/').replace(/~0/g,'~')]; }catch(e){ c=undefined; }
+        if(isObj(c)) return c;
+      }
+    };
+    /** both must hold (allOf, or keywords next to a $ref) — a wins for texts */
+    const both=(a,b)=>{
+      const o={...b,...a};
+      if(isObj(a.properties)&&isObj(b.properties)){
+        o.properties={...a.properties};
+        for(const [n,p] of Object.entries(b.properties)) o.properties[n]=Object.hasOwn(a.properties,n) ? {allOf:[a.properties[n],p]} : p;
+      }
+      if(Array.isArray(a.required)||Array.isArray(b.required)) o.required=[...new Set([...arrOr(a.required),...arrOr(b.required)])];
+      if(isObj(a.items)&&isObj(b.items)) o.items={allOf:[a.items,b.items]};
+      if(a.additionalProperties===false||b.additionalProperties===false) o.additionalProperties=false;
+      const ta=schTypes(a), tb=schTypes(b);
+      if(ta.length&&tb.length){ const t=ta.filter(x=>tb.includes(x)||(x==='integer'&&tb.includes('number'))); o.type=t.length?t:ta; }
+      return o;
+    };
+    /** one of several (anyOf / oneOf with more than one real alternative) */
+    const either=(list,kw,path)=>{
+      const kinds=[...new Set(list.flatMap(schKinds))].filter(t=>t!=='null'), objs=list.filter(k=>schKinds(k).includes('object'));
+      if(kinds.length===1 && kinds[0]==='object'){
+        const props={};
+        for(const k of objs) for(const [n,p] of Object.entries(isObj(k.properties)?k.properties:{}))
+          props[n]=!Object.hasOwn(props,n) || JSON.stringify(props[n])===JSON.stringify(p) ? p : {anyOf:[props[n],p]};
+        const o={type:'object', properties:props, required:objs.map(k=>arrOr(k.required)).reduce((a,b)=>a.filter(x=>b.includes(x)))};
+        if(objs.every(k=>k.additionalProperties===false)) o.additionalProperties=false; else if(objs.some(k=>k.additionalProperties===true)) o.additionalProperties=true;
+        note(path,`the choice between ${objs.length} object shapes (${kw}) — their fields are merged, required only when every shape requires it`);
+        return o;
+      }
+      const vals=list.map(k=>Array.isArray(k.enum)?k.enum:'const' in k?[k.const]:null);
+      if(vals.every(Boolean)) return {type:kinds, enum:[...new Set(vals.flat())]};
+      note(path,`the choice between ${list.length} alternatives (${kw})`);
+      return {...list[0], type:kinds};
+    };
+    /** Resolve $ref / allOf / anyOf / oneOf on this level → {k: plain keywords, seen: refs already open (to stop recursion)} */
+    const flat=(s,path,seen)=>{
+      if(!isObj(s)) return {k:{},seen};
+      const {$ref,allOf,anyOf,oneOf,...own}=s; let k=fromNodeShape(own);
+      if($ref!==undefined){
+        const t=lookup($ref);
+        if(!t) note(path,`the reference "${$ref}" (not found in this schema)`);
+        else if(seen.includes($ref)){ note(path,`deeper levels of the recursive reference "${$ref}"`); k=both(k,{type:schKinds(t).length?schKinds(t):['object'], additionalProperties:true}); }
+        else{ const r=flat(t,path,[...seen,$ref]); k=both(k,r.k); seen=r.seen; }
+      }
+      for(const x of arrOr(allOf)){ const r=flat(x,path,seen); k=both(k,r.k); seen=[...new Set([...seen,...r.seen])]; }
+      for(const [kw,list] of [['anyOf',anyOf],['oneOf',oneOf]]) if(Array.isArray(list)){
+        const rs=list.map(x=>flat(x,path,seen)), real=rs.filter(r=>{ const t=schKinds(r.k); return !(t.length===1&&t[0]==='null'); });
+        if(real.length<rs.length) k={...k,nullable:true};
+        if(!real.length) continue;
+        seen=[...new Set(real.flatMap(r=>r.seen))];
+        k=both(k, real.length===1 ? real[0].k : either(real.map(r=>r.k),kw,path));
+      }
+      return {k,seen};
+    };
+    const typeOf=(k,path)=>{
+      const all=schKinds(k); if(all.includes('null')||k.nullable===true) note(path,'null is allowed');
+      const ts=all.filter(t=>t!=='null'); let t=ts[0];
+      if(ts.length>1){ if(ts.every(x=>x==='integer'||x==='number')) t='number'; else{ note(path,`more than one type (${ts.join(', ')}) — set to any`); return 'any'; } }
+      if(!t) return 'any';
+      if(!FIELD_TYPES.includes(t)){ note(path,`type "${t}" — set to string`); return 'string'; }
+      return t;
+    };
+    const short=v=>{ const t=JSON.stringify(v)??String(v); return t.length>80 ? t.slice(0,77)+'…' : t; };
+    /** report the keywords the node structure cannot hold */
+    const leftovers=(k,path)=>{
+      if(Array.isArray(k.enum)) note(path,`allowed values (${k.enum.slice(0,8).map(short).join(', ')}${k.enum.length>8?', …':''})`);
+      if('const' in k) note(path,`fixed value ${short(k.const)}`);
+      if(isObj(k.additionalProperties)&&Object.keys(k.additionalProperties).length) note(path,'the schema of additional properties — only "extra fields allowed" is kept');
+      for(const x of Object.keys(k)) if(!SCH_SILENT.includes(x) && x!=='enum' && x!=='const') note(path, isObj(k[x])||Array.isArray(k[x]) ? x : `${x} ${short(k[x])}`);
+    };
+    /** additionalProperties → true / false, or undefined when the agent does not say */
+    const extra=k=>{ const a=k.additionalProperties??k.unevaluatedProperties; return typeof a==='boolean' ? a : isObj(a) ? true : undefined; };
+    /** one property (or the items of an array) → node field; was = the same field on the node, if there is one */
+    const field=(name,raw,p,seen,was,required)=>{
+      const {k:q,seen:sn}=flat(raw,p,seen), t=typeOf(q,p), sens=q.sensitive??q['x-sensitive'];
+      const f=Object.assign(newField(),{name, type:t, required:required||(isObj(raw)&&raw.required===true), description:strOr(q.description),
+        sensitive:typeof sens==='boolean' ? sens : !!(was&&was.sensitive)});
+      leftovers(q,p);
+      if(t==='object'){
+        f.fields=children(q,p,sn,was&&was.fields);
+        f.allowAdditionalFields=extra(q) ?? (was&&was.type==='object' ? was.allowAdditionalFields!==false : true);
+      } else if(t==='array'){
+        if(q.prefixItems||Array.isArray(q.items)) note(p,'item types by position');
+        else if(q.items!==undefined) f.items=field('item',q.items,p+'[]',sn,was&&was.items,false);
       }
       return f;
-    });
+    };
+    const children=(k,path,seen,prevFields)=>{
+      const props=isObj(k.properties)?k.properties:{}, req=arrOr(k.required), out=[];
+      for(const r of req) if(!Object.hasOwn(props,r)) note(path?path+'.'+r:String(r),'listed in required, but not defined in properties');
+      for(const [name,raw] of Object.entries(props)){
+        const p=path?path+'.'+name:name;
+        if(!name.trim()){ note(path||'(top level)','a property with an empty name'); continue; }
+        if(++count>SCH_MAX_FIELDS){ note('(whole schema)',`fields after the first ${SCH_MAX_FIELDS}`); break; }
+        out.push(field(name,raw,p,seen,arrOr(prevFields).find(f=>f.name===name),req.includes(name)));
+      }
+      return out;
+    };
+    const {k,seen}=flat(root,'(top level)',['#']), kinds=schKinds(k).filter(t=>t!=='null');
+    const out=newSchema(strOr(k.schemaId)||(prev&&prev.schemaId)||'agent.output',false);
+    out.version=Number(k.version)||Number(prev&&prev.version)||1;
+    if(!kinds.includes('object')){      // nothing a list of named fields could describe: leave the node's fields alone
+      note('(top level)', kinds.length ? `the result is of type ${kinds.join(' / ')} — a node outputSchema can only list the fields of an object, so the node keeps its own fields`
+        : 'no properties found (is this a JSON Schema?) — the node keeps its own fields');
+      out.fields=JSON.parse(JSON.stringify(prev&&prev.fields||[])); out.description=strOr(k.description)||(prev&&prev.description)||'';
+      out.allowAdditionalFields=out.fields.length ? !!prev.allowAdditionalFields : true;
+      return {schema:out,notes};
+    }
+    if(kinds.length>1||schKinds(k).includes('null')||k.nullable===true) typeOf({...k,type:['object',...schKinds(k).filter(t=>t!=='object')]},'(top level)');
+    const {schemaId,version,...rest}=k; leftovers(rest,'(top level)');
+    out.description=strOr(k.description);
+    out.fields=children(k,'',seen,prev&&prev.fields);
+    out.allowAdditionalFields = extra(k) ?? (out.fields.length ? !!(prev&&prev.allowAdditionalFields) : true);      // an object without any field stays open, otherwise nothing could pass
+    return {schema:out,notes};
   }
-  function deriveNodeSchema(js,prev){
-    const out=newSchema(prev&&prev.schemaId||'agent.output',false);       // keep the node's schemaId / version
-    out.version=Number(prev&&prev.version)||1;
-    out.description=strOr(js.description);
-    out.allowAdditionalFields = typeof js.additionalProperties==='boolean' ? js.additionalProperties : false;
-    out.fields=jsonSchemaFields(js);
-    return out;
+  /** Take the agent's OutputSchema into one Agent node's meta. The "Include outputSchema" switch is never touched. Returns the notes, or null when the agent is unknown / has no schema. */
+  function applyAgentSchema(m){
+    const a=agFind(m.agentId); if(!a || !a.def.OutputSchema) return null;
+    const r=convertAgentSchema(a.def.OutputSchema,m.outputSchema); m.outputSchema=r.schema; return r.notes;
+  }
+  const lostToast=notes=>notes&&notes.length ? `\n${notes.length} detail(s) could not be carried over — see the node panel` : '';
+  /** "Not carried over" box for the panels (null when everything fits) */
+  function schemaNotesBox(notes){
+    if(!notes.length) return null;
+    const by=new Map(); notes.forEach(x=>by.set(x.path,[...(by.get(x.path)||[]),x.what]));
+    const rows=[...by], max=12, li=([p,w])=>h('li',{style:'margin:2px 0;overflow-wrap:anywhere'},h('code',{},p),' — '+w.join('; '));
+    return h('div',{class:'schlost',style:'margin:6px 0 0;padding:7px 9px;border:1px solid var(--warn);border-radius:8px;background:#fffaf0;font-size:12px;color:var(--text)'},
+      h('b',{},'Not carried over to the node'), h('div',{style:'font-size:11px;color:var(--muted);margin-top:2px'},'The node outputSchema has no place for these. The agent keeps them.'),
+      h('ul',{style:'margin:4px 0 0;padding-left:16px'},rows.slice(0,max).map(li)),
+      rows.length>max ? h('details',{},h('summary',{style:'cursor:pointer'},`${rows.length-max} more`),h('ul',{style:'margin:4px 0 0;padding-left:16px'},rows.slice(max).map(li))) : null);
+  }
+  /** Broken rules of the outputSchema (the backend or OpenAI would reject it); null when there are none */
+  function schemaIssuesBox(list){
+    if(!list.length) return null;
+    return h('div',{class:'schbad',style:'margin:6px 0 8px;padding:7px 9px;border:1px solid var(--bad);border-radius:8px;background:#fff5f6;font-size:12px;color:var(--text)'},
+      h('b',{},'Fix before running'), h('ul',{style:'margin:4px 0 0;padding-left:16px'},list.slice(0,12).map(x=>h('li',{style:'margin:2px 0;overflow-wrap:anywhere'},x.replace(/^outputSchema: /,''))), list.length>12?h('li',{},`${list.length-12} more — see Validate`):null));
   }
   /** Copy this agent's OutputSchema into every Agent node (in all saved workflows) that points at its GUID. Returns the number of nodes updated. */
   function syncAgentNodes(rec){
+    rec._sch=JSON.stringify(rec.def.OutputSchema);
     if(!rec.def.OutputSchema) return 0;
     let c=0;
     for(const it of Object.values(lib.items)) for(const n of ((it.state&&it.state.nodes)||[])){
-      if(n.type==='agent' && n.meta && String(n.meta.agentId||'').trim().toLowerCase()===rec.id){ n.meta.outputSchema=deriveNodeSchema(rec.def.OutputSchema,n.meta.outputSchema); c++; }
+      if(n.type==='agent' && n.meta && String(n.meta.agentId||'').trim().toLowerCase()===rec.id){ n.meta.outputSchema=convertAgentSchema(rec.def.OutputSchema,n.meta.outputSchema).schema; c++; }
     }
     if(c) persist();
     return c;
   }
+  /** Push every agent schema that changed since the last sync */
+  const flushAgentSync=()=>Object.values(agents.items).forEach(r=>{ if(r._sch!==JSON.stringify(r.def.OutputSchema)) syncAgentNodes(r); });
   const AG_KNOWN=['agentid','id','version','identity','agenttype','instructions','outputschema','outputjsonschema','model','channels','skills','tools','knowledge','connectedagents','memory','harness'];
   const agFind=id=>agents.items[String(id||'').trim().toLowerCase()];
   const agName=a=>a.def.Identity.DisplayName||a.def.Identity.SchemaName||'Untitled agent';
@@ -2556,7 +2813,7 @@
       Harness:d.Harness,
     }, rec.extra||{});
   }
-  const mkRec=(id,n,created)=>({id, created:created||Date.now(), updated:Date.now(), def:n.def, extra:n.extra});
+  const mkRec=(id,n,created)=>({id, created:created||Date.now(), updated:Date.now(), def:n.def, extra:n.extra, _sch:JSON.stringify(n.def.OutputSchema)});      // _sch = the schema the nodes were last synced with
   function saveAgents(){
     const items={}; for(const r of Object.values(agents.items)) items[r.id]={id:r.id,created:r.created,updated:r.updated,json:agentToJson(r)};
     try{ localStorage.setItem(AG_KEY,JSON.stringify({items})); }
@@ -2585,7 +2842,7 @@
     for(const n of norm){
       const id=n.id||genGuid(), old=agents.items[id];
       agents.items[id]=mkRec(id,n,old&&old.created); old?updated++:added++; last=id;
-      if(old){ agents.items[id]._sch=JSON.stringify(n.def.OutputSchema); syncAgentNodes(agents.items[id]); }
+      syncAgentNodes(agents.items[id]);      // also for a new agent: imported workflows may already point at its GUID
     }
     agSelId=last; saveAgents(); setTab('agents');
     toast(`✓ Imported ${norm.length} agent(s): ${added} new`+(updated?`, ${updated} updated (same AgentId)`:''),'ok');
@@ -2594,6 +2851,7 @@
   /* --- tabs --- */
   function setTab(t){
     const ag=t==='agents';
+    flushAgentSync();
     document.body.classList.toggle('tab-agents',ag);
     $('#agentsView').hidden=!ag; $('#app').hidden=ag;
     document.querySelectorAll('#tabs .tab').forEach(b=>b.classList.toggle('active',b.dataset.tab===t));
@@ -2636,7 +2894,7 @@
     if(agents.items[v]) return 'Another agent already uses this GUID';
     const refs=agRefs(rec.id);
     if(refs && !confirm(`${refs} workflow node(s) point to the current GUID and will NOT be updated.\nChange the GUID anyway?`)) return 'Cancelled';
-    delete agents.items[rec.id]; rec.id=v; agents.items[v]=rec; agSelId=v; rec.updated=Date.now();
+    delete agents.items[rec.id]; rec.id=v; agents.items[v]=rec; agSelId=v; rec.updated=Date.now(); syncAgentNodes(rec);      // nodes may already point at the new GUID
     saveAgents(); renderAgList(); return '';
   }
   function agCommit(){
@@ -2644,7 +2902,7 @@
     rec.updated=Date.now(); saveAgents(); renderAgList();
     const t=$('#agTitle'); if(t) t.textContent=agName(rec);
     const ta=$('#agJson'); if(ta && document.activeElement!==ta) ta.value=JSON.stringify(agentToJson(rec),null,2);
-    const sj=JSON.stringify(rec.def.OutputSchema); if(rec._sch!==sj){ rec._sch=sj; syncAgentNodes(rec); }     // schema changed → push it to the Agent nodes using this agent
+    if(!(document.activeElement && document.activeElement.id==='agSchema')) flushAgentSync();     // schema changed → push it to the Agent nodes using this agent. While typing, wait until the field is left: a half-typed name would drop that field's own settings on the node
   }
   /** Replace an agent from edited JSON text (an AgentId in it renames the agent) */
   function applyAgentJson(rec,text){
@@ -2652,7 +2910,7 @@
     const n=normalizeAgent(j);
     if(n.id && n.id!==rec.id){ const e=agChangeId(rec,n.id); if(e) throw new Error(e); }
     rec.def=n.def; rec.extra=n.extra; rec.updated=Date.now(); saveAgents();
-    rec._sch=JSON.stringify(rec.def.OutputSchema); syncAgentNodes(rec);
+    syncAgentNodes(rec);
   }
   /** JSON textarea for fields that stay raw (Channels, Skills, Knowledge, ConnectedAgents, Harness) */
   function jsonField(obj,key){
@@ -2666,15 +2924,18 @@
   const OUT_EXAMPLE={type:'object',properties:{name:{type:'string'},age:{type:'integer'},occupation:{type:'string'}},required:['name','age','occupation']};
   /** Editor for OutputSchema: a JSON Schema object; empty → null */
   function outSchemaField(d){
-    const t=h('textarea',{spellcheck:'false',placeholder:'{ "type": "object", "properties": { … }, "required": [ … ] }  — empty → null'});
+    const t=h('textarea',{id:'agSchema',spellcheck:'false',placeholder:'{ "type": "object", "properties": { … }, "required": [ … ] }  — empty → null'});
     t.value=d.OutputSchema?JSON.stringify(d.OutputSchema,null,2):''; t.rows=10;
-    const msg=h('small',{class:'note'},'Leave empty for no structured output (exported as null).');
+    const msg=h('small',{class:'note'},'Leave empty for no structured output (exported as null).'), lost=h('div');
+    const drawLost=()=>{ lost.textContent=''; if(!d.OutputSchema) return; const c=convertAgentSchema(d.OutputSchema,null); lost.append(...[schemaIssuesBox(schemaIssues(c.schema)),schemaNotesBox(c.notes)].filter(Boolean)); };
     const apply=()=>{
-      try{ d.OutputSchema=schemaObj(t.value); t.classList.remove('invalid'); msg.textContent=d.OutputSchema?'✓ Valid JSON object':'Leave empty for no structured output (exported as null).'; msg.className='note'; commit(); }
+      try{ d.OutputSchema=schemaObj(t.value); t.classList.remove('invalid'); msg.textContent=d.OutputSchema?'✓ Valid JSON object':'Leave empty for no structured output (exported as null).'; msg.className='note'; drawLost(); commit(); }
       catch(e){ t.classList.add('invalid'); msg.textContent='⚠ '+e.message; msg.className='note err'; }
     };
     t.addEventListener('input',apply);
-    return h('div',{},t,msg,h('div',{class:'jsonbar'},
+    t.addEventListener('blur',()=>setTimeout(flushAgentSync));
+    drawLost();
+    return h('div',{},t,msg,lost,h('div',{class:'jsonbar'},
       h('button',{class:'btn',onclick:()=>{ t.value=JSON.stringify(OUT_EXAMPLE,null,2); apply(); }},'Insert example'),
       h('button',{class:'btn',onclick:()=>{ try{ const v=schemaObj(t.value); t.value=v?JSON.stringify(v,null,2):''; }catch(e){} }},'Format')));
   }
@@ -2746,6 +3007,7 @@
   /* ===================== Startup ===================== */
   function boot(){
     try{ const raw=JSON.parse(localStorage.getItem(LIB_KEY)); if(raw && raw.items) lib={currentId:raw.currentId, items:raw.items}; }catch(e){}
+    Object.values(lib.items).forEach(it=>upgradeState(it.state));
     if(Object.keys(lib.items).length){
       if(!lib.items[lib.currentId]) lib.currentId=byRecent()[0].id;
       const s=curItem().state;
@@ -2755,13 +3017,13 @@
       let legacy=null; try{ legacy=JSON.parse(localStorage.getItem(STORE)); }catch(e){}
       const id=uid(), now=Date.now();
       lib.items[id]={id,name:'Workflow 1',created:now,updated:now,state:null}; lib.currentId=id;
-      if(validState(legacy)){ mountState(legacy); save(); } else reset();
+      if(validState(legacy)){ upgradeState(legacy); mountState(legacy); save(); } else reset();
     }
     setNameInput(); updateStat();
     loadAgents(); renderAgentsUI();
   }
   boot();
-  window.__wf = {state:()=>state, lib:()=>lib, addNode, canConnect, importWorkflow, buildDefinition, nodeToJson, select, newWorkflow, openWorkflow, deleteWorkflow, agents:()=>agents, normalizeAgent, agentToJson, importAgents, setTab, genGuid}; // handy for debugging
+  window.__wf = {state:()=>state, lib:()=>lib, addNode, canConnect, importWorkflow, buildDefinition, nodeToJson, select, newWorkflow, openWorkflow, deleteWorkflow, agents:()=>agents, normalizeAgent, agentToJson, importAgents, setTab, genGuid, convertAgentSchema}; // handy for debugging
 })();
 </script>
 </body>

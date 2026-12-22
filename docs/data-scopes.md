@@ -49,11 +49,72 @@ loop body entry        : context = { currentItem, currentIndex, accumulator? }
 `metadata.outputSchema` can be switched on or off per Agent node (**Include outputSchema** in the panel).
 
 * **On** (default for a new node): the schema is exported and its fields are the known `context.*` of the next node.
-* **Off**: the `outputSchema` key is left out of the JSON. The next node's `context.*` fields are then unknown, so Validate does not report them and autocomplete has no field names to suggest.
+* **Off**: the `outputSchema` key is left out of the JSON. The node's output is then only `{ "text": "…" }`, so the next node can read `context.text` and Validate reports any other `context.*` name.
 * On import, a node without `outputSchema` (or with `null`) is off. The same applies when the key is removed in the Node JSON editor.
 * Workflows already saved in the browser stay on with the schema they have.
 * The fields are kept in the browser while the switch is off and return when it is switched on. They are not in the exported JSON, so they do not survive export and import.
 * Choosing an agent, or changing its `OutputSchema`, updates the fields but never changes the switch.
+
+### Structure
+`metadata.outputSchema` is a list of fields, **not** a JSON Schema. When it is present the node runs in structured mode: the answer is parsed as a JSON object, validated against the schema, and a JSON Schema is appended to the prompt.
+
+```json
+"outputSchema": {
+  "schemaId": "agent.output",
+  "version": 1,
+  "description": "optional",
+  "allowAdditionalFields": true,
+  "fields": [
+    { "name": "overallStatus", "type": "string", "required": true },
+    { "name": "customers", "type": "array", "required": true,
+      "items": { "name": "item", "type": "object", "fields": [
+        { "name": "customerId", "type": "string", "required": true } ] } },
+    { "name": "summary", "type": "object", "fields": [
+        { "name": "total", "type": "integer" } ] }
+  ]
+}
+```
+
+| Root key | Rule |
+|---|---|
+| `schemaId` | required, 1–120 characters: letters, digits, `.` `_` `:` `-` |
+| `version` | required, whole number ≥ 1 |
+| `description` | optional |
+| `allowAdditionalFields` | default `false` at the root |
+| `fields` | list of fields. `[]` together with `allowAdditionalFields: true` is the smallest form (any object) |
+
+| Field key | Rule |
+|---|---|
+| `name` | required; starts with a letter or `_`, at most 64 characters: letters, digits, `_` `-` (no dot) |
+| `type` | `string`, `number`, `integer`, `boolean`, `object`, `array`, `any` |
+| `required`, `sensitive`, `description` | optional; `sensitive` masks the value in logs and events |
+| `fields`, `allowAdditionalFields` | type `object` only; `allowAdditionalFields` defaults to `true` here |
+| `items` | type `array` only: one field that describes the elements. Without `items`, or with items of type `any`, OpenAI rejects the schema (`schema must have a 'type' key`) |
+
+There is no `enum`, `format`, `minimum` / `maximum` or nullable type. Validate, the node panel and the agent editor report broken rules. A field with an invalid name is shown, never renamed.
+
+Older data had the element fields of an array in `fields` on the array itself. It still loads and is exported as `items` of type `object`. The builder uses the same `items` form for arrays in Start's `inputSchema`; the naming and item type checks apply to the Agent node only.
+
+### Agent `OutputSchema` → node `outputSchema`
+The agent's `OutputSchema` is a JSON Schema and is only read, never changed. The conversion runs when an agent is chosen or its GUID typed, when the agent's schema changes (after leaving the text box), on agent import, on workflow import when the agent exists in the Agents tab, when the Node JSON editor points the node at another agent, and with **Re-sync now**.
+
+| Agent (JSON Schema) | Node |
+|---|---|
+| `properties.x` | `fields[]` entry with `name: "x"` |
+| `required: ["x"]` | `required: true` on that field |
+| `type` | `type`; `["string","null"]` → `string`; `integer` + `number` → `number`; no type or several types → `any` |
+| `description` | `description` |
+| `additionalProperties` true / false / a schema | `allowAdditionalFields` true / false / true. Absent: the node keeps its own value |
+| nested object | `type: "object"` + `fields` |
+| `items` | `items` (named `item`), also for simple types and lists of lists |
+| `$ref` to `$defs` / `definitions`, `allOf` | resolved; a recursive reference stops at the first repeat |
+| `anyOf` / `oneOf` | with `null`: the other alternative. Several objects: fields merged, required only if every shape requires them. Otherwise `any` |
+| `{name, strict, schema}`, `{type: "json_schema", json_schema: {schema}}` | the schema inside is used |
+| already in the node structure (`fields: […]`) | taken over as it is, including `schemaId`, `version`, `sensitive` |
+| `enum`, `const`, `format`, `pattern`, `minimum`, `default`, null allowed, … | no place in the node: listed under **Not carried over** |
+| *(no counterpart)* `schemaId`, `version`, `sensitive` | the node's own values are kept; `sensitive` by field path |
+
+If the agent's schema is not an object at the top level (for example a list), the node keeps its own fields and the panel says so.
 
 ## Placeholders (HTTP node only)
 `{{global:x}}`, `{{input:x}}`, `{{context:x}}`, `{{secret:x}}`; `{{global.x}}` and `{{context.x}}` also work, including in `url` (path and query only). There is no `{{item:..}}` placeholder.
@@ -63,6 +124,7 @@ loop body entry        : context = { currentItem, currentIndex, accumulator? }
 * `context.x` that is not in the output of the previous node (Set Variable mappings, or an Agent's closed output schema when it is on).
 * `globalOutputs` inside a Loop body; names equal to `executionId` or a Start input field, the `input` prefix, duplicates, or a missing `sourcePath`.
 * Agent `promptPaths` entries without an `alias` or a `path`, and duplicate aliases.
+* Agent `outputSchema` (when it is on): `schemaId`, `version`, field names, duplicate fields, arrays without an item type, and an empty schema that does not allow additional fields.
 * Set Variable mappings without a `targetField`, with an invalid or duplicate `targetField`, or without a value.
 
 Open points: whether `literal` is the real key for constants, and whether other nodes (Agent, Tool, Filter) accept `globalOutputs`.
