@@ -1191,7 +1191,7 @@
     // End is optional: without an End, every node only needs to be reachable from Start
     const bad=ns.filter(n=>!fromStart.has(n.id)||(ends.length>0&&!toEnd.has(n.id)));
     els.forEach(el=>el.classList.remove('warn'));
-    const issues=ns.filter(n=>n.type==='setvar').flatMap(n=>variableIssues(n).map(msg=>({n,msg})));
+    const issues=allIssues();
     if(ends.length && !ends.some(e=>fromStart.has(e.id))){
       bad.forEach(n=>els.get(n.id).classList.add('warn'));
       toast('✗ There is no path from Start to any End node','err');
@@ -1200,7 +1200,7 @@
       toast(ends.length ? `✗ ${bad.length} node(s) are not on a Start → End path (orange outline)` : `✗ ${bad.length} node(s) are not connected from Start (orange outline)`,'err');
     } else if(issues.length){
       issues.forEach(i=>els.get(i.n.id).classList.add('warn'));
-      toast(`✗ ${issues.length} problem(s) in Set Variable nodes (orange outline)\n${issues.slice(0,3).map(i=>`• "${i.n.name}": ${i.msg}`).join('\n')}`+(issues.length>3?'\n…':''),'err');
+      toast(`✗ ${issues.length} problem(s) in node settings (orange outline)\n${issues.slice(0,3).map(i=>`• "${i.n.name}": ${i.msg}`).join('\n')}`+(issues.length>3?'\n…':''),'err');
     } else toast(`✓ Workflow is valid — ${ns.length} nodes, ${state.edges.length} edges`,'ok');
     setTimeout(()=>els.forEach(el=>el.classList.remove('warn')),3500);
   }
@@ -1226,7 +1226,8 @@
   function openExp(){
     let data;
     try{ data=buildDefinition(); }catch(e){ return toast('Cannot export: '+e.message,'err'); }
-    showExp('Export workflow JSON',JSON.stringify(data,null,2),`${state.nodes.length} nodes · ${state.edges.length} edges`,fileSlug());
+    const bad=allIssues().length;
+    showExp('Export workflow JSON',JSON.stringify(data,null,2),`${state.nodes.length} nodes · ${state.edges.length} edges`+(bad?` · ⚠ ${bad} validation problem(s) — click Validate to see them`:''),fileSlug());
   }
   const closeExp=()=>{ $('#exp').hidden=true; };
   $('#expClose').onclick=closeExp; $('#expDone').onclick=closeExp;
@@ -1326,9 +1327,10 @@
     };
     return v==null ? '' : Array.isArray(v) ? v.map(one).join(',') : one(v);
   }
-  /* Set Variable rows: {name, valueType:'path'|'value', valuePath, value} — path reads from the data (valuePath), value is a constant */
-  const VAR_NAME_RE=/^[A-Za-z_][A-Za-z0-9_.-]*$/;
-  const newVariable=()=>({name:'', valueType:'path', valuePath:'', value:''});
+  /* Set Variable = mapping node. mappings[] {targetField, sourcePath | literal} build a NEW output object; it becomes the context of the next node.
+   * It never writes to global — use globalOutputs for that. Editor rows: {targetField, source:'sourcePath'|'literal', sourcePath, literal} */
+  const FIELD_NAME_RE=/^[A-Za-z_][A-Za-z0-9_.-]*$/;
+  const newMapping=()=>({targetField:'', source:'sourcePath', sourcePath:'', literal:''});
   /** Constant typed from text: true/false/numbers, {…} / […] as JSON, "double quotes" keep text */
   function typedConstant(v){
     const t=String(v).trim();
@@ -1336,24 +1338,27 @@
     if(/^[\[{]/.test(t)){ try{ return JSON.parse(t); }catch(e){} }
     return coerce(t);
   }
-  const variableToJson=v=>Object.assign({name:v.name}, v.valueType==='value' ? {value:typedConstant(v.value)} : {valuePath:v.valuePath}, v._extra||{});
-  const variableFromJson=v=>{
-    const known=['name','valuePath','value'], ex=Object.fromEntries(Object.entries(v||{}).filter(([k])=>!known.includes(k)));
-    const isVal = v && !('valuePath' in v) && 'value' in v;
-    const r=Object.assign(newVariable(),{name:String(v&&v.name||''), valueType:isVal?'value':'path', valuePath:isVal?'':String(v&&v.valuePath||''), value:isVal?conditionText(v.value,'equals'):''});
-    if(Object.keys(ex).length) r._extra=ex;
-    return r;
+  const mappingToJson=r=>Object.assign({targetField:r.targetField}, r.source==='literal' ? {literal:typedConstant(r.literal)} : {sourcePath:r.sourcePath}, r._extra||{});
+  /** also reads the older shape {name, valuePath | value} */
+  const mappingFromJson=r=>{
+    r=r||{};
+    const known=['targetField','sourcePath','literal','name','valuePath','value'], ex=Object.fromEntries(Object.entries(r).filter(([k])=>!known.includes(k)));
+    const sp=r.sourcePath ?? r.valuePath, hasSp=sp!==undefined, hasLit=('literal' in r) || ('value' in r), lit=('literal' in r) ? r.literal : r.value;
+    const isLit=!hasSp && hasLit;
+    const o=Object.assign(newMapping(),{targetField:String(r.targetField ?? r.name ?? ''), source:isLit?'literal':'sourcePath', sourcePath:isLit?'':String(sp??''), literal:isLit?conditionText(lit,'equals'):''});
+    if(Object.keys(ex).length) o._extra=ex;
+    return o;
   };
   /** Problems in a Set Variable node (shown by Validate) */
-  function variableIssues(n){
-    const rows=n.meta.variables, out=[], seen=new Set();
-    if(!rows.some(v=>v.name.trim())) out.push('no variable defined');
-    rows.forEach((v,i)=>{
-      const nm=v.name.trim(), filled=v.valueType==='value' ? String(v.value)!=='' : v.valuePath.trim()!=='';
-      if(!nm){ if(filled) out.push(`row ${i+1} has a value but no name (it is not exported)`); return; }
-      if(!VAR_NAME_RE.test(nm)) out.push(`"${nm}" is not a valid variable name (letters, digits, _ . - ; must not start with a digit)`);
-      if(seen.has(nm)) out.push(`variable "${nm}" is defined twice`); seen.add(nm);
-      if(!filled) out.push(`"${nm}" has no ${v.valueType==='value'?'value':'valuePath'}`);
+  function mappingIssues(n){
+    const rows=n.meta.mappings, out=[], seen=new Set();
+    if(!rows.some(r=>r.targetField.trim())) out.push('no mapping defined');
+    rows.forEach((r,i)=>{
+      const nm=r.targetField.trim(), filled=r.source==='literal' ? String(r.literal)!=='' : r.sourcePath.trim()!=='';
+      if(!nm){ if(filled) out.push(`row ${i+1} has a ${r.source} but no targetField (it is not exported)`); return; }
+      if(!FIELD_NAME_RE.test(nm)) out.push(`targetField "${nm}" is not valid (letters, digits, _ . - ; must not start with a digit)`);
+      if(seen.has(nm)) out.push(`targetField "${nm}" is mapped twice`); seen.add(nm);
+      if(!filled) out.push(`"${nm}" has no ${r.source}`);
     });
     return out;
   }
@@ -1365,9 +1370,9 @@
       case 'http'  : return {url:'', method:'GET', headers:[], queryBindings:[], body:'', responsePath:'$',
                              executionPolicy:{maxRetries:2, retryDelayMs:100}, globalOutputs:[]};
       case 'agent' : return {outputSchema:newSchema('agent.output',false), bindingMode:'reference', agentId:'', agentRevisionNo:1};
-      case 'loop'  : return {mode:'SequentialForEach', collectionPath:'$.data', itemAlias:'item', indexAlias:'index', maxIterations:100, continueOnIterationError:false, bodyNodeIds:[]};
+      case 'loop'  : return {mode:'SequentialForEach', collectionPath:'$.data', itemAlias:'currentItem', indexAlias:'currentIndex', maxIterations:100, continueOnIterationError:false, bodyNodeIds:[]};
       case 'tool'  : return {toolRegistryId:'', argumentBindings:[]};
-      case 'setvar': return {variables:[]};   // rows: see newVariable()
+      case 'setvar': return {mappings:[], globalOutputs:[]};   // rows: see newMapping()
       case 'switch': return {expressionPath:'', cases:[], defaultCase:''};
       case 'filter': return {collectionPath:'$.data', itemAlias:'item', matchMode:'all', conditions:[], outputVariable:'filteredItems'};
       default      : return {};
@@ -1402,6 +1407,118 @@
     allowAdditionalFields: s && 'allowAdditionalFields' in s ? !!s.allowAdditionalFields : def.allowAdditionalFields,
     fields:(s?.fields||[]).map(fieldIn)});
 
+  /* ===================== Data scopes ===================== *
+   * The backend has two scopes:
+   *  global  — shared for the whole run: trigger input (Start inputSchema / inputDefaults; `input.x` is an alias of `global.x`), executionId,
+   *            and every value exported with a node's globalOutputs. Nodes (e.g. Set Variable) never write to global directly.
+   *  context — the output of the node right BEFORE the current one (default scope; replaced after every node, never accumulated).
+   *  JSONPath is only path syntax. Loop passes the current item / index through context; Filter's itemAlias is no separate scope. */
+  const GLOBAL_OUT_TYPES=['http','setvar'];     // nodes known to accept globalOutputs (HTTP, Set Variable)
+  const RESERVED_GLOBAL=['executionId'];
+  const lc=x=>String(x??'').trim().toLowerCase();
+  /** names the Start node declares: inputSchema fields + inputDefaults keys */
+  function startFieldNames(){
+    const st=state.nodes.find(x=>x.type==='start'); if(!st) return [];
+    return [...new Set([...st.meta.inputSchema.fields.map(f=>f.name.trim()), ...st.meta.inputDefaults.map(r=>r.key.trim())].filter(Boolean))];
+  }
+  /** every node that can run before n (reverse walk over the edges) */
+  function ancestorsOf(n){
+    const seen=new Set(), q=[n.id];
+    while(q.length){ const c=q.shift(); for(const e of state.edges) if(e.to===c && !seen.has(e.from)){ seen.add(e.from); q.push(e.from); } }
+    seen.delete(n.id);
+    return [...seen].map(byId).filter(Boolean);
+  }
+  /** global names readable at n → where they come from */
+  function globalNamesAt(n){
+    const out=new Map(RESERVED_GLOBAL.map(k=>[k,'execution']));
+    startFieldNames().forEach(k=>out.set(k,'Start input'));
+    for(const a of ancestorsOf(n)) for(const o of (a.meta.globalOutputs||[])) if(o.name.trim() && !out.has(o.name.trim())) out.set(o.name.trim(),`globalOutputs of "${a.name}"`);
+    return out;
+  }
+  /** output keys of the single node right before n: {from, keys, closed} (closed = a key outside the list cannot exist) or null when unknown */
+  function contextAt(n){
+    const ps=[...new Set(state.edges.filter(e=>e.to===n.id).map(e=>e.from))].map(byId).filter(Boolean);
+    if(ps.length!==1) return null;
+    const q=ps[0];
+    if(q.type==='loop') return inBody(q,n) ? {from:q, keys:[q.meta.itemAlias.trim()||'currentItem', q.meta.indexAlias.trim()||'currentIndex'], closed:false}   // first node of the body: {itemAlias, indexAlias, accumulator?}
+                                           : {from:q, keys:['results'], closed:false};                                                                         // after the loop: results[] (+ accumulator)
+    if(q.type==='setvar') return {from:q, keys:[...new Set(q.meta.mappings.map(v=>v.targetField.trim().split('.')[0]).filter(Boolean))], closed:true};       // the mapping result is the node's output
+    if(q.type==='agent'){ const sc=q.meta.outputSchema; return {from:q, keys:sc.fields.map(f=>f.name.trim()).filter(Boolean), closed:!sc.allowAdditionalFields && sc.fields.length>0}; }
+    if(q.type==='filter') return {from:q, keys:[q.meta.outputVariable.trim()].filter(Boolean), closed:false};
+    return {from:q, keys:[], closed:false};
+  }
+  /** global./input./context. references in a text: path form (global.x) and placeholder form ({{global:x}}) */
+  function refsIn(text){
+    const out=[], t=String(text??'');
+    t.replace(/\{\{\s*(global|input|context)\s*:\s*([A-Za-z_][\w-]*)/g,(m,sc,nm)=>{ out.push({scope:sc==='context'?'context':'global', name:nm}); return m; });
+    t.replace(/(?<![\w.$:])(global|input|context)\.([A-Za-z_][\w-]*)/g,(m,sc,nm)=>{ out.push({scope:sc==='context'?'context':'global', name:nm}); return m; });
+    return out;
+  }
+  /** every text of a node that can hold a reference */
+  function refTexts(n){
+    const m=n.meta;
+    switch(n.type){
+      case 'http'  : return [m.url, m.body, ...m.headers.map(x=>x.value), ...m.queryBindings.map(x=>x.value)];
+      case 'agent' : return [...(n.promptPaths||[])];
+      case 'tool'  : return m.argumentBindings.map(x=>x.value);
+      case 'setvar': return m.mappings.filter(v=>v.source!=='literal').map(v=>v.sourcePath);
+      case 'loop'  : case 'filter': return [m.collectionPath];
+      case 'switch': return [m.expressionPath];
+      default      : return [];
+    }
+  }
+  /** Reference / globalOutputs problems of the whole workflow: [{n, msg}] */
+  function scopeIssues(){
+    const out=[], reserved=new Set([...RESERVED_GLOBAL,...startFieldNames()].map(lc));
+    for(const n of state.nodes){
+      if(n.type==='start'||n.type==='end') continue;
+      const gl=globalNamesAt(n), glc=new Set([...gl.keys()].map(lc)), cx=contextAt(n), seen=new Set();
+      for(const r of refTexts(n).flatMap(refsIn)){
+        const key=r.scope+'.'+lc(r.name); if(seen.has(key)) continue; seen.add(key);
+        if(r.scope==='global' && !glc.has(lc(r.name)))
+          out.push({n,msg:`reads global.${r.name}, but it is not defined by the Start input, executionId or the globalOutputs of an earlier node`});
+        if(r.scope==='context' && cx && cx.closed && !cx.keys.some(k=>lc(k)===lc(r.name)))
+          out.push({n,msg:`reads context.${r.name}, which is not in the output of the previous node "${cx.from.name}" (${cx.keys.join(', ')||'no fields'})`});
+      }
+      const go=(n.meta.globalOutputs||[]).filter(o=>o.name.trim());
+      if(go.length && loopOf(n)) out.push({n,msg:'globalOutputs is not supported inside a Loop body'});
+      const names=new Set();
+      for(const o of go){
+        const nm=o.name.trim();
+        if(reserved.has(lc(nm))) out.push({n,msg:`globalOutputs name "${nm}" is reserved (executionId or a field of the Start input)`});
+        else if(/^input(\.|$)/i.test(nm)) out.push({n,msg:`globalOutputs name "${nm}" uses the reserved prefix "input"`});
+        if(names.has(lc(nm))) out.push({n,msg:`globalOutputs name "${nm}" is listed twice`}); names.add(lc(nm));
+        if(!o.sourcePath.trim()) out.push({n,msg:`globalOutputs "${nm}" has no sourcePath`});
+      }
+    }
+    return out;
+  }
+  /** all problems that Validate reports (Set Variable rows + references + globalOutputs) */
+  const allIssues=()=>[...state.nodes.filter(n=>n.type==='setvar').flatMap(n=>mappingIssues(n).map(msg=>({n,msg}))), ...scopeIssues()];
+  /** suggestions for the path inputs of node n */
+  function refSuggestions(n){
+    const g=[...globalNamesAt(n).keys()].map(k=>'global.'+k), cx=contextAt(n);
+    return [...g, ...(cx ? cx.keys.map(k=>'context.'+k) : [])];
+  }
+  /** read-only "Data available to this node" section */
+  function scopeSection(n){
+    const gl=globalNamesAt(n), cx=contextAt(n);
+    const line=(t,k)=>h('div',{style:'font-size:12px;margin:2px 0'},h('code',{},t),k?h('span',{class:'note',style:'display:inline;margin-left:6px'},k):null);
+    return sec('Data available here',[
+      h('small',{class:'note'},'Two scopes: global (whole run) and context (output of the node right before). input.x is an alias of global.x.'),
+      h('div',{style:'margin-top:6px;font-weight:600;font-size:12px'},'global'),
+      ...[...gl].map(([k,from])=>line('global.'+k,from)),
+      h('div',{style:'margin-top:8px;font-weight:600;font-size:12px'},'context'),
+      cx ? (cx.keys.length ? cx.keys.map(k=>line('context.'+k,`output of "${cx.from.name}"`)) : h('small',{class:'note'},`output of "${cx.from.name}" (fields not known)`))
+         : h('small',{class:'note'},'previous node unknown (none, or several nodes lead here)')],false);
+  }
+  /** globalOutputs editor: copies values of this node's output (context) into global for the nodes after it */
+  function globalOutputsSec(m,open){
+    return sec('globalOutputs',[
+      listEditor(m.globalOutputs,[{key:'name',ph:'caseId'},{key:'sourcePath',ph:'data.caseId'}],()=>({name:'',sourcePath:''}),'Add output'),
+      h('small',{class:'note'},'Saves values from THIS node\'s output into global, so later nodes can read global.name. Not supported inside a Loop body; the name must not be executionId, a field of the Start input, or start with "input".')],open);
+  }
+
   /** Internal node → JSON in the workflowDefinition.nodes[] format */
   function nodeToJson(n){
     const cfg=TYPES[n.type], m=n.meta; let md={};
@@ -1431,7 +1548,7 @@
         md={toolRegistryId:m.toolRegistryId, argumentBindings:kvToObj(m.argumentBindings)};
         break;
       case 'setvar':
-        md={variables:m.variables.filter(v=>v.name.trim()).map(variableToJson)};
+        md={mappings:m.mappings.filter(v=>v.targetField.trim()).map(mappingToJson)};
         break;
       case 'filter':
         md={collectionPath:m.collectionPath, itemAlias:m.itemAlias, matchMode:m.matchMode,
@@ -1443,6 +1560,10 @@
         md={expressionPath:m.expressionPath, cases:m.cases.map(c=>({label:c.label,value:c.value}))};
         if(m.defaultCase) md.defaultCase=m.defaultCase;
         break;
+    }
+    if(n.type!=='http' && GLOBAL_OUT_TYPES.includes(n.type)){
+      const go=(m.globalOutputs||[]).filter(o=>o.name.trim()).map(o=>({name:o.name,sourcePath:o.sourcePath}));
+      if(go.length) md.globalOutputs=go;
     }
     const j={nodeId:n.id, nodeCode:'workflow.'+cfg.nt, nodeType:cfg.nt, displayName:n.name, metadata:md};
     if(n.type==='agent') j.promptPaths=n.promptPaths.filter(p=>p.trim());
@@ -1476,7 +1597,7 @@
       case 'tool':
         Object.assign(d,{toolRegistryId:md.toolRegistryId||'', argumentBindings:objToKv(md.argumentBindings)}); break;
       case 'setvar':
-        d.variables=(md.variables||[]).map(variableFromJson); break;
+        d.mappings=(md.mappings||md.variables||[]).map(mappingFromJson); break;   // `variables` = older shape
       case 'filter':
         Object.assign(d,{collectionPath:md.collectionPath??d.collectionPath, itemAlias:md.itemAlias||d.itemAlias, matchMode:String(md.matchMode).toLowerCase()==='any'?'any':'all',
           outputVariable:md.outputVariable??d.outputVariable,
@@ -1485,6 +1606,7 @@
       case 'switch':
         Object.assign(d,{expressionPath:md.expressionPath||'', cases:(md.cases||[]).map(c=>({label:c.label||'',value:String(c.value??'')})), defaultCase:md.defaultCase||''}); break;
     }
+    if(type!=='http' && GLOBAL_OUT_TYPES.includes(type)) d.globalOutputs=(md.globalOutputs||[]).map(o=>({name:o.name||'',sourcePath:o.sourcePath||''}));
     return d;
   }
 
@@ -1513,6 +1635,7 @@
     state={nodes:[],edges:[],view:{x:0,y:0,k:1},seq:1,counters:{}};
     layer.textContent=''; els.clear(); selected=null;
     const rev=Object.fromEntries(Object.entries(TYPES).map(([k,c])=>[c.nt,k]));
+    rev.variable='setvar';      // accept nodeType "variable" as an alias of set_variable
     let missingPos=false, unknown=0;
     for(const j of def.nodes){
       let type=rev[j.nodeType]; if(!type){ unknown++; type='tool'; }
@@ -1688,7 +1811,7 @@
       arr.forEach((row,i)=>{
         const r=h('div',{class:'lrow'});
         r.style.gridTemplateColumns=`repeat(${cols.length},minmax(0,1fr)) 26px`;
-        cols.forEach(c=>r.append(c.opts ? sel(row,c.key,c.opts) : tin(row,c.key,{ph:c.ph})));
+        cols.forEach(c=>r.append(c.opts ? sel(row,c.key,c.opts) : tin(row,c.key,{ph:c.ph,list:c.list})));
         r.append(h('button',{class:'xbtn',title:'Remove row',onclick:()=>{ arr.splice(i,1); draw(); commit(); }},'×'));
         box.append(r);
       });
@@ -1719,12 +1842,12 @@
     draw(); return box;
   }
   /** List of strings (promptPaths) */
-  function strList(arr,ph,addText){
+  function strList(arr,ph,addText,list){
     const box=h('div');
     const draw=()=>{
       box.textContent='';
       arr.forEach((v,i)=>{
-        const inp=h('input',{type:'text',value:v,placeholder:ph,spellcheck:'false'});
+        const inp=h('input',{type:'text',value:v,placeholder:ph,spellcheck:'false',list});
         inp.addEventListener('input',()=>{ arr[i]=inp.value; commit(); });
         const r=h('div',{class:'lrow'},inp,h('button',{class:'xbtn',title:'Remove row',onclick:()=>{ arr.splice(i,1); draw(); commit(); }},'×'));
         r.style.gridTemplateColumns='minmax(0,1fr) 26px'; box.append(r);
@@ -1734,20 +1857,19 @@
     draw(); return box;
   }
   /** Set Variable rows: name · source (valuePath | value) · valuePath / constant */
-  function variablesEditor(arr){
+  function mappingsEditor(arr){
     const box=h('div');
     const draw=()=>{
       box.textContent='';
       arr.forEach((v,i)=>{
-        const r=h('div',{class:'lrow'}); r.style.gridTemplateColumns='minmax(0,1fr) 108px minmax(0,1.3fr) 26px';
-        const key=v.valueType==='value' ? 'value' : 'valuePath';
-        const op=h('select',{},['valuePath','value'].map(o=>h('option',{value:o},o))); op.value=key;
-        op.addEventListener('change',()=>{ v.valueType=op.value==='value'?'value':'path'; draw(); commit(); });
-        r.append(tin(v,'name',{ph:'variable name'}),op,tin(v,key,{ph:key==='value'?'constant, e.g. 0 · true · "text"':'$.data.caseId'}),
-          h('button',{class:'xbtn',title:'Remove variable',onclick:()=>{ arr.splice(i,1); draw(); commit(); }},'×'));
+        const r=h('div',{class:'lrow'}); r.style.gridTemplateColumns='minmax(0,1fr) 104px minmax(0,1.3fr) 26px';
+        const op=h('select',{},['sourcePath','literal'].map(o=>h('option',{value:o},o))); op.value=v.source;
+        op.addEventListener('change',()=>{ v.source=op.value; draw(); commit(); });
+        r.append(tin(v,'targetField',{ph:'targetField'}),op,tin(v,v.source,{ph:v.source==='literal'?'constant, e.g. 0 · true · "text"':'context.customer.id · global.x',list:v.source==='literal'?undefined:'refSuggest'}),
+          h('button',{class:'xbtn',title:'Remove mapping',onclick:()=>{ arr.splice(i,1); draw(); commit(); }},'×'));
         box.append(r);
       });
-      box.append(h('button',{class:'addbtn',onclick:()=>{ arr.push(newVariable()); draw(); commit(); }},'+ Add variable'));
+      box.append(h('button',{class:'addbtn',onclick:()=>{ arr.push(newMapping()); draw(); commit(); }},'+ Add mapping'));
     };
     draw(); return box;
   }
@@ -1843,7 +1965,7 @@
             lbl('responsePath',tin(m,'responsePath',{ph:'$'}),'JSONPath that extracts data from the response')]),
           sec('headers',listEditor(m.headers,[{key:'name',ph:'Authorization'},{key:'value',ph:'Bearer secret:…'}],()=>({name:'',value:''}),'Add header')),
           sec('queryBindings',[
-            listEditor(m.queryBindings,[{key:'key',ph:'lang'},{key:'value',ph:'input.language'}],()=>({key:'',value:''}),'Add query'),
+            listEditor(m.queryBindings,[{key:'key',ph:'lang'},{key:'value',ph:'input.language',list:'refSuggest'}],()=>({key:'',value:''}),'Add query'),
             h('small',{class:'note'},'param → data path (e.g. input.language)')]));
         if(m.method!=='GET'){
           const ta=h('textarea',{spellcheck:'false',placeholder:'{\n  "policyNumber": "{{input:policynumber}}"\n}'}); ta.value=m.body;
@@ -1855,9 +1977,7 @@
           sec('executionPolicy',h('div',{class:'grid2'},
             lbl('maxRetries',tin(m.executionPolicy,'maxRetries',{number:true,min:0})),
             lbl('retryDelayMs',tin(m.executionPolicy,'retryDelayMs',{number:true,min:0})))),
-          sec('globalOutputs',[
-            listEditor(m.globalOutputs,[{key:'name',ph:'caseId'},{key:'sourcePath',ph:'data.caseId'}],()=>({name:'',sourcePath:''}),'Add output'),
-            h('small',{class:'note'},'Saves values from the response into global variables.')],false));
+          globalOutputsSec(m,false));
         break;
 
       case 'agent':
@@ -1868,8 +1988,8 @@
             h('div',{class:'grid2'},
               lbl('agentRevisionNo',tin(m,'agentRevisionNo',{number:true,min:0})),
               lbl('bindingMode',tin(m,'bindingMode',{list:'bindingModes'})))]),
-          sec('promptPaths',[strList(n.promptPaths,'global.policyNumber','Add path'),
-            h('small',{class:'note'},'Values injected into the agent prompt.')]),
+          sec('promptPaths',[strList(n.promptPaths,'global.policyNumber','Add path','refSuggest'),
+            h('small',{class:'note'},'Values injected into the agent prompt (global.x or context.x). A path that does not exist makes the node fail (NODE_EXECUTION_FAILED).')]),
           sec('outputSchema — returned result',[agentSchemaNote(n),schemaEditor(m.outputSchema,true)]),
           h('datalist',{id:'bindingModes'},h('option',{value:'reference'})));
         break;
@@ -1890,7 +2010,8 @@
           sec('Loop',[
             lbl('mode',tin(m,'mode',{list:'loopModes'})),
             lbl('collectionPath',tin(m,'collectionPath',{ph:'$.data'}),'JSONPath to the array to iterate over'),
-            h('div',{class:'grid2'}, lbl('itemAlias',tin(m,'itemAlias')), lbl('indexAlias',tin(m,'indexAlias'))),
+            h('div',{class:'grid2'}, lbl('itemAlias',tin(m,'itemAlias',{ph:'currentItem'})), lbl('indexAlias',tin(m,'indexAlias',{ph:'currentIndex'}))),
+            h('small',{class:'note'},'No separate loop scope: at every iteration the first node of the body gets context = { itemAlias, indexAlias, accumulator? }; global is unchanged. The loop output is results[] (plus accumulator for Reduce / DoUntil). globalOutputs cannot be used inside the body.'),
             lbl('maxIterations',tin(m,'maxIterations',{number:true,min:1})),
             chk(m,'continueOnIterationError','continueOnIterationError — keep going when an iteration fails (true/false)')]),
           sec('bodyNodeIds — nodes that run on every iteration',[pick,h('small',{class:'note'},'The body can contain several nodes: connect body → node 1 → node 2 → … → back to the Loop (continue). A node connected after a body node is added here automatically.')]),
@@ -1901,33 +2022,36 @@
         pbody.append(
           sec('MCP Tool',lbl('toolRegistryId',tin(m,'toolRegistryId',{ph:'GUID of the tool in the registry'}))),
           sec('argumentBindings',[
-            listEditor(m.argumentBindings,[{key:'key',ph:'request'},{key:'value',ph:'context'}],()=>({key:'',value:''}),'Add argument'),
+            listEditor(m.argumentBindings,[{key:'key',ph:'request'},{key:'value',ph:'context',list:'refSuggest'}],()=>({key:'',value:''}),'Add argument'),
             h('small',{class:'note'},'tool argument name → data source (e.g. context)')]));
         break;
 
       case 'filter':
         pbody.append(
           sec('Source list',[
-            lbl('collectionPath',tin(m,'collectionPath',{ph:'$.data.items'}),'Path of the input list to filter'),
+            lbl('collectionPath',tin(m,'collectionPath',{ph:'$.data.items',list:'refSuggest'}),'Path of the input list to filter'),
             lbl('itemAlias',tin(m,'itemAlias',{ph:'item'}),'Name of the current element while the conditions are evaluated')]),
           sec('Filter conditions',[
             lbl('matchMode',sel(m,'matchMode',['all','any']),'all = every condition must match (AND) · any = at least one (OR)'),
             conditionsEditor(m.conditions),
             h('small',{class:'note'},'path is relative to each element (e.g. status or $.address.city; leave empty to test the element itself, for lists of plain values). true / false / numbers are typed; wrap in double quotes to keep text ("123"). in / notIn take comma-separated values.')]),
-          sec('Output',[lbl('outputVariable',tin(m,'outputVariable',{ph:'filteredItems'}),'Name of the variable that receives the filtered (sub)list'),
+          sec('Output',[lbl('outputVariable',tin(m,'outputVariable',{ph:'filteredItems'}),'Field of this node\'s output that holds the filtered list — the next node reads it as context.<name>'),
+            h('small',{class:'note'},'The result goes to context for the next node only. Filter has no globalOutputs of its own — keep the list for later nodes by exporting it from a Set Variable node that follows (globalOutputs).'),
             h('small',{class:'note'},'No JSON sample exists for this node — the structure is a guess; adjust it if your backend differs.')]));
         break;
 
       case 'setvar':
-        pbody.append(sec('variables',[
-          variablesEditor(m.variables),
-          h('small',{class:'note'},'Each variable is either read from the data (valuePath, e.g. $.data.caseId) or set to a constant (value). Constants: true / false / numbers are typed, {…} / […] are parsed as JSON, wrap in double quotes to keep text ("123"). Read a variable later with {{global:name}}.'),
-          h('small',{class:'note'},'No JSON sample exists for this node — the structure is a guess; adjust it if your backend differs.')]));
+        pbody.append(sec('mappings',[
+          mappingsEditor(m.mappings),
+          h('small',{class:'note'},'Each mapping sets one field (targetField) of a NEW output object, from a path (sourcePath, e.g. context.customer.id or global.policyNumber) or a constant (literal). Constants: true / false / numbers are typed, {…} / […] are parsed as JSON, wrap in double quotes to keep text ("123").'),
+          h('small',{class:'note'},'The result is this node\'s output → the context of the NEXT node only. Set Variable does not write to global: to keep a value for later nodes, add it under globalOutputs below.'),
+          h('small',{class:'note'},'Structure follows the backend description (mappings: targetField + sourcePath | literal); the exact key name for constants (literal) is unconfirmed.')]),
+          globalOutputsSec(m,true));
         break;
 
       case 'switch':
         pbody.append(
-          sec('Condition',[lbl('expressionPath',tin(m,'expressionPath',{ph:'$.status'}),'Value used to branch'),
+          sec('Condition',[lbl('expressionPath',tin(m,'expressionPath',{ph:'$.status',list:'refSuggest'}),'Value used to branch'),
             lbl('defaultCase',tin(m,'defaultCase',{ph:'(optional) default branch'}))]),
           sec('cases',[
             casesEditor(n),
@@ -1938,6 +2062,9 @@
       case 'end':
         pbody.append(h('p',{class:'note',style:'margin:12px 0'},'Finish node — it has no config of its own (metadata: {}).'));
         break;
+    }
+    if(n.type!=='start' && n.type!=='end'){
+      pbody.append(scopeSection(n), h('datalist',{id:'refSuggest'},refSuggestions(n).map(v=>h('option',{value:v}))));
     }
     const jsonEd=h('textarea',{id:'jsonEdit',spellcheck:'false'}), jsonErr=h('div',{id:'jsonErr',class:'note'});
     pbody.append(sec('Node JSON',[

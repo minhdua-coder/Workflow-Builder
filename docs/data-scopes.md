@@ -1,0 +1,41 @@
+# Workflow data scopes (as implemented by the backend)
+
+Source: review of `WORKFLOW_NODE_REFERENCE.md:61-72`, `DataScope.cs` and the controller executor (`…ControllerExecutor.cs:270-273`).
+The conclusions come from reading the docs and code, **not from running a workflow**.
+
+There are **two** data scopes — `global` and `context`.
+
+```
+global.*  (= input.*)  : whole run; written by Start/trigger + globalOutputs (never inside a Loop body)
+context.* (default)    : output of the node right before; replaced after every node
+loop body entry        : context = { currentItem, currentIndex, accumulator? }
+```
+
+| Scope | Contents | Lifetime | Written by |
+|---|---|---|---|
+| `global` | trigger input (overrides `Start.inputDefaults`), `executionId`, fields exported with `globalOutputs` | the whole run | Start/trigger and `globalOutputs[]` only |
+| `context` | output of the node immediately before | until the next node finishes | every node (its output) |
+
+* `input.*` is only an old alias of `global.*` (it is not read-only and not a separate scope).
+* `$.data…` is JSONPath syntax, not a scope. `$.global.x` is valid.
+* **Set Variable** is a mapping node: `mappings[]` `{ targetField, sourcePath | literal }` build a **new output** that becomes the context of the next node. It does not write to global. To keep a value, use `globalOutputs` (allowed on Set Variable and HTTP).
+* **Loop** has no scope of its own. The first node of the body gets `context = { itemAlias, indexAlias, accumulator? }` (defaults `currentItem`, `currentIndex`); `global` is untouched. Output: `results[]`, plus `accumulator` for Reduce / DoUntil. Loops cannot be nested.
+* **Filter** uses the alias `item` only to evaluate its conditions.
+* Node output by id (`nodes.<id>.output`) does **not** exist yet; use `globalOutputs` to carry a value forward.
+
+## Rules and errors
+* `globalOutputs` is not allowed in a Loop body.
+* `globalOutputs[].name` must not be `executionId` or a field of `Start.inputSchema` (reserved names such as `item`, `index`, `$`, `_` are not checked yet).
+* A missing path in `globalOutputs` fails the node with `GLOBAL_EXPORT_SOURCE_MISSING`; a missing path in an Agent's `promptPaths` fails with `NODE_EXECUTION_FAILED`. Unset values are never silently `null` / empty.
+
+## Placeholders (HTTP node only)
+`{{global:x}}`, `{{input:x}}`, `{{context:x}}`, `{{secret:x}}`; `{{global.x}}` and `{{context.x}}` also work, including in `url` (path and query only). There is no `{{item:..}}` placeholder.
+
+## What the builder checks (Validate, and a hint in the Export dialog)
+* `global.x` / `{{global:x}}` that no Start input field, `executionId` or earlier `globalOutputs` defines.
+* `context.x` that is not in the output of the previous node (Set Variable mappings, or an Agent's closed output schema).
+* `globalOutputs` inside a Loop body; names equal to `executionId` or a Start input field, the `input` prefix, duplicates, or a missing `sourcePath`.
+* Set Variable mappings without a `targetField`, with an invalid or duplicate `targetField`, or without a value.
+* Path inputs suggest `global.*` (Start input, executionId, earlier globalOutputs) and `context.*` (previous node).
+
+Open points: whether `literal` is the real key for constants, and whether other nodes (Agent, Tool, Filter) accept `globalOutputs`.
