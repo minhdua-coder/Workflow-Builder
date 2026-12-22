@@ -227,11 +227,12 @@ function schemaIssuesBox(list){
 function syncAgentNodes(rec){
   rec._sch=JSON.stringify(rec.def.OutputSchema);
   if(!rec.def.OutputSchema) return 0;
+  histSettle();
   let c=0;
   for(const it of Object.values(lib.items)) for(const n of ((it.state&&it.state.nodes)||[])){
     if(n.type==='agent' && n.meta && String(n.meta.agentId||'').trim().toLowerCase()===rec.id){ n.meta.outputSchema=convertAgentSchema(rec.def.OutputSchema,n.meta.outputSchema).schema; c++; }
   }
-  if(c) persist();
+  if(c){ persist(); histRebase(); }      // following the Agents tab is not an undo step
   return c;
 }
 /** Push every agent schema that changed since the last sync */

@@ -33,6 +33,7 @@ docs/               specs for the backend and notes on behaviour
 | `autocomplete.js` | Variable suggestions in `{{ }}` and in variable fields |
 | `library.js` | The Workflows dialog: create, open, rename, duplicate, delete |
 | `agents.js` | The Agents tab, agent JSON, and keeping Agent nodes in step with their agent |
+| `history.js` | Undo and redo: the Undo / Redo buttons, snapshots taken after each save (docs/undo.md) |
 | `main.js` | `boot()` and `window.__wf` (handles for debugging and tests) |
 
 ## How the files work together

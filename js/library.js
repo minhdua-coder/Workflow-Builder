@@ -18,9 +18,11 @@ function mountState(s){
   renderPanel(); applyView(); renderEdges();
 }
 function activate(id){
+  histStash();
   lib.currentId=id;
   const s=lib.items[id].state;
   if(validState(s)) mountState(s); else reset();
+  histLoad(id);
   setNameInput(); persist(); updateStat();
 }
 function openWorkflow(id){
@@ -30,12 +32,13 @@ function openWorkflow(id){
   toast(`Opened "${curItem().name}"`,'ok');
 }
 function newWorkflow(name){
-  if(lib.currentId) save(true);
+  if(lib.currentId){ save(true); histStash(); }
   const used=new Set(Object.values(lib.items).map(i=>i.name));
   let n=Object.keys(lib.items).length+1; while(!name && used.has(`Workflow ${n}`)) n++;
   const id=uid(), now=Date.now();
   lib.items[id]={id, name:name||`Workflow ${n}`, created:now, updated:now, state:null};
   lib.currentId=id; reset(); setNameInput();     // reset() builds the Start node and saves automatically
+  histReset();                                   // a new workflow starts with an empty undo history
   return lib.items[id];
 }
 function duplicateWorkflow(id){
@@ -51,6 +54,7 @@ function deleteWorkflow(id){
     const next=byRecent()[0];
     if(next) activate(next.id); else { lib.currentId=null; newWorkflow(); }
   }
+  histOf.delete(id);
   persist(); renderLib();
 }
 

@@ -15,6 +15,7 @@ function boot(){
   }
   setNameInput(); updateStat();
   loadAgents(); renderAgentsUI();
+  histReset();
 }
 boot();
-window.__wf = {state:()=>state, lib:()=>lib, addNode, canConnect, importWorkflow, buildDefinition, nodeToJson, select, newWorkflow, openWorkflow, deleteWorkflow, agents:()=>agents, normalizeAgent, agentToJson, importAgents, setTab, genGuid, convertAgentSchema}; // handy for debugging
+window.__wf = {state:()=>state, lib:()=>lib, hist:()=>({undo:hist.undo.length, redo:hist.redo.length, open:histPend!=null||!!histTimer, dirty:snap()!==hist.base}), undo, redo, addNode, canConnect, importWorkflow, buildDefinition, nodeToJson, select, newWorkflow, openWorkflow, deleteWorkflow, agents:()=>agents, normalizeAgent, agentToJson, importAgents, setTab, genGuid, convertAgentSchema}; // handy for debugging

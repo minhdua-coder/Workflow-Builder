@@ -15,5 +15,5 @@ function updateStat(){
 function save(viewOnly){
   const it=lib.items[lib.currentId];
   if(it){ it.state=state; if(!viewOnly) it.updated=Date.now(); }
-  persist(); updateStat();
+  persist(); updateStat(); histNote();
 }

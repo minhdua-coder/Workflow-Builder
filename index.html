@@ -17,6 +17,8 @@
   <input class="wf-only" id="wfName" type="text" spellcheck="false" maxlength="80" placeholder="Workflow name" title="Rename the workflow (auto-saved)">
   <span class="stat wf-only" id="stat"></span>
   <span class="spacer"></span>
+  <button class="btn wf-only" id="btnUndo" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>↶</button>
+  <button class="btn wf-only" id="btnRedo" title="Redo (Ctrl+Shift+Z or Ctrl+Y)" aria-label="Redo" disabled>↷</button>
   <button class="btn wf-only" id="btnLib" title="Saved workflows">📂 Workflows</button>
   <button class="btn wf-only" id="btnNew" title="Create a new workflow (the current one is auto-saved)">＋ New</button>
   <button class="btn wf-only" id="btnImport" title="Import a workflow by pasting JSON or choosing a file (workflowDefinition format)">Import JSON</button>
@@ -38,7 +40,8 @@
       • <b>Click an edge</b> to change its style, bend it or move its ends.<br>
       • <b>Click a node</b> to open its config panel.<br>
       • Select, then press <kbd>Delete</kbd> to remove.<br>
-      • <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicates the selected node.
+      • <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicates the selected node.<br>
+      • <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> (or <kbd>Ctrl</kbd>+<kbd>Y</kbd>) redoes.
     </div>
   </aside>
 
@@ -156,6 +159,7 @@
 <script src="js/autocomplete.js"></script>
 <script src="js/library.js"></script>
 <script src="js/agents.js"></script>
+<script src="js/history.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>
