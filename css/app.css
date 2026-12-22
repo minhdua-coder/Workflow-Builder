@@ -172,6 +172,13 @@ body.segdrag, body.segdrag *{cursor:var(--segcur) !important}
 .node.glob-src{border-color:#b45309; border-style:dashed; box-shadow:0 0 0 4px rgba(180,83,9,.16)}
 .scp-head{display:flex; align-items:center; gap:8px; margin:10px 0 4px; font-size:12px; color:var(--muted)}
 .scp-badge{color:#fff; font-weight:700; font-size:11px; padding:2px 8px; border-radius:99px}
+#panel details.scp-grp{border:0; padding:0; margin:2px 0}
+#panel .scp-grp>summary{font-weight:400; font-size:12px; color:var(--muted); padding:3px 4px; margin:0; border-radius:6px; user-select:none}
+#panel .scp-grp>summary:hover{background:rgba(120,130,150,.12)}
+.scp-grp>summary .scp-desc{white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; flex:1}
+.scp-grp[open]>summary .scp-desc{white-space:normal}
+#panel .scp-grp[open]{padding-bottom:4px}
+.scp-count{font-size:11px; font-weight:700; background:rgba(120,130,150,.18); border-radius:99px; padding:0 7px; color:var(--text)}
 .scp-row{display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 8px; padding:3px 6px; margin:1px 0; border-left:3px solid var(--k); border-radius:4px; cursor:pointer; font-size:12px}
 .scp-row:hover{background:rgba(120,130,150,.12)}
 .scp-row code{font-weight:600; word-break:break-all}
@@ -428,5 +435,6 @@ body.tab-agents .wf-only{display:none !important}
   #panel{width:min(360px,86vw)}
 }
 
+#panel details.scp-node{border:0; padding:1px 0}
 .scp-node>summary{cursor:pointer; font-size:12px; margin:3px 0}
 .scp-node>summary code{color:#7c3aed}

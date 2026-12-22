@@ -111,17 +111,17 @@ function renameNodeRefs(oldId,newId){
   }
   return changed;
 }
-/** Data scopes panel: the nodes section (each earlier node, folded, with the fields of its output) */
+/** Data scopes panel: the nodes group (each earlier node, folded, with the fields of its output) */
 function nodeScopeRows(n){
   const P='#7c3aed', ups=upstreamOf(n).filter(q=>q.type!=='end');
-  return [h('div',{class:'scp-head'},h('span',{class:'scp-badge',style:`background:${P}`},NODES),h('span',{},'output of any node that runs before this one · nodes.<nodeId>.<field>')),
-    ...(ups.length ? ups.map(q=>{
+  return scpGroup('nodes',NODES,P,'output of any node that runs before this one · nodes.<nodeId>.<field>',ups.length,
+    ups.length ? ups.map(q=>{
       const o=nodeOutputFor(q,n), skip=!alwaysBefore(q,n), d=h('details',{class:'scp-node'});
       d.append(h('summary',{},h('code',{},`${NODES}.${q.id}`),h('small',{},` ${q.name} · ${TYPES[q.type].label}${skip ? ' · null when it did not run' : ''}`)),
         h('div',{class:'note',style:'margin:2px 0'},o.note),
         ...treeRows(o.fields,`${NODES}.${q.id}.`,1,P));
       return d;
-    }) : [h('small',{class:'note'},'No node runs before this one yet.')])];
+    }) : [h('small',{class:'note'},'No node runs before this one yet.')]);
 }
 
 /* ---------- Back from `previous` ----------

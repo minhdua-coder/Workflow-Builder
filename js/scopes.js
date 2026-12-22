@@ -265,20 +265,30 @@ function refreshScopes(){
   if(d && n){ const o=d.open; d.textContent=''; fillScopes(d,n); d.open=o; }
   markScopes(n);
 }
+/* Each group (global / context / nodes) is folded to one line with a count; a click opens it. Which groups are open is kept in this browser only (not in the JSON). */
+const SCOPE_OPEN_KEY='workflow-builder-scope-groups';
+let scopeOpen={}; try{ scopeOpen=JSON.parse(localStorage.getItem(SCOPE_OPEN_KEY))||{}; }catch(e){}
+function scpGroup(key,badge,color,desc,count,rows){
+  const d=h('details',{class:'scp-grp','data-grp':key});
+  d.open=!!scopeOpen[key];
+  d.append(h('summary',{class:'scp-head',title:'Click to show or hide'},h('span',{class:'scp-badge',style:`background:${color}`},badge),h('span',{class:'scp-count'},String(count)),h('span',{class:'scp-desc'},desc)),...rows);
+  d.addEventListener('toggle',()=>{ scopeOpen[key]=d.open; try{ localStorage.setItem(SCOPE_OPEN_KEY,JSON.stringify(scopeOpen)); }catch(e){} });
+  return d;
+}
 function fillScopes(d,n){
   const info=scopeInfo(n), G='#b45309', C='#2563eb', mg=hasInputs(n);      // a Merge reads nothing itself: show its result, as the next node sees it
   if(mg) info.ctx=[{from:n, ...outputOf(n,null)}];
+  const ctxRows=info.ctx.map(c=>treeRows(c.fields,'context.',0,C)), ctxCount=ctxRows.reduce((a,r)=>a+r.length,0);
   d.append(h('summary',{},mg ? 'Data scopes — what the next node can read' : 'Data scopes — what this node can read'),
-    h('small',{class:'note'},'UI help only — not part of the exported / imported JSON. Click a row to copy its path. The blue / orange / purple outlines on the canvas show where the data comes from.'),
-    h('div',{class:'scp-head'},h('span',{class:'scp-badge',style:`background:${G}`},'global'),h('span',{},'shared for the whole run · input.x = global.x')),
-    ...info.globals.map(g=>scpRow('global.'+g.name,g.type,g.from,G)),
-    h('div',{class:'scp-head'},h('span',{class:'scp-badge',style:`background:${C}`},'context'),
-      h('span',{},mg ? 'output of this Merge' : info.ctx.length>1 ? `output of the previous node (${info.ctx.length} nodes lead here — it depends on which one ran)` : 'output of the previous node')),
-    ...(info.ctx.length ? info.ctx.flatMap(c=>[
-        h('div',{class:'note',style:'margin:4px 0 2px'},h('b',{},c.from.name),` · ${TYPES[c.from.type].label} — ${c.note}`),
-        ...treeRows(c.fields,'context.',0,C)])
-      : [h('small',{class:'note'},'No node leads here yet, so the context is empty.')]),
-    ...nodeScopeRows(n));
+    h('small',{class:'note'},'UI help only — not in the JSON. Click a group to open it, a row to copy its path.'),
+    scpGroup('global','global',G,'shared for the whole run · input.x = global.x',info.globals.length,
+      info.globals.length ? info.globals.map(g=>scpRow('global.'+g.name,g.type,g.from,G)) : [h('small',{class:'note'},'No global variable here yet.')]),
+    scpGroup('context','context',C,mg ? 'output of this Merge' : info.ctx.length>1 ? `output of the previous node (${info.ctx.length} nodes lead here — it depends on which one ran)` : 'output of the previous node',ctxCount,
+      info.ctx.length ? info.ctx.flatMap((c,i)=>[
+          h('div',{class:'note',style:'margin:4px 0 2px'},h('b',{},c.from.name),` · ${TYPES[c.from.type].label} — ${c.note}`),
+          ...ctxRows[i]])
+        : [h('small',{class:'note'},'No node leads here yet, so the context is empty.')]),
+    nodeScopeRows(n));
 }
 /** globalOutputs editor: copies values of this node's output (context) into global for the nodes after it */
 function globalOutputsSec(m,open){
