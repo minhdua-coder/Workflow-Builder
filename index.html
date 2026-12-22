@@ -1325,6 +1325,17 @@
   const FILTER_NO_VALUE=['isEmpty','isNotEmpty','exists','notExists'];
   const FILTER_TEXT_OPS=['contains','notContains','startsWith','endsWith','matches'];   // always compared as text
   const newCondition=()=>({path:'', operator:'equals', value:''});
+  const FIRST_ITEM='firstItem';                 // key of the Filter output beside outputVariable: the first matching item, null when nothing matches
+  /** Filter limit: kept as the text that was typed. '' = no limit (undefined = key left out of the JSON); text that is no number is exported as it is, so it is reported and not lost */
+  const limitOut=v=>{ const t=String(v??'').trim(); return t==='' ? undefined : /^[+-]?\d+(\.\d+)?$/.test(t) ? Number(t) : t; };
+  const limitIn=v=>v==null ? '' : typeof v==='object' ? JSON.stringify(v) : String(v);
+  /** Filter: messages for limit and for an outputVariable that takes the name firstItem */
+  function filterIssues(n){
+    const out=[], l=limitOut(n.meta.limit), name=n.meta.outputVariable.trim();
+    if(l!==undefined && !(Number.isSafeInteger(l) && l>=1)) out.push(`limit must be a whole number of 1 or more, or empty to keep every matching item (now: ${n.meta.limit.trim()})`);
+    if(lc(name.split('.')[0])===lc(FIRST_ITEM)) out.push(`outputVariable "${name}" collides with ${FIRST_ITEM}, the key that holds the first matching item — choose another name for the list`);
+    return out;
+  }
   /** Typed value for the JSON: "true"/"false"/numbers become real booleans/numbers; wrap in double quotes to keep text ("123"). */
   function conditionValueOut(c){
     const typed=v=>{ const t=String(v).trim(); if(/^".*"$/.test(t) && t.length>=2){ try{ return JSON.parse(t); }catch(e){ return t.slice(1,-1); } } return coerce(t); };
@@ -1389,7 +1400,7 @@
       case 'tool'  : return {toolRegistryId:'', argumentBindings:[]};
       case 'setvar': return {mappings:[], globalOutputs:[]};   // rows: see newMapping()
       case 'switch': return {expressionPath:'', cases:[], defaultCase:''};
-      case 'filter': return {collectionPath:'$.data', itemAlias:'item', matchMode:'all', conditions:[], outputVariable:'filteredItems'};
+      case 'filter': return {collectionPath:'$.data', itemAlias:'item', matchMode:'all', conditions:[], limit:'', outputVariable:'filteredItems'};
       default      : return {};
     }
   }
@@ -1575,7 +1586,7 @@
     if(q.type==='setvar') return {from:q, keys:[...new Set(q.meta.mappings.map(v=>v.targetField.trim().split('.')[0]).filter(Boolean))], closed:true};       // the mapping result is the node's output
     if(q.type==='agent' && q.meta.outputSchemaOn){ const sc=q.meta.outputSchema; return {from:q, keys:sc.fields.map(f=>f.name.trim()).filter(Boolean), closed:!sc.allowAdditionalFields && sc.fields.length>0}; }
     if(q.type==='agent') return {from:q, keys:['text'], closed:true};      // no outputSchema: the output is only { text }
-    if(q.type==='filter') return {from:q, keys:[q.meta.outputVariable.trim()].filter(Boolean), closed:false};
+    if(q.type==='filter') return {from:q, keys:[...new Set([q.meta.outputVariable.trim(), FIRST_ITEM])].filter(Boolean), closed:false};
     return {from:q, keys:[], closed:false};
   }
   /** global./input./context. references in a text: path form (global.x) and placeholder form ({{global:x}}) */
@@ -1626,8 +1637,9 @@
     }
     return out;
   }
-  /** all problems that Validate reports (Set Variable rows + Agent promptPaths, filePaths and outputSchema + references + globalOutputs) */
+  /** all problems that Validate reports (Set Variable rows + Filter limit / outputVariable + Agent promptPaths, filePaths and outputSchema + references + globalOutputs) */
   const allIssues=()=>[...state.nodes.filter(n=>n.type==='setvar').flatMap(n=>mappingIssues(n).map(msg=>({n,msg}))),
+    ...state.nodes.filter(n=>n.type==='filter').flatMap(n=>filterIssues(n).map(msg=>({n,msg}))),
     ...state.nodes.filter(n=>n.type==='agent').flatMap(n=>[...pathRowIssues(n,'promptPaths'), ...filePathIssues(n), ...(n.meta.outputSchemaOn?schemaIssues(n.meta.outputSchema):[])].map(msg=>({n,msg}))), ...scopeIssues()];
   /* ---------- Scope visualisation (UI only — never part of the exported / imported JSON) ---------- */
   const litType=v=>{ const t=typedConstant(v); return t===null ? 'null' : Array.isArray(t) ? 'array' : typeof t==='object' ? 'object' : typeof t==='number' ? (Number.isInteger(t)?'integer':'number') : typeof t; };
@@ -1637,7 +1649,7 @@
     if(lists.length===1) return lists[0];
     const out=new Map();
     lists.forEach(fs=>fs.forEach(f=>out.set(f.name,[...(out.get(f.name)||[]),f])));
-    return [...out.values()].map(fs=>({...fs[0], type:[...new Set(fs.map(f=>f.type))].join(' | '), item:fs.every(f=>f.item) ? [...new Set(fs.map(f=>f.item))].join(' | ') : '', required:fs.length===lists.length && fs.every(f=>f.required), children:mergeFields(fs.map(f=>f.children||[]))}));
+    return [...out.values()].map(fs=>({...fs[0], type:[...new Set(fs.flatMap(f=>f.type.split(' | ')))].join(' | '), item:fs.every(f=>f.item) ? [...new Set(fs.map(f=>f.item))].join(' | ') : '', required:fs.length===lists.length && fs.every(f=>f.required), children:mergeFields(fs.map(f=>f.children||[]))}));
   }
   /** The node whose fields the builder cannot know, for one entry of outputOf (looks through a Switch); null when they are known */
   const unknownIn=c=>'unknown' in c ? c.unknown : !c.fields.length && c.from.type!=='start' ? c.from : null;
@@ -1651,6 +1663,14 @@
       note:`${src.length ? `the output of ${src.map(c=>`"${c.from.name}"`).join(' or ')}, passed on` : 'the context it received'} + ${MATCHED_CASE}`
         +(branch.length ? ` · branch: ${branch.join(' or ')}` : '')+(unknown ? ` · fields of "${unknown.name}" are not known` : '')};
   }
+  /** Filter: the filtered list + firstItem. Both have the item type of the input list, when it is known (`seen` stops at a ring of nodes).
+   *  hideChildren: the scope panel lists the fields of an element under firstItem only, where the path is real. */
+  function filterOutput(q,seen){
+    const src=seen.includes(q) ? null : sourceList(q,[...seen,q]), item=src?.item||'', children=src?.children||[], name=q.meta.outputVariable.trim()||'(outputVariable)';
+    return {fields:[...(lc(name)===lc(FIRST_ITEM) ? [] : [{name, type:'array', item, children, hideChildren:true}]),
+        {name:FIRST_ITEM, type:[...new Set([...(item||'item').split(' | '),'null'])].join(' | '), children}],
+      note:`filtered list + ${FIRST_ITEM} (null when nothing matches)`};
+  }
   /** What node q puts into the context of the node after it (n = that next node): {fields:[{name,type,required?,children}], note, unknown? (see unknownIn)} */
   function outputOf(q,n,seen=[]){
     switch(q.type){
@@ -1658,7 +1678,7 @@
       case 'agent' : if(!q.meta.outputSchemaOn) return {fields:[{name:'text', type:'string', children:[]}], note:'outputSchema is off — the answer is plain text'};
                      return {fields:fieldTree(q.meta.outputSchema.fields), note: q.meta.outputSchema.allowAdditionalFields ? 'outputSchema (extra fields allowed)' : 'outputSchema (closed)'};
       case 'setvar': return {fields:q.meta.mappings.filter(r=>r.targetField.trim()).map(r=>({name:r.targetField.trim(), type:r.source==='literal'?litType(r.literal):'from '+(r.sourcePath.trim()||'?'), children:[]})), note:'result of the mappings'};
-      case 'filter': return {fields:[{name:q.meta.outputVariable.trim()||'(outputVariable)', type:'array', children:[]}], note:'filtered list'};
+      case 'filter': return filterOutput(q,seen);
       case 'loop'  : return inBody(q,n)
         ? {fields:[{name:q.meta.itemAlias.trim()||'currentItem', type:'item', children:[]},{name:q.meta.indexAlias.trim()||'currentIndex', type:'integer', children:[]}], note:'entry of the loop body (+ accumulator when configured)'}
         : {fields:[{name:'results', type:'array', children:[]}], note:'after the loop (+ accumulator for Reduce / DoUntil)'};
@@ -1668,7 +1688,7 @@
     }
   }
   /** Everything node n can read: {globals:[{name,type,from}], ctx:[{from, fields, note}]} */
-  function scopeInfo(n){
+  function scopeInfo(n,seen=[]){
     const st=state.nodes.find(x=>x.type==='start'), globals=new Map();
     globals.set('executionId',{type:'string', from:'execution'});
     if(st){
@@ -1681,7 +1701,7 @@
       globals.set(nm,{type: src ? (src.source==='literal'?litType(src.literal):'—') : '—', from:`globalOutputs of "${a.name}" ← ${o.sourcePath||'?'}`});
     }
     const preds=prevOf(n);
-    return {globals:[...globals].map(([name,v])=>({name,...v})), ctx:preds.map(q=>({from:q, ...outputOf(q,n)}))};
+    return {globals:[...globals].map(([name,v])=>({name,...v})), ctx:preds.map(q=>({from:q, ...outputOf(q,n,seen)}))};
   }
   /** Variables node n can read, each once, for the autocomplete. See varsAt. */
   function acVars(n){
@@ -1689,8 +1709,8 @@
     return varsAt(n).filter(v=>{ const k=v.scope+'.'+v.path; return !seen.has(k) && seen.add(k); });
   }
   /** Variables node n can read: [{scope, path, type, item (element type of an array, when known), from}], once per node they can come from. Children of objects are listed as a.b; children of an array are not (they need an index). */
-  function varsAt(n){
-    const info=scopeInfo(n), st=state.nodes.find(x=>x.type==='start'), startTree=st ? fieldTree(st.meta.inputSchema.fields) : [];
+  function varsAt(n,seen=[]){
+    const info=scopeInfo(n,seen), st=state.nodes.find(x=>x.type==='start'), startTree=st ? fieldTree(st.meta.inputSchema.fields) : [];
     const flat=(fs,scope,from,pre='')=>fs.filter(f=>/^[A-Za-z_$]/.test(f.name)).flatMap(f=>[{scope,path:pre+f.name,type:f.type,item:f.item||'',from,children:f.children},
       ...(f.type==='array' ? [] : flat(f.children||[],scope,from,pre+f.name+'.'))]);
     const out=info.globals.flatMap(g=>flat([{...g,...(g.from==='Start input' ? startTree.find(f=>f.name===g.name) : {children:[]})}],'global',g.from));
@@ -1700,12 +1720,19 @@
     if(unknown) out.push({scope:'context',path:'',type:'',from:`fields of "${unknown.name}" are not known — type the name`});
     return out;
   }
+  /** The list that collectionPath leads to: {item: element type or '', children: fields of one element}; null when it is not known to be a list */
+  function sourceList(n,seen=[]){
+    const m=/^(?:\$\.)?(global|input|context)\.(.+)$/i.exec(n.meta.collectionPath.trim()); if(!m) return null;
+    const scope=lc(m[1])==='context'?'context':'global', at=varsAt(n,seen).filter(v=>v.scope===scope), hits=at.filter(v=>v.path && lc(v.path)===lc(m[2]));
+    if(!hits.length || !hits.every(v=>v.type==='array')) return null;
+    const sure=at.every(v=>v.path) && hits.every(v=>v.item);           // a node with unknown fields may bring another kind of list
+    return {item: sure ? [...new Set(hits.flatMap(v=>v.item.split(' | ')))].join(' | ') : '', children: mergeFields(hits.map(v=>v.children||[]))};
+  }
   /** Filter: fields of one element of the input list, when the list's schema is known */
   function acItemFields(n){
-    const m=/^(?:\$\.)?(global|input|context)\.(.+)$/i.exec(n.meta.collectionPath.trim()); if(!m) return [];
-    const scope=lc(m[1])==='context'?'context':'global', list=acVars(n).find(v=>v.scope===scope && v.path && lc(v.path)===lc(m[2]));
+    const list=sourceList(n);
     const flat=(fs,pre='')=>fs.flatMap(f=>[{scope:'',path:pre+f.name,type:f.type,from:'field of each element'}, ...(f.type==='array' ? [] : flat(f.children||[],pre+f.name+'.'))]);
-    return list && list.type==='array' ? flat(list.children||[]) : [];
+    return list ? flat(list.children) : [];
   }
   /** Outline the nodes the clicked node reads from: blue = context source (previous node, and through a Switch the node before it), orange dashed = nodes that export globals */
   function markScopes(n){
@@ -1720,7 +1747,7 @@
   const scpRow=(path,type,note,color,indent=0)=>h('div',{class:'scp-row',title:'Click to copy '+path,style:`--k:${color};margin-left:${indent*14}px`,onclick:()=>copyPath(path)},
     h('code',{},path), type?h('small',{class:'scp-type'},type):null, note?h('small',{},note):null);
   function treeRows(fields,prefix,indent,color){
-    return fields.flatMap(f=>[scpRow(prefix+f.name, f.type+(f.required?' · required':''), '', color, indent), ...treeRows(f.children||[],prefix+f.name+'.',indent+1,color)]);
+    return fields.flatMap(f=>[scpRow(prefix+f.name, f.type+(f.required?' · required':''), '', color, indent), ...treeRows(f.hideChildren ? [] : f.children||[],prefix+f.name+'.',indent+1,color)]);
   }
   /** "Data scopes" section of the node panel: global variables that exist at this node + the context from the node(s) before it */
   function scopeSection(n){
@@ -1790,6 +1817,7 @@
         md={collectionPath:m.collectionPath, itemAlias:m.itemAlias, matchMode:m.matchMode,
             conditions:m.conditions.filter(c=>c.path.trim() || FILTER_NO_VALUE.includes(c.operator) || String(c.value)!=='').map(c=>{
               const o={path:c.path, operator:c.operator}, v=conditionValueOut(c); if(v!==undefined) o.value=v; return o; }),
+            ...(limitOut(m.limit)===undefined ? {} : {limit:limitOut(m.limit)}),      // optional: empty → no key at all
             outputVariable:m.outputVariable};
         break;
       case 'switch':
@@ -1835,7 +1863,7 @@
         d.mappings=(md.mappings||md.variables||[]).map(mappingFromJson); break;   // `variables` = older shape
       case 'filter':
         Object.assign(d,{collectionPath:md.collectionPath??d.collectionPath, itemAlias:md.itemAlias||d.itemAlias, matchMode:String(md.matchMode).toLowerCase()==='any'?'any':'all',
-          outputVariable:md.outputVariable??d.outputVariable,
+          limit:limitIn(md.limit), outputVariable:md.outputVariable??d.outputVariable,
           conditions:(md.conditions||[]).map(c=>({path:String(c.path??c.field??''), operator:FILTER_OPS.includes(c.operator)?c.operator:'equals',
             value: conditionText(c.value,c.operator)}))}); break;
       case 'switch':
@@ -1971,6 +1999,10 @@
     if(!box || n.type!=='agent') return;
     box.textContent=''; const b=schemaIssuesBox(schemaIssues(n.meta.outputSchema)); if(b) box.append(b);
   }
+  function refreshFilterIssues(n,box=$('#fltIssues')){
+    if(!box || n.type!=='filter') return;
+    box.textContent=''; const b=schemaIssuesBox(filterIssues(n)); if(b) box.append(b);
+  }
   function outputSchemaSec(n){
     const m=n.meta, box=h('div');
     const draw=()=>{
@@ -2037,7 +2069,7 @@
     if(commitHook) return commitHook();
     const n=curNode; if(!n) return;
     els.get(n.id).querySelector('b').textContent = n.name || TYPES[n.type].label;
-    save(); refreshJson(n); refreshScopes(); refreshSchemaIssues(n);
+    save(); refreshJson(n); refreshScopes(); refreshSchemaIssues(n); refreshFilterIssues(n);
   }
 
   /* --- control builders --- */
@@ -2315,7 +2347,8 @@
             h('small',{class:'note'},'tool argument name → data source (e.g. context)')]));
         break;
 
-      case 'filter':
+      case 'filter': {
+        const issues=h('div',{id:'fltIssues'}); refreshFilterIssues(n,issues);
         pbody.append(
           sec('Source list',[
             lbl('collectionPath',tin(m,'collectionPath',{ph:'$.data.items',ac:'path'}),'Path of the input list to filter'),
@@ -2324,10 +2357,13 @@
             lbl('matchMode',sel(m,'matchMode',['all','any']),'all = every condition must match (AND) · any = at least one (OR)'),
             conditionsEditor(m.conditions),
             h('small',{class:'note'},'path is relative to each element (e.g. status or $.address.city; leave empty to test the element itself, for lists of plain values). true / false / numbers are typed; wrap in double quotes to keep text ("123"). in / notIn take comma-separated values.')]),
-          sec('Output',[lbl('outputVariable',tin(m,'outputVariable',{ph:'filteredItems'}),'Field of this node\'s output that holds the filtered list — the next node reads it as context.<name>'),
+          sec('Output',[issues,
+            lbl('limit (optional)',tin(m,'limit',{ph:'empty = keep all'}),'Keep at most the first N items that match, in list order. Whole number of 1 or more; empty = no limit, and the key is left out of the JSON.'),
+            lbl('outputVariable',tin(m,'outputVariable',{ph:'filteredItems'}),'Field of this node\'s output that holds the filtered list — the next node reads it as context.<name>'),
+            h('small',{class:'note'},'The output also has firstItem: the first matching item, or null when nothing matches. The next node reads context.firstItem, no [0] needed. When it is null, a path inside it such as context.firstItem.id does not exist, and a node that reads a missing path fails.'),
             h('small',{class:'note'},'The result goes to context for the next node only. Filter has no globalOutputs of its own — keep the list for later nodes by exporting it from a Set Variable node that follows (globalOutputs).'),
             h('small',{class:'note'},'No JSON sample exists for this node — the structure is a guess; adjust it if your backend differs.')]));
-        break;
+        break; }
 
       case 'setvar':
         pbody.append(sec('mappings',[

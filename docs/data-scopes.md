@@ -21,7 +21,7 @@ loop body entry        : context = { currentItem, currentIndex, accumulator? }
 * `$.data…` is JSONPath syntax, not a scope. `$.global.x` is valid.
 * **Set Variable** is a mapping node: `mappings[]` `{ targetField, sourcePath | literal }` build a **new output** that becomes the context of the next node. It does not write to global. To keep a value, use `globalOutputs` (allowed on Set Variable and HTTP).
 * **Loop** has no scope of its own. The first node of the body gets `context = { itemAlias, indexAlias, accumulator? }` (defaults `currentItem`, `currentIndex`); `global` is untouched. Output: `results[]`, plus `accumulator` for Reduce / DoUntil. Loops cannot be nested.
-* **Filter** uses the alias `item` only to evaluate its conditions.
+* **Filter** uses the alias `item` only to evaluate its conditions. Its output is the filtered list plus `firstItem`; see [Filter output](#filter-output-limit-and-firstitem).
 * **Switch** passes its context on and adds `matchedCase`; see [Switch output](#switch-output-matchedcase).
 * Node output by id (`nodes.<id>.output`) does **not** exist yet; use `globalOutputs` to carry a value forward.
 
@@ -87,6 +87,102 @@ What the backend has to do:
 `matchedCase` lives as long as any other context: only the node right after the Switch reads it, unless that node is another Switch. To keep it longer, put a Set Variable after the Switch, map `context.matchedCase.label` (and every other field that is still needed, because its output replaces the context) and export it with `globalOutputs`. Inside a Loop body `globalOutputs` is not allowed.
 
 The exported Switch metadata did not change; `matchedCase` is runtime output only.
+
+## Filter output (`limit` and `firstItem`)
+> **Agreed target (22 Dec 2026), to be implemented by the backend.** The builder already edits, exports, imports, suggests and checks this. The backend code was not checked and no workflow was run. The rest of the Filter metadata (`collectionPath`, `itemAlias`, `matchMode`, `conditions`, `outputVariable`) is still the builder's own proposal.
+
+* `metadata.limit` (optional): keep at most the first N items that satisfy the conditions. Whole number of 1 or more. **No limit: the key is left out of the JSON**, so existing workflows do not change.
+* The output has two keys: the filtered list, under the name in `outputVariable`, and `firstItem`: the first matching item, or `null` when nothing matches.
+
+Metadata with a limit:
+
+```json
+"metadata": {
+  "collectionPath": "context.documents",
+  "itemAlias": "item",
+  "matchMode": "all",
+  "conditions": [ { "path": "status", "operator": "equals", "value": "valid" } ],
+  "limit": 2,
+  "outputVariable": "filteredItems"
+}
+```
+
+Context the Filter receives:
+
+```json
+{
+  "documents": [
+    { "id": "D1", "status": "valid" },
+    { "id": "D2", "status": "expired" },
+    { "id": "D3", "status": "valid" },
+    { "id": "D4", "status": "valid" }
+  ]
+}
+```
+
+Output without `limit`:
+
+```json
+{
+  "filteredItems": [
+    { "id": "D1", "status": "valid" },
+    { "id": "D3", "status": "valid" },
+    { "id": "D4", "status": "valid" }
+  ],
+  "firstItem": { "id": "D1", "status": "valid" }
+}
+```
+
+Output with `"limit": 2`:
+
+```json
+{
+  "filteredItems": [
+    { "id": "D1", "status": "valid" },
+    { "id": "D3", "status": "valid" }
+  ],
+  "firstItem": { "id": "D1", "status": "valid" }
+}
+```
+
+Output when nothing matches, with or without `limit`:
+
+```json
+{
+  "filteredItems": [],
+  "firstItem": null
+}
+```
+
+What the backend has to do:
+
+1. **Filter first, then limit.** `limit` counts matching items, not items that were looked at. Keep the order of the input list.
+2. **Always write both keys.** With no match the list is `[]` and `firstItem` is `null`. The node succeeds and the run continues.
+3. **`firstItem` is the whole element**, unchanged, the same value as the first entry of the filtered list.
+4. **Accept `null` as a value that exists.** `context.firstItem` must resolve to `null`, not fail as a missing path.
+5. Reject a `limit` that is not a whole number of 1 or more. The builder reports it, but still exports the value as it was typed.
+
+### When `firstItem` is `null`
+`context.firstItem` exists, but **`context.firstItem.id` does not**: there is no object to read `id` from. By the rule for missing paths, an Agent `promptPaths` entry, a Set Variable mapping or a `globalOutputs` entry with that path fails the node. `firstItem` removes the `[0]` error, not this one.
+
+What a workflow can do today:
+
+* **Pass the whole `context.firstItem`** (Agent `promptPaths`, Set Variable) and let the receiver handle `null`. This relies on point 4.
+* **Loop over the filtered list**, with `limit` 1 for only the first item, and read `context.currentItem.id` in the loop body. With an empty list there is nothing to iterate over, so the body should not run (backend not checked). `globalOutputs` is not allowed in the body.
+
+**A Switch cannot test for `null` today.** A case is only a `label` and a text `value` compared with the value at `expressionPath`; there is no "is null" or "exists". A Switch on `context.firstItem` cannot tell the two situations apart with a text value, and a Switch on `context.firstItem.id` reads the missing path itself.
+
+### Open points for the backend
+None of these is settled. The proposals are the builder side's suggestions.
+
+| Case | To decide | Proposal |
+|---|---|---|
+| reading a field of a `null` value (`context.firstItem.id`) | fail, or resolve to `null` | not proposed; today's rule for missing paths says fail |
+| branching on "no match" | how a Switch recognises `null` | not agreed; needs a new kind of case in the builder and the backend |
+| `collectionPath` does not exist, is `null` or is not a list | fail or treat as an empty list | fail, as for other missing paths; do not hide it as "nothing matches" |
+| `conditions` is empty | keep every item or none | keep every item, so that `limit` alone takes the first N |
+| the first matching element is itself `null` (a list with `null` values) | `firstItem` is `null` although something matched | accept it; the list shows the difference |
+| `outputVariable` is `firstItem` | which value wins | Validate reports it; the backend should reject it |
 
 ## Agent `promptPaths`
 `promptPaths` is part of the Agent node's `metadata`; each entry has an `alias` and a `path`:
@@ -250,6 +346,7 @@ If the agent's schema is not an object at the top level (for example a list), th
 * `context.x` that is not in the output of the previous node (Set Variable mappings, or an Agent's closed output schema when it is on). Through a Switch the fields of the node before it count too, plus `matchedCase`.
 * A Switch that receives a field called `matchedCase` from a node other than a Switch: the Switch replaces it.
 * `globalOutputs` inside a Loop body; names equal to `executionId` or a Start input field, the `input` prefix, duplicates, or a missing `sourcePath`.
+* Filter `limit` that is not a whole number of 1 or more, and an `outputVariable` named `firstItem` (it collides with the key for the first matching item; upper and lower case are treated as the same).
 * Agent `promptPaths` entries without an `alias` or a `path`, and duplicate aliases.
 * Agent `filePaths`: the same checks, plus
   * an alias that is also used in `promptPaths`: the two lists share the names the prompt uses, so an alias should occur only once;
@@ -261,11 +358,12 @@ If the agent's schema is not an object at the top level (for example a list), th
 Open points: whether `literal` is the real key for constants, and whether other nodes (Agent, Tool, Filter) accept `globalOutputs`.
 
 ## Scope viewer in the builder (UI only)
-Clicking a node (except Start / End) shows **"Data scopes — what this node can read"** in its panel: the `global.*` names that exist at that point (executionId, Start input fields and defaults, `globalOutputs` of every earlier node) and the `context.*` fields of the node(s) right before it (Agent `outputSchema` when it is on, Set Variable mappings, Filter `outputVariable`, Loop `currentItem` / `currentIndex` or `results`; HTTP / Tool outputs are unknown). After a Switch it shows the fields that reached the Switch plus `matchedCase`, and which case(s) lead to this node; when several nodes lead to the Switch, the fields of all of them. Click a row to copy its path. On the canvas the previous node is outlined blue (context source; after a Switch also the node before the Switch) and nodes that export globals are outlined orange/dashed. This is computed from the graph and is never written to or read from the exported / imported JSON.
+Clicking a node (except Start / End) shows **"Data scopes — what this node can read"** in its panel: the `global.*` names that exist at that point (executionId, Start input fields and defaults, `globalOutputs` of every earlier node) and the `context.*` fields of the node(s) right before it (Agent `outputSchema` when it is on, Set Variable mappings, Filter `outputVariable` and `firstItem`, Loop `currentItem` / `currentIndex` or `results`; HTTP / Tool outputs are unknown). After a Switch it shows the fields that reached the Switch plus `matchedCase`, and which case(s) lead to this node; when several nodes lead to the Switch, the fields of all of them. Click a row to copy its path. On the canvas the previous node is outlined blue (context source; after a Switch also the node before the Switch) and nodes that export globals are outlined orange/dashed. This is computed from the graph and is never written to or read from the exported / imported JSON.
 
 ## Variable autocomplete in the builder (UI only)
 * **Inside `{{ }}`** (HTTP `url`, header values, `body`, and the HTTP Node JSON editor): typing `{{` lists the variables the node can read; the pick is inserted as `{{global:x}}` / `{{context:x}}` and closed when needed. Typing `global.` keeps the dot form, `input:` lists the same names as `global`, and `secret:` only inserts the prefix (the builder does not know the secret names).
 * **Fields that are one variable**: `queryBindings`, `argumentBindings`, `promptPaths[].path`, `filePaths[].path`, `collectionPath` (Loop, Filter), `expressionPath`, `mappings[].sourcePath`. The list opens when an empty field is focused or while typing, and inserts the plain path (`global.x`, `context.x`; a leading `$.` is kept). Literal constants get no suggestions.
 * `globalOutputs[].sourcePath` suggests the node's own fields (Set Variable only; HTTP responses are unknown). Filter condition `path` suggests the fields of one element when the list comes from a schema.
 * Keys: ↑ / ↓, Enter, Tab, Esc; Ctrl+Space (or ↓ in a one-line field) opens the list.
+* After a Filter, `context.firstItem` is suggested too. Its fields (`context.firstItem.id`) are listed when the item type of the filtered list is known: an Agent `outputSchema` or Start `inputSchema` array with `items`, also through a Switch or another Filter.
 * Children of objects are listed as `a.b`. Whether the backend resolves nested names in the colon form (`{{global:a.b}}`) has not been checked.
