@@ -1,0 +1,233 @@
+/* ===================== Canvas interaction ===================== */
+let drag=null, conn=null, pan=null;
+let pendingFocus=null;      // {id, idx}: after connecting from a Switch, the panel focuses the label of the new case
+
+canvas.addEventListener('pointerdown', ev=>{
+  if(ev.button!==0 || ed) return;             // ed: a second finger must not start anything while an edge is being dragged
+  const t=ev.target;
+  if(t.closest('#edgeBar')) return;
+
+  // 1) start connecting from a dot
+  const port=t.closest('.port');
+  if(port){
+    const node=byId(port.closest('.node').dataset.id);
+    const side=port.dataset.side;       // 'in' | 'out' (done) | 'loop'
+    if(hasCases(node) && side==='out' && port.classList.contains('used')){   // each dot connects to only 1 node
+      toast(port.dataset.port==='default' ? 'The default output is already connected to a node.' : 'This output is already connected to a node.\nDrag from the empty dot below to add another.','err');
+      select({kind:'node',id:node.id},'hide'); ev.preventDefault(); return;
+    }
+    if(hasInputs(node) && side==='in' && port.classList.contains('used')){
+      toast('This input is already connected to a node.\nDrag from the empty dot to add another branch.','err');
+      select({kind:'node',id:node.id},'hide'); ev.preventDefault(); return;
+    }
+    const pnum=port.dataset.port==='default' ? 'default' : port.dataset.port!=null ? Number(port.dataset.port) : undefined;
+    const p=portPos(node,side,pnum);
+    conn={from:node.id, side, port:pnum, p};
+    document.body.classList.add('connecting');
+    select({kind:'node',id:node.id},'hide');      // dragging from a dot: do not open / close the panel so it doesn't cover the canvas
+    updatePreview(ev);
+    ev.preventDefault(); return;
+  }
+  // 2) delete a node
+  if(t.closest('.del')){ removeNode(t.closest('.node').dataset.id); return; }
+  // 3) drag a node
+  const nodeEl=t.closest('.node');
+  if(nodeEl){
+    const n=byId(nodeEl.dataset.id), w=toWorld(ev.clientX,ev.clientY);
+    drag={id:n.id, ox:w.x-n.x, oy:w.y-n.y, sx:ev.clientX, sy:ev.clientY, moved:false};
+    nodeEl.classList.add('dragging');
+    select({kind:'node',id:n.id},'keep');          // the panel only changes on release without dragging (see pointerup)
+    ev.preventDefault(); return;
+  }
+  // 4) handles of the selected edge / select an edge / drag the line to bend it
+  const eh=t.closest('[data-eh]'), se=selEdge();
+  if(eh && se){ const i=eh.getAttribute('data-i'); edgeDragStart(ev,se.id,eh.getAttribute('data-eh'), eh.getAttribute('data-eh')==='end' ? i : Number(i)); ev.preventDefault(); return; }
+  const pill=t.closest('[data-case-edge]');
+  if(pill){ edgeDragStart(ev,pill.getAttribute('data-case-edge'),'line',0,true); ev.preventDefault(); return; }
+  const hit=t.closest('[data-edge]');
+  if(hit){
+    const id=hit.getAttribute('data-edge'), was=!!se && se.id===id;
+    if(!was){ select({kind:'edge',id}); placeEdgeBar(ev.clientY); }
+    if(was || ev.pointerType!=='touch') edgeDragStart(ev,id,'line',0);       // touch: the first tap only selects, so a finger that slips does not bend the edge
+    ev.preventDefault(); return;
+  }
+
+  // 5) background: deselect + drag to pan
+  select(null);
+  pan={sx:ev.clientX, sy:ev.clientY, vx:state.view.x, vy:state.view.y};
+  canvas.classList.add('panning');
+});
+
+window.addEventListener('pointermove', ev=>{
+  if(ed){ if(ev.pointerId===ed.pid) edgeDragMove(ev); return; }
+  if(drag){
+    if(!drag.moved){
+      if(Math.hypot(ev.clientX-drag.sx,ev.clientY-drag.sy)<4) return;   // threshold: a small hand tremor while clicking does not count as a drag
+      drag.moved=true; hidePanel();                                     // started dragging a node → hide the panel so it stays out of the way
+    }
+    const n=byId(drag.id), w=toWorld(ev.clientX,ev.clientY);
+    n.x=Math.round(w.x-drag.ox); n.y=Math.round(w.y-drag.oy);
+    placeNode(n); renderEdges();
+  } else if(conn){
+    updatePreview(ev);
+  } else if(pan){
+    state.view.x=pan.vx+(ev.clientX-pan.sx); state.view.y=pan.vy+(ev.clientY-pan.sy); applyView();
+  } else hoverSeg(ev);
+});
+
+window.addEventListener('pointercancel', ev=>{ if(ed && ev.pointerId===ed.pid) edgeDragEnd(ev,true); });
+window.addEventListener('pointerup', ev=>{
+  if(ed){ if(ev.pointerId===ed.pid) edgeDragEnd(ev); return; }
+  if(drag){
+    els.get(drag.id)?.classList.remove('dragging');
+    if(drag.moved) save(); else renderPanel();     // click (no drag) on a node → open the config panel
+    drag=null;
+  }
+  if(conn){ finishConnect(ev); }
+  if(pan){ pan=null; canvas.classList.remove('panning'); save(true); }
+});
+
+function nodeUnder(ev){
+  const el=document.elementFromPoint(ev.clientX,ev.clientY);
+  const nel=el && el.closest && el.closest('.node');
+  return nel ? nel.dataset.id : null;
+}
+/** Dragging from an "out" dot: source = the origin node. Dragging from an "in" dot: reverse so the edge always goes source → target. */
+const orient=(otherId)=> conn.side==='in' ? [otherId,conn.from] : [conn.from,otherId];   // both 'out' (completed) and 'loop' (body) are outputs
+
+function updatePreview(ev){
+  const w=toWorld(ev.clientX,ev.clientY);
+  const p=conn.p;
+  preview.setAttribute('d', conn.side!=='in' ? bez(p.x,p.y,w.x,w.y) : bez(w.x,w.y,p.x,p.y));
+  // highlight the node being hovered
+  const drop=dropAt(ev);
+  let bad=false;
+  els.forEach((el,id)=>el.classList.remove('drop-ok','drop-bad'));
+  if(drop){ els.get(drop.over).classList.add(drop.err?'drop-bad':'drop-ok'); bad=!!drop.err; }
+  preview.classList.toggle('bad',bad);
+}
+
+/** Merge: the input dot a drop at the pointer connects to. Exactly the dot under the pointer when it is free, otherwise the next free one. */
+function inPortAt(ev,d){
+  const n=byId(d), re=conn.re; if(!hasInputs(n)) return undefined;
+  if(conn.side==='in') return re ? re.inPort : conn.port;
+  const pe=document.elementFromPoint(ev.clientX,ev.clientY)?.closest('.port.in'), i=pe && pe.closest('.node').dataset.id===d ? Number(pe.dataset.port) : NaN;
+  return Number.isInteger(i) && !inEdge(n,i) ? i : re && re.to===d ? re.inPort : nextInput(n);
+}
+/** What a drop at the pointer would connect: {over, s, d, side, port, inPort, err, same}, or null when it is not over another node. */
+function dropAt(ev){
+  const over=nodeUnder(ev); if(!over || over===conn.from) return null;
+  const [s,d]=orient(over), re=conn.re, inPort=inPortAt(ev,d);
+  if(!re) return {over,s,d,side:conn.side,port:conn.port,inPort,err:connectError(s,d)};
+  // moving an end of an existing edge: same rules, checked as if that edge were not there
+  let side=conn.side, port=conn.port;
+  if(conn.side==='in'){                      // the start of the edge moves: use the exact output dot under the pointer, if any
+    const src=byId(s), pe=document.elementFromPoint(ev.clientX,ev.clientY)?.closest('.port'), ps=pe && pe.dataset.side!=='in' ? pe.dataset : null;
+    if(src.type==='loop') side = ps ? ps.side : inBody(src,byId(d)) ? 'loop' : 'out';
+    if(hasCases(src)) port = ps ? (ps.port==='default'?'default':Number(ps.port)) : s===re.from ? re.port : undefined;
+  }
+  const all=state.edges; state.edges=all.filter(e=>e!==re);
+  let err=null;
+  try{
+    if(hasCases(byId(s)) && port!=null && state.edges.some(e=>e.from===s && e.port===port)) err='This output is already connected to a node';
+    err=err || connectError(s,d,side);
+  } finally{ state.edges=all; }
+  const same = s===re.from && d===re.to && port===re.port && inPort===re.inPort && (byId(s).type!=='loop' || side===(inBody(byId(s),byId(d))?'loop':'out'));
+  return {over,s,d,side,port,inPort,err:same?null:err,same};
+}
+
+/** Dragging from the "body" port to a regular node inside the frame → that node becomes part of the body (recorded on drop). */
+function connectError(s,d,side=conn&&conn.side){
+  const l=byId(s), c=byId(d);
+  if(side==='out' && l && c && l.type==='loop' && inBody(l,c)) return 'This node is inside the loop — connect it from the body port (lower dot)';
+  if(side==='loop' && l && c && l.type==='loop' && loopOutCount(l,'loop')>=1) return 'The body port connects only to the FIRST node of the body — later nodes chain from that node';
+  if(side==='loop' && l && c && l.type==='loop' && !inBody(l,c)){
+    if(c.type==='loop'||TYPES[c.type].fixed) return 'The body port connects only to regular nodes (not Start / End / Loop)';
+    if(loopOf(c)) return 'This node already belongs to another Loop';
+    if(state.edges.some(e=>e.from===s&&e.to===d)) return 'These two nodes are already connected';
+    return null;
+  }
+  const sl=l ? loopOf(l) : null;      // the source is a node in the loop body: it may only continue within the body or go back to the Loop
+  if(sl && c && c.id!==sl.id){
+    if(c.type==='loop' || TYPES[c.type].fixed) return 'A node inside a loop can only continue to another node in the body, or go back to the Loop (continue)';
+    const dl=loopOf(c); if(dl && dl!==sl) return 'This node already belongs to another Loop';
+  }
+  return canConnect(s,d);
+}
+
+function finishConnect(ev){
+  const drop=dropAt(ev), re=conn.re;
+  if(drop && drop.err) toast(drop.err,'err');
+  else if(drop && !drop.same){
+    const {s,d}=drop, sn=byId(s), dn=byId(d);
+    const at=re ? state.edges.indexOf(re) : state.edges.length;
+    if(re && re.to!==d) releaseInput(re);
+    if(re) state.edges.splice(at,1);
+    if(drop.side==='loop' && sn.type==='loop' && !inBody(sn,dn)) sn.meta.bodyNodeIds=[...sn.meta.bodyNodeIds,d];   // connecting from the body port: the target becomes a child node
+    let id=re && !/^edge-/.test(re.id) ? re.id : `edge-${s}-${d}`; while(state.edges.some(e=>e.id===id)) id+='-2';
+    const edge={id, from:s, to:d};
+    if(hasCases(sn)) edge.port = drop.side!=='in' && conn.from===s && conn.port!=null ? conn.port : re && drop.port!=null ? drop.port : nextPort(sn);   // the output dot this edge starts from
+    if(hasInputs(dn)) edge.inPort=drop.inPort;
+    if(re){
+      if(re.style) edge.style=re.style;
+      if(re.from===s && re.to===d) for(const k of ['points','route','lane']) if(re[k]) edge[k]=re[k];      // only the output dot changed: keep the bends; a new node gets the automatic path
+    }
+    state.edges.splice(at,0,edge);
+    if(hasCases(sn)) ensureCases(sn);      // dragged to a new node → a new case is added automatically (the user fills in label + value)
+    if(hasInputs(dn)){
+      const ins=dn.meta.inputs, i=edge.inPort, was=re && re.to===d ? re.inPort : i;
+      if(i!==was){ while(ins.length<=i) ins.push({alias:''}); [ins[i],ins[was]]=[ins[was],ins[i]]; if(!ins[was].alias.trim()) cutInput(dn,was); }      // moved to another dot of the same Merge: the name moves along
+      ensureInputs(dn);
+    }
+    // chained from a node in the loop body to a regular node → the target joins the body too (multi-node body)
+    const sl=loopOf(sn);
+    if(sl && dn.type!=='loop' && !TYPES[dn.type].fixed && !loopOf(dn)) sl.meta.bodyNodeIds=[...sl.meta.bodyNodeIds,d];
+    if(re){
+      const os=byId(re.from); if(hasCases(os)) trimCases(os);
+      for(const x of [re.from,re.to]) if(!state.edges.some(e=>e.from===x||e.to===x))      // left without any edge: no longer part of a loop body
+        state.nodes.forEach(l=>{ if(l.type==='loop' && l.meta.bodyNodeIds.includes(x)) l.meta.bodyNodeIds=l.meta.bodyNodeIds.filter(b=>b!==x); });
+    }
+    if(hasCases(sn) && !re){ pendingFocus={id:s, idx:edge.port}; select({kind:'node',id:s},'keep'); renderPanel(true); save(); }   // open the Switch panel with the cursor already in the new case's label
+    else { select({kind:'edge',id:edge.id}); placeEdgeBar(ev.clientY); save(); }
+  }
+  endConnect();
+}
+function endConnect(){
+  conn=null; preview.setAttribute('d','');
+  document.body.classList.remove('connecting');
+  els.forEach(el=>el.classList.remove('drop-ok','drop-bad'));
+  renderEdges();
+}
+
+/* zoom with the mouse wheel, keeping the point under the cursor fixed */
+canvas.addEventListener('wheel', ev=>{
+  ev.preventDefault();
+  const v=state.view, r=canvas.getBoundingClientRect();
+  const k=Math.min(1.8,Math.max(.15, v.k*Math.exp(-ev.deltaY*0.0015)));
+  const px=ev.clientX-r.left, py=ev.clientY-r.top;
+  v.x=px-(px-v.x)*(k/v.k); v.y=py-(py-v.y)*(k/v.k); v.k=k;
+  applyView(); save(true);
+},{passive:false});
+
+/* keyboard shortcuts */
+window.addEventListener('keydown', ev=>{
+  if(ev.key==='Escape' && !$('#exp').hidden){ closeExp(); return; }
+  if(ev.key==='Escape' && !$('#imp').hidden){ $('#imp').hidden=true; return; }
+  if(ev.key==='Escape' && !$('#lib').hidden){ closeLib(); return; }
+  if(document.body.classList.contains('tab-agents')) return;   // workflow shortcuts are off in the Agents tab
+  const typing = ev.target.closest && ev.target.closest('input,textarea,select,[contenteditable]');
+  if(typing){ if(ev.key==='Escape') ev.target.blur(); return; }   // typing in the panel: do not delete the node
+  if((ev.key==='Delete'||ev.key==='Backspace') && selected && !ed){      // not while an edge is being dragged
+    if(selected.kind==='node'){
+      const n=byId(selected.id);
+      if(n && n.type==='start') return toast('Start cannot be deleted');
+      removeNode(selected.id);
+    } else removeEdge(selected.id);
+  }
+  if((ev.ctrlKey||ev.metaKey) && !ev.altKey && ev.key.toLowerCase()==='d'){   // Ctrl/Cmd+D: duplicate the selected node
+    ev.preventDefault();
+    if(selected && selected.kind==='node') duplicateNode(selected.id);
+    return;
+  }
+  if(ev.key==='Escape') select(null);
+});

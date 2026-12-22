@@ -1,0 +1,129 @@
+/* ===================== Variable autocomplete ===================== *
+ * Fields of the node panel opt in with data-ac:
+ *   tpl  — text with placeholders (HTTP url, header values, body): suggests inside {{ … }} and inserts {{scope:name}}
+ *   path — the field itself is one variable: suggests right away and inserts scope.name ({{ … }} works in it too)
+ *   own  — a path in this node's own output (globalOutputs.sourcePath) · item — the current item by its alias, or a field of it (conditions of Filter / Conditional Split) */
+const acPop=h('div',{id:'acPop',role:'listbox'}); acPop.hidden=true; document.body.append(acPop);
+let ac=null;            // open popup: {el, items, on, picked, from, to}
+let acMute=false;       // true while a picked value is being inserted
+const AC_COLOR={global:'#b45309', context:'#2563eb', secret:'#666e75', '':'#666e75'};
+function acClose(){
+  if(ac) ac.el.removeAttribute('aria-activedescendant');
+  ac=null; acPop.hidden=true;
+}
+/** Filter + rank variables for what was typed: "", "pol", "global.pol", "input:pol" … → [{v, scope}] */
+function acMatch(vars,typed){
+  const q=lc(typed), m=/^(global|input|context|secret)\s*[:.]\s*(.*)$/.exec(q), scope=m&&m[1], rest=m?m[2]:q;
+  const alias=scope==='input' || (!m && q.length>1 && 'input'.startsWith(q));      // input.x = global.x
+  const list=[];
+  for(const v of vars) for(const sc of (alias && v.scope==='global' ? (scope?['input']:['input','global']) : [v.scope])){
+    if(scope && sc!==scope) continue;
+    const p=lc(v.path), last=p.split('.').pop();
+    const rank = !rest ? 0 : p && p.startsWith(rest) ? 0 : p && last.startsWith(rest) ? 1 : !m && sc && sc.startsWith(rest) ? 2 : rest.length>1 && p.includes(rest) ? 3 : -1;
+    if(rank>=0 && (v.path || !m)) list.push({v,scope:sc,rank});
+  }
+  return list.sort((a,b)=>a.rank-b.rank);
+}
+/** What can be suggested at the caret of el: {items:[{text,label,type,from,color,more}], from, to, auto} or null */
+function acAt(el,force){
+  const n=curNode, mode=el.dataset.ac, val=el.value, caret=el.selectionStart;
+  if(!n || caret==null || caret!==el.selectionEnd) return null;
+  const open=(mode==='tpl'||mode==='path') && /\{\{(\s*)([\w.:\-]*(?:\s*[:.]\s*[\w.\-]*)?)$/.exec(val.slice(0,caret));
+  if(open){
+    const typed=open[2], sepM=/^(?:global|context)\s*([:.])/i.exec(typed), sep=sepM?sepM[1]:':';
+    const tail=/^[\w.:\-]*\s*\}\}/.exec(val.slice(caret));       // the rest of a placeholder that is already closed gets replaced
+    const vars=[...acVars(n), {scope:'secret',path:'',type:'',from:'a secret kept by the backend — type its name'}];
+    const items=acMatch(vars,typed).map(({v,scope})=>{
+      const s=scope==='global'||scope==='context' ? sep : ':', more=!v.path;
+      return {text:scope+s+v.path+(more?'':'}}'), label:scope+s+(v.path||'…'), type:v.type, from:v.from, color:AC_COLOR[v.scope], more};
+    });
+    return {items, from:caret-typed.length, to:caret+(tail?tail[0].length:0), auto:true};
+  }
+  if(mode==='tpl') return null;
+  const lead=/^\s*(?:\$\.)?/.exec(val)[0], typed=val.slice(lead.length, Math.max(caret,lead.length));
+  if(/[{}]/.test(val)) return null;
+  let vars;
+  if(mode==='own') vars=n.type==='setvar' ? n.meta.mappings.filter(r=>r.targetField.trim()).map(r=>({scope:'',path:r.targetField.trim(),type:'',from:'mapping of this node'})) : [];
+  else if(mode==='item') vars=acItemFields(n);
+  else vars=acVars(n);
+  if(mode==='path' && n.type==='tool') vars.push({scope:'context',path:'',whole:true,type:'',from:'the whole output of the previous node'});
+  const q=force ? '' : typed.trim();
+  const items=acMatch(vars,q).map(({v,scope})=>v.whole ? {text:'context',label:'context',type:'',from:v.from,color:AC_COLOR.context}
+    : {text:(scope?scope+'.':'')+v.path, label:(scope?scope+'.':'')+(v.path||'…'), type:v.type, from:v.from, color:AC_COLOR[v.scope], more:!v.path});
+  const full=lc(val.slice(lead.length)), exact=['context','global'].includes(full) || items.some(i=>!i.more && lc(i.text)===full);
+  if(!force && items.length===1 && exact) return null;            // already complete
+  return {items, from:lead.length, to:val.length, auto:!!q && !exact};
+}
+function acOpen(el,force){
+  const r=acAt(el,force);
+  if(!r || !r.items.length) return acClose();
+  ac={el, ...r, on:r.auto?0:-1, picked:false};
+  acPop.textContent='';
+  r.items.forEach((it,i)=>acPop.append(h('div',{class:'ac-row',role:'option',id:'ac-'+i,style:`--k:${it.color}`,title:it.from,
+    onmousemove:()=>{ if(ac && ac.on!==i) acMark(i,false); }, onclick:()=>acPick(i)},
+    h('code',{},it.label), h('small',{},[it.type,it.from].filter(Boolean).join(' · ')))));
+  acPop.hidden=false; acMark(ac.on,true); acPop.scrollTop=0; acPlace(true);
+}
+function acMark(i,scroll){
+  ac.on=i;
+  [...acPop.children].forEach((r,j)=>{ r.classList.toggle('on',j===i); r.setAttribute('aria-selected',j===i); if(j===i && scroll) r.scrollIntoView({block:'nearest'}); });
+  if(i>=0) ac.el.setAttribute('aria-activedescendant','ac-'+i); else ac.el.removeAttribute('aria-activedescendant');
+}
+/** Caret position (viewport px) inside a textarea, measured with a hidden copy of the text before it */
+function caretXY(t){
+  const cs=getComputedStyle(t), d=h('div'), mark=h('span',{},'\u200b'), r=t.getBoundingClientRect();
+  for(const p of ['fontFamily','fontSize','fontWeight','fontStyle','letterSpacing','lineHeight','tabSize','textTransform','whiteSpace','overflowWrap','wordBreak',
+    'paddingTop','paddingRight','paddingBottom','paddingLeft']) d.style[p]=cs[p];
+  d.style.cssText+=`;position:absolute;left:0;top:0;visibility:hidden;box-sizing:border-box;width:${t.clientWidth}px`;
+  d.append(t.value.slice(0,t.selectionStart),mark); document.body.append(d);
+  const x=r.left+t.clientLeft+mark.offsetLeft-t.scrollLeft, y=r.top+t.clientTop+mark.offsetTop-t.scrollTop, lh=mark.offsetHeight;
+  d.remove(); return {x,y,h:lh};
+}
+function acPlace(opening){
+  const el=ac.el, r=el.getBoundingClientRect(), box=pbody.getBoundingClientRect(), area=el.tagName==='TEXTAREA';
+  const c=area ? caretXY(el) : {x:r.left,y:r.top,h:r.height};
+  const top=Math.max(box.top, area?r.top:-1e9), bottom=Math.min(box.bottom, area?r.bottom:1e9);
+  if(c.y+c.h<=top || c.y>=bottom){                                  // the caret is out of view: scrolled away, or the browser has yet to scroll to it (while typing)
+    if(!opening) return acClose();
+    requestAnimationFrame(()=>{ if(ac && ac.el===el) acPlace(); });
+  }
+  acPop.style.width=Math.min(Math.max(area?0:r.width,330),innerWidth-16)+'px';
+  const w=acPop.offsetWidth, ph=acPop.offsetHeight, below=c.y+c.h+4;
+  acPop.style.left=Math.max(8,Math.min(c.x,innerWidth-w-8))+'px';
+  acPop.style.top=(below+ph<=innerHeight-8 || c.y-ph-4<8 ? Math.min(below,Math.max(8,innerHeight-ph-8)) : c.y-ph-4)+'px';
+}
+function acPick(i){
+  const {el,items,from,to}=ac, it=items[i]; acClose();
+  el.focus(); el.setSelectionRange(from,to);
+  acMute=true;
+  try{
+    if(!document.execCommand('insertText',false,it.text)){        // execCommand keeps Ctrl+Z working and fires the input event
+      el.setRangeText(it.text,from,to,'end'); el.dispatchEvent(new Event('input',{bubbles:true}));
+    }
+  } finally { acMute=false; }
+  if(it.more) acOpen(el);                                         // only a scope was inserted: go on with its names, if any
+}
+const acField=t=>t && t.dataset && t.dataset.ac && !t.disabled ? t : null;
+pbody.addEventListener('input',ev=>{ const t=acField(ev.target); if(t && !acMute) acOpen(t); });
+const acIdle=ev=>{ const t=acField(ev.target); if(!t || (ac && ac.el===t && ev.type==='focusin')) return; if(!t.value || t.dataset.ac==='tpl') acOpen(t); else if(ac) acClose(); };
+pbody.addEventListener('focusin',acIdle);
+pbody.addEventListener('click',acIdle);
+pbody.addEventListener('focusout',()=>acClose());
+pbody.addEventListener('keydown',ev=>{
+  const t=acField(ev.target); if(!t || ev.isComposing || ev.keyCode===229) return;      // 229: an input method (e.g. Vietnamese Telex) is composing
+  const plain=!ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.shiftKey;
+  if(!ac){
+    if((ev.key===' ' && ev.ctrlKey) || (ev.key==='ArrowDown' && plain && t.tagName==='INPUT')){ acOpen(t,true); if(ac) ev.preventDefault(); }
+    return;
+  }
+  if(ev.key==='Escape'){ acClose(); ev.preventDefault(); ev.stopPropagation(); return; }      // only close the list; keep the focus
+  if(!plain) return;
+  const k=ac.items.length;
+  if(ev.key==='ArrowDown'||ev.key==='ArrowUp'){
+    ac.picked=true; acMark(ev.key==='ArrowDown' ? (ac.on+1)%k : (ac.on<=0?k:ac.on)-1, true); ev.preventDefault();
+  } else if((ev.key==='Enter' && ac.on>=0) || (ev.key==='Tab' && ac.on>=0 && (ac.picked || t.dataset.ac==='tpl'))){ ev.preventDefault(); acPick(ac.on); }
+  else if(ev.key==='ArrowLeft'||ev.key==='ArrowRight'||ev.key==='Home'||ev.key==='End') acClose();
+});
+acPop.addEventListener('mousedown',ev=>ev.preventDefault());      // keep the focus in the field
+window.addEventListener('scroll',ev=>{ if(ac && ev.target!==acPop) acPlace(); },true);
+window.addEventListener('resize',acClose);

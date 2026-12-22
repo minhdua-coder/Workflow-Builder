@@ -1,0 +1,208 @@
+/* ===================== Workflow JSON: export (buildDefinition) and import (importWorkflow) ===================== */
+/** Internal node → JSON in the workflowDefinition.nodes[] format */
+function nodeToJson(n){
+  const cfg=TYPES[n.type], m=n.meta; let md={};
+  switch(n.type){
+    case 'start':
+      md.inputSchema=schemaOut(m.inputSchema,false);
+      if(m.inputDefaults.length) md.inputDefaults=kvToObj(m.inputDefaults,true);
+      break;
+    case 'http':
+      md={url:m.url, method:m.method, headers:m.headers.filter(h=>h.name.trim()).map(h=>({name:h.name,value:h.value}))};
+      md.queryBindings=kvToObj(m.queryBindings);   // always exported, {} when empty
+      if(m.method!=='GET' && m.body.trim()){
+        try{ md.body=JSON.parse(m.body); }catch(e){ throw new Error(`"${n.id}": body is not valid JSON`); }
+      }
+      md.responsePath=m.responsePath;
+      md.executionPolicy={maxRetries:Number(m.executionPolicy.maxRetries)||0, retryDelayMs:Number(m.executionPolicy.retryDelayMs)||0};
+      if(m.globalOutputs.length) md.globalOutputs=m.globalOutputs.filter(o=>o.name.trim()).map(o=>({name:o.name,sourcePath:o.sourcePath}));
+      break;
+    case 'agent':
+      md={...(m.outputSchemaOn ? {outputSchema:schemaOut(m.outputSchema,true)} : {}),      // optional: switched off → no key at all
+          bindingMode:m.bindingMode, agentId:m.agentId, agentRevisionNo:Number(m.agentRevisionNo)||0,
+          promptPaths:pathRowsOut(m.promptPaths)};
+      if(pathRowsOut(m.filePaths).length) md.filePaths=pathRowsOut(m.filePaths);      // optional: no entries → no key at all
+      break;
+    case 'loop':
+      md={mode:m.mode, collectionPath:m.collectionPath, itemAlias:m.itemAlias, indexAlias:m.indexAlias,
+          maxIterations:Number(m.maxIterations)||0, continueOnIterationError:!!m.continueOnIterationError, bodyNodeIds:[...m.bodyNodeIds]};
+      break;
+    case 'tool':
+      md={toolRegistryId:m.toolRegistryId, argumentBindings:kvToObj(m.argumentBindings)};
+      break;
+    case 'setvar':
+      md={mappings:m.mappings.filter(v=>v.targetField.trim()).map(mappingToJson)};
+      break;
+    case 'filter':
+      md={collectionPath:m.collectionPath, itemAlias:m.itemAlias, matchMode:m.matchMode,
+          conditions:conditionsOut(m.conditions),
+          ...(limitOut(m.limit)===undefined ? {} : {limit:limitOut(m.limit)}),      // optional: empty → no key at all
+          outputVariable:m.outputVariable};
+      break;
+    case 'split':
+      md={collectionPath:m.collectionPath, itemAlias:m.itemAlias,
+          cases:m.cases.map(c=>({label:c.label, matchMode:c.matchMode, conditions:conditionsOut(c.conditions)})), outputVariable:m.outputVariable};
+      break;
+    case 'merge':
+      md={inputs:m.inputs.map(x=>({alias:x.alias}))};
+      break;
+    case 'switch':
+      md={expressionPath:m.expressionPath, cases:m.cases.map(caseOut)};
+      if(m.defaultCase) md.defaultCase=m.defaultCase;
+      break;
+  }
+  if(n.type!=='http' && GLOBAL_OUT_TYPES.includes(n.type)){
+    const go=(m.globalOutputs||[]).filter(o=>o.name.trim()).map(o=>({name:o.name,sourcePath:o.sourcePath}));
+    if(go.length) md.globalOutputs=go;
+  }
+  const j={nodeId:n.id, nodeCode:'workflow.'+cfg.nt, nodeType:cfg.nt, displayName:n.name, metadata:md};
+  j.position={X:n.x, Y:n.y};
+  return j;
+}
+
+/** metadata JSON → internal meta (node = the whole node JSON, only needed for the older promptPaths position) */
+function metaFromJson(type,md,node){
+  const d=defaultMeta(type); md=md||{};
+  switch(type){
+    case 'start':
+      d.inputSchema=schemaIn(md.inputSchema,d.inputSchema); d.inputDefaults=objToKv(md.inputDefaults); break;
+    case 'http':
+      Object.assign(d,{
+        url:md.url||'', method:String(md.method||'GET').toUpperCase(),
+        headers:(md.headers||[]).map(h=>({name:h.name||'',value:h.value??''})),
+        queryBindings:objToKv(md.queryBindings),
+        body: md.body==null ? '' : JSON.stringify(md.body,null,2),
+        responsePath: md.responsePath ?? '$',
+        executionPolicy:{maxRetries:md.executionPolicy?.maxRetries??0, retryDelayMs:md.executionPolicy?.retryDelayMs??0},
+        globalOutputs:(md.globalOutputs||[]).map(o=>({name:o.name||'',sourcePath:o.sourcePath||''}))
+      }); break;
+    case 'agent':
+      Object.assign(d,{outputSchemaOn:md.outputSchema!=null, outputSchema:schemaIn(md.outputSchema,d.outputSchema), bindingMode:md.bindingMode||'reference',
+        agentId:md.agentId||'', agentRevisionNo:md.agentRevisionNo??1, promptPaths:promptPathsIn(md,node), filePaths:pathRowsIn(md.filePaths)}); break;
+    case 'loop':
+      Object.assign(d,{mode:md.mode||d.mode, collectionPath:md.collectionPath||'', itemAlias:md.itemAlias||'', indexAlias:md.indexAlias||'',
+        maxIterations:md.maxIterations??100, continueOnIterationError:md.continueOnIterationError===true||md.continueOnIterationError==='true',
+        bodyNodeIds:[...(md.bodyNodeIds||[])]}); break;
+    case 'tool':
+      Object.assign(d,{toolRegistryId:md.toolRegistryId||'', argumentBindings:objToKv(md.argumentBindings)}); break;
+    case 'setvar':
+      d.mappings=(md.mappings||md.variables||[]).map(mappingFromJson); break;   // `variables` = older shape
+    case 'filter':
+      Object.assign(d,{collectionPath:md.collectionPath??d.collectionPath, itemAlias:md.itemAlias||d.itemAlias, matchMode:matchModeIn(md.matchMode),
+        limit:limitIn(md.limit), outputVariable:md.outputVariable??d.outputVariable,
+        conditions:conditionsIn(md.conditions,aliasOf(md))}); break;
+    case 'split':
+      Object.assign(d,{collectionPath:md.collectionPath??d.collectionPath, itemAlias:md.itemAlias||d.itemAlias, outputVariable:md.outputVariable??d.outputVariable,
+        cases:(Array.isArray(md.cases)?md.cases:[]).map(c=>({label:String(c?.label??''), matchMode:matchModeIn(c?.matchMode), conditions:conditionsIn(c?.conditions,aliasOf(md))}))}); break;
+    case 'merge':
+      d.inputs=(Array.isArray(md.inputs)?md.inputs:[]).map(x=>({alias:String((typeof x==='string' ? x : x?.alias)??'')})); break;
+    case 'switch':
+      Object.assign(d,{expressionPath:md.expressionPath||'', cases:(md.cases||[]).map(c=>({label:c.label||'',value:String(c.value??''),...(caseOp(c)==='equals' ? {} : {operator:caseOp(c)})})), defaultCase:md.defaultCase||''}); break;
+  }
+  if(type!=='http' && GLOBAL_OUT_TYPES.includes(type)) d.globalOutputs=(md.globalOutputs||[]).map(o=>({name:o.name||'',sourcePath:o.sourcePath||''}));
+  return d;
+}
+
+/** SourceHandle / TargetHandle of an edge. Loop: body (into the loop body) · completed (out of the loop) · continue (child node back to the Loop). Switch / Conditional Split: output-N, or "default" for the fixed default dot. Merge: TargetHandle input-N. */
+function edgeHandles(e){
+  const s=byId(e.from), d=byId(e.to), tgt=hasInputs(d) && Number.isInteger(e.inPort) ? 'input-'+e.inPort : null;
+  if(s && s.type==='loop') return {src: inBody(s,d)?'body':'completed', tgt};
+  if(d && d.type==='loop' && inBody(d,s)) return {src:null, tgt:'continue'};
+  return {src: e.port==='default' ? 'default' : Number.isInteger(e.port) ? 'output-'+e.port : null, tgt};
+}
+
+/** Optional "Appearance" of an edge in the JSON (display only, see docs/edge-appearance.md). null = nothing was adjusted, the key is left out.
+ *  Points are canvas coordinates like node positions; for a Loop return path the single point gives the height of its horizontal run. */
+function appearanceOut(e){
+  const st=e.style||{}, s=byId(e.from), d=byId(e.to), o={};
+  if(st.shape) o.Shape=st.shape;
+  if(st.line) o.Line=st.line;
+  if(st.color) o.Color=st.color;
+  if(st.width) o.Width=st.width;
+  if(s && d){
+    const g=edgeGeom(e,s,d), pts=g.lane ? [] : g.corners ? g.corners.slice(1,-1).map(([x,y])=>({x,y})) : g.ret ? (Number.isFinite(e.run) ? [g.runAt] : []) : g.pts;
+    if(pts.length) o.Points=pts.map(p=>({X:Math.round(p.x), Y:Math.round(p.y)}));
+  }
+  return Object.keys(o).length ? o : null;
+}
+/** Points that are exactly the corners of a stepped route (across, down, across, …) → its coordinates; null for any other list of points. */
+function routeIn(a,b,pts){
+  const n=pts.length, eq=(p,q)=>Math.abs(p-q)<=1; if(n<2 || n%2 || !eq(pts[0].y,a.y) || !eq(pts[n-1].y,b.y)) return null;
+  for(let i=1;i<n;i++) if(!(i%2 ? eq(pts[i].x,pts[i-1].x) : eq(pts[i].y,pts[i-1].y))) return null;
+  return pts.slice(0,-1).map((p,i)=>i%2 ? p.y : p.x);
+}
+/** Read "Appearance" into an edge; anything unknown or invalid is ignored. Needs the nodes, ports and loop bodies in place. */
+function appearanceIn(e,ap,withPoints){
+  if(!ap || typeof ap!=='object') return;
+  const v=k=>ap[k]??ap[k.toLowerCase()], low=k=>String(v(k)??'').toLowerCase(), st={}, w=Number(v('Width')), ret=isRet(e);
+  if(EDGE_SHAPES.includes(low('Shape')) && low('Shape')!==(ret?'step':'curved')) st.shape=low('Shape');
+  if(low('Line')==='dashed') st.line='dashed';
+  if(/^#[0-9a-f]{6}$/.test(low('Color'))) st.color=low('Color');
+  if(w>0 && w!==EDGE_W) st.width=Math.min(8,Math.max(1,w));
+  if(Object.keys(st).length) e.style=st;
+  const num=x=>x==null||x==='' ? NaN : Number(x);
+  const pts=withPoints && Array.isArray(v('Points')) ? v('Points').map(p=>({x:num(p?.X??p?.x), y:num(p?.Y??p?.y)})).filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)).slice(0,50) : [];
+  if(!pts.length) return;
+  const {a,b}=edgeEnds(byId(e.from),byId(e.to),e), co=edgeShape(e,ret)==='step' ? routeIn(a,b,pts) : null;
+  if(co) e.route=tieRoute(a,b,co);
+  else if(ret) e.run=Math.round(pts[0].y-b.y); else e.points=pts.map(p=>toRel(a,b,p.x,p.y));
+}
+
+function buildDefinition(){
+  const v=state.view;
+  return {workflowDefinition:{
+    version:'2.0',
+    viewport:{x:Math.round(v.x), y:Math.round(v.y), zoom:+v.k.toFixed(2)},
+    nodes:state.nodes.map(nodeToJson),
+    edges:state.edges.map(e=>{ const h=edgeHandles(e);   // Switch: output-0, output-1… · Loop: body / completed / continue
+      const ap=appearanceOut(e);
+      return {EdgeId:e.id, EdgeType:'balanced', SourceNodeId:e.from, TargetNodeId:e.to, SourceHandle:h.src, TargetHandle:h.tgt, ...(ap?{Appearance:ap}:{})}; })
+  }};
+}
+
+function importWorkflow(obj){
+  const def=obj.workflowDefinition||obj;
+  if(!Array.isArray(def.nodes)) throw new Error('no "nodes" array found');
+  state={nodes:[],edges:[],view:{x:0,y:0,k:1},seq:1,counters:{}};
+  layer.textContent=''; els.clear(); selected=null;
+  const rev=Object.fromEntries(Object.entries(TYPES).map(([k,c])=>[c.nt,k]));
+  rev.variable='setvar';      // accept nodeType "variable" as an alias of set_variable
+  let missingPos=false, unknown=0;
+  for(const j of def.nodes){
+    let type=rev[j.nodeType]; if(!type){ unknown++; type='tool'; }
+    const p=j.position||{}, x=p.X??p.x, y=p.Y??p.y; if(x==null||y==null) missingPos=true;
+    const n={ id:uniqueId(j.nodeId||`${TYPES[type].nt}-node`), type, name:j.displayName||TYPES[type].label,
+      x:Math.round(x??0), y:Math.round(y??0), meta:metaFromJson(type,j.metadata,j) };
+    state.counters[type]=(state.counters[type]||0)+1;
+    state.nodes.push(n); mountNode(n);
+  }
+  if(!state.nodes.some(n=>n.type==='start')) addNode('start',60,260);   // only Start is required
+  const looks=[];      // [edge, Appearance] — applied once ports and loop bodies are known
+  for(const e of def.edges||[]){
+    const from=e.SourceNodeId??e.sourceNodeId, to=e.TargetNodeId??e.targetNodeId;
+    const sh=String(e.SourceHandle??e.sourceHandle??''), th=String(e.TargetHandle??e.targetHandle??'').toLowerCase(), hm=/(\d+)$/.exec(sh);
+    const port=hasCases(byId(from)) && sh.toLowerCase()==='default' ? 'default' : hm ? Number(hm[1]) : undefined;
+    const several=hasInputs(byId(to)) && hasCases(byId(from));      // several outputs of one node may go into the same Merge
+    if(byId(from)&&byId(to)&&!state.edges.some(x=>x.from===from&&x.to===to&&!(several&&x.port!==port))){
+      const edge={id:e.EdgeId??e.edgeId??`edge-${from}-${to}`, from, to};
+      if(several) for(const id0=edge.id, k={n:2}; state.edges.some(x=>x.id===edge.id); k.n++) edge.id=`${id0}-${k.n}`;
+      if(port!==undefined) edge.port=port;
+      const im=/^input-(\d+)$/.exec(th); if(im && hasInputs(byId(to))) edge.inPort=Number(im[1]);
+      // Loop: SourceHandle "body" / TargetHandle "continue" tell us which nodes belong to the loop body
+      const fn=byId(from), tn=byId(to);
+      if(fn.type==='loop' && sh.toLowerCase()==='body' && !fn.meta.bodyNodeIds.includes(to)) fn.meta.bodyNodeIds.push(to);
+      if(tn.type==='loop' && th==='continue' && !tn.meta.bodyNodeIds.includes(from)) tn.meta.bodyNodeIds.push(from);
+      state.edges.push(edge); looks.push([edge,e.Appearance??e.appearance]);
+    }
+  }
+  let synced=0;      // Agent nodes whose agent is defined in the Agents tab follow that agent's OutputSchema
+  for(const n of state.nodes) if(n.type==='agent'){ const was=JSON.stringify(schemaOut(n.meta.outputSchema,true)); if(applyAgentSchema(n.meta) && n.meta.outputSchemaOn && JSON.stringify(schemaOut(n.meta.outputSchema,true))!==was) synced++; }
+  expandBodies();
+  fixPorts();
+  looks.forEach(([e,ap])=>appearanceIn(e,ap,!missingPos));      // without node positions the saved bends mean nothing
+  if(missingPos){ columnLayout(); state.nodes.forEach(placeNode); }
+  renderPanel(); applyView(); renderEdges(); fit();
+  if(missingPos) autoLayout(); else lanesFromPositions();      // only re-arrange when positions are missing
+  save();
+  return {unknown,synced};
+}

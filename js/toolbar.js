@@ -1,0 +1,56 @@
+/* ===================== Palette (drag & drop / click) ===================== */
+const pal=$('#palette'); pal.style.display='grid'; pal.style.gap='8px';
+for(const t of PALETTE){
+  const c=TYPES[t], d=document.createElement('div');
+  d.className='pal-item'; d.dataset.type=t; d.style.setProperty('--c',c.color);
+  d.innerHTML=`<div class="ic">${c.icon}</div><div><b>${c.label}</b><small>${c.sub}</small></div>`;
+  pal.appendChild(d);
+}
+
+let pd=null;
+pal.addEventListener('pointerdown', ev=>{
+  const item=ev.target.closest('.pal-item'); if(!item||ev.button!==0) return;
+  pd={type:item.dataset.type, sx:ev.clientX, sy:ev.clientY, ghost:null};
+  ev.preventDefault();
+});
+window.addEventListener('pointermove', ev=>{
+  if(!pd) return;
+  if(!pd.ghost && Math.hypot(ev.clientX-pd.sx,ev.clientY-pd.sy)>5){
+    const g=document.createElement('div'); g.className='node ghost'; g.style.setProperty('--c',TYPES[pd.type].color);
+    g.style.position='fixed'; const c=TYPES[pd.type];
+    g.innerHTML=`<div class="ic">${c.icon}</div><div class="lbl"><b>${c.label}</b><small>${c.sub}</small></div>`;
+    document.body.appendChild(g); pd.ghost=g;
+  }
+  if(pd.ghost){ pd.ghost.style.left=ev.clientX+'px'; pd.ghost.style.top=ev.clientY+'px'; }
+});
+window.addEventListener('pointerup', ev=>{
+  if(!pd) return;
+  const {type,ghost}=pd; pd=null;
+  if(ghost){
+    ghost.remove();
+    const r=canvas.getBoundingClientRect();
+    if(ev.clientX>=r.left&&ev.clientX<=r.right&&ev.clientY>=r.top&&ev.clientY<=r.bottom){
+      const w=toWorld(ev.clientX,ev.clientY);
+      const n=addNode(type,w.x-NODE_W/2,w.y-NODE_H/2);
+      select({kind:'node',id:n.id},'hide'); save();
+    }
+  } else {
+    // plain click: drop in the middle of the visible area, staggered so nodes don't overlap
+    const r=canvas.getBoundingClientRect();
+    const c=toWorld(r.left+r.width/2,r.top+r.height/2);
+    const k=state.nodes.length%6;
+    const n=addNode(type,c.x-NODE_W/2+k*14,c.y-NODE_H/2-60+k*22); select({kind:'node',id:n.id},'hide'); save();
+  }
+});
+
+/* ===================== Header actions ===================== */
+function fit(){
+  if(!state.nodes.length) return;
+  const xs=state.nodes.flatMap(n=>[n.x,n.x+sizeOf(n).w]), ys=state.nodes.flatMap(n=>[n.y,n.y+sizeOf(n).h+(n.type==='loop'?0:LABEL_ROOM-8)]);
+  for(const e of state.edges){ const s=byId(e.from), d=byId(e.to); if(s&&d&&(e.points||e.route||e.lane||isRet(e))){ const g=edgeGeom(e,s,d); (g.poly||(g.lane||g.pts).map(p=>[p.x,p.y])).forEach(([x,y])=>{ xs.push(x); ys.push(y); }); } }      // keep bends in view
+  const minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);
+  const r=canvas.getBoundingClientRect(), pad=70;
+  const k=Math.min(1.2,Math.max(.15,Math.min((r.width-pad*2)/(maxX-minX),(r.height-pad*2)/(maxY-minY))));
+  state.view={k, x:(r.width-(maxX-minX)*k)/2-minX*k, y:(r.height-(maxY-minY)*k)/2-minY*k};
+  applyView(); save(true);
+}
