@@ -1508,10 +1508,15 @@
    *  global  — shared for the whole run: trigger input (Start inputSchema / inputDefaults; `input.x` is an alias of `global.x`), executionId,
    *            and every value exported with a node's globalOutputs. Nodes (e.g. Set Variable) never write to global directly.
    *  context — the output of the node right BEFORE the current one (default scope; replaced after every node, never accumulated).
+   *            A Switch is the exception: it passes the context it received on unchanged and adds one key, matchedCase {label, value, isDefault}.
    *  JSONPath is only path syntax. Loop passes the current item / index through context; Filter's itemAlias is no separate scope. */
   const GLOBAL_OUT_TYPES=['http','setvar'];     // nodes known to accept globalOutputs (HTTP, Set Variable)
   const RESERVED_GLOBAL=['executionId'];
+  const MATCHED_CASE='matchedCase';             // the one key a Switch adds to the context it passes on
   const lc=x=>String(x??'').trim().toLowerCase();
+  const isMatchedCase=name=>lc(String(name??'').split('.')[0])===lc(MATCHED_CASE);
+  /** nodes with an edge into n (each node once) */
+  const prevOf=n=>[...new Set(state.edges.filter(e=>e.to===n.id).map(e=>e.from))].map(byId).filter(Boolean);
   /** names the Start node declares: inputSchema fields + inputDefaults keys */
   function startFieldNames(){
     const st=state.nodes.find(x=>x.type==='start'); if(!st) return [];
@@ -1532,10 +1537,14 @@
     return out;
   }
   /** output keys of the single node right before n: {from, keys, closed} (closed = a key outside the list cannot exist) or null when unknown */
-  function contextAt(n){
-    const ps=[...new Set(state.edges.filter(e=>e.to===n.id).map(e=>e.from))].map(byId).filter(Boolean);
+  function contextAt(n,seen=[]){
+    const ps=prevOf(n);
     if(ps.length!==1) return null;
     const q=ps[0];
+    if(q.type==='switch'){      // passes its own context on + matchedCase (`seen` stops at a ring of Switches)
+      const c=seen.includes(q) ? null : contextAt(q,[...seen,q]);
+      return {from:q, keys:[...(c?c.keys:[]).filter(k=>!isMatchedCase(k)), MATCHED_CASE], closed:!!c && c.closed};
+    }
     if(q.type==='loop') return inBody(q,n) ? {from:q, keys:[q.meta.itemAlias.trim()||'currentItem', q.meta.indexAlias.trim()||'currentIndex'], closed:false}   // first node of the body: {itemAlias, indexAlias, accumulator?}
                                            : {from:q, keys:['results'], closed:false};                                                                         // after the loop: results[] (+ accumulator)
     if(q.type==='setvar') return {from:q, keys:[...new Set(q.meta.mappings.map(v=>v.targetField.trim().split('.')[0]).filter(Boolean))], closed:true};       // the mapping result is the node's output
@@ -1577,6 +1586,8 @@
         if(r.scope==='context' && cx && cx.closed && !cx.keys.some(k=>lc(k)===lc(r.name)))
           out.push({n,msg:`reads context.${r.name}, which is not in the output of the previous node "${cx.from.name}" (${cx.keys.join(', ')||'no fields'})`});
       }
+      if(n.type==='switch') for(const q of prevOf(n)) if(outputOf(q,n).fields.some(f=>isMatchedCase(f.name) && !f.bySwitch))
+        out.push({n,msg:`adds ${MATCHED_CASE} to the context, which replaces the field "${MATCHED_CASE}" in the output of "${q.name}" — rename that field to keep it`});
       const go=(n.meta.globalOutputs||[]).filter(o=>o.name.trim());
       if(go.length && loopOf(n)) out.push({n,msg:'globalOutputs is not supported inside a Loop body'});
       const names=new Set();
@@ -1596,9 +1607,29 @@
   /* ---------- Scope visualisation (UI only — never part of the exported / imported JSON) ---------- */
   const litType=v=>{ const t=typedConstant(v); return t===null ? 'null' : Array.isArray(t) ? 'array' : typeof t==='object' ? 'object' : typeof t==='number' ? (Number.isInteger(t)?'integer':'number') : typeof t; };
   const fieldTree=fs=>(fs||[]).filter(f=>f.name.trim()).map(f=>({name:f.name.trim(), type:f.type, required:!!f.required, children:fieldTree(f.type==='object' ? f.fields : f.type==='array' && f.items && f.items.type==='object' ? f.items.fields : [])}));
-  /** What node q puts into the context of the node after it (n = that next node): {fields:[{name,type,required?,children}], note} */
-  function outputOf(q,n){
+  /** Fields that arrive from several nodes, as one list: same name → one entry; required only when every source has it as required */
+  function mergeFields(lists){
+    if(lists.length===1) return lists[0];
+    const out=new Map();
+    lists.forEach(fs=>fs.forEach(f=>out.set(f.name,[...(out.get(f.name)||[]),f])));
+    return [...out.values()].map(fs=>({...fs[0], type:[...new Set(fs.map(f=>f.type))].join(' | '), required:fs.length===lists.length && fs.every(f=>f.required), children:mergeFields(fs.map(f=>f.children||[]))}));
+  }
+  /** The node whose fields the builder cannot know, for one entry of outputOf (looks through a Switch); null when they are known */
+  const unknownIn=c=>'unknown' in c ? c.unknown : !c.fields.length && c.from.type!=='start' ? c.from : null;
+  /** Switch: the context it received, unchanged, + matchedCase. The nearest Switch wins over an earlier one. */
+  function switchOutput(q,n,seen){
+    const src=seen.includes(q) ? [] : prevOf(q).map(p=>({from:p, ...outputOf(p,q,[...seen,q])}));
+    const unknown=src.map(unknownIn).find(Boolean)||null, branch=state.edges.filter(e=>e.from===q.id && e.to===n.id).map(e=>edgeLabel(e)?.text).filter(Boolean);
+    return {unknown,
+      fields:[...mergeFields(src.map(c=>c.fields)).filter(f=>!isMatchedCase(f.name)),
+        {name:MATCHED_CASE, type:'object', bySwitch:true, children:[{name:'label',type:'string',children:[]},{name:'value',type:'string | null',children:[]},{name:'isDefault',type:'boolean',children:[]}]}],
+      note:`${src.length ? `the output of ${src.map(c=>`"${c.from.name}"`).join(' or ')}, passed on` : 'the context it received'} + ${MATCHED_CASE}`
+        +(branch.length ? ` · branch: ${branch.join(' or ')}` : '')+(unknown ? ` · fields of "${unknown.name}" are not known` : '')};
+  }
+  /** What node q puts into the context of the node after it (n = that next node): {fields:[{name,type,required?,children}], note, unknown? (see unknownIn)} */
+  function outputOf(q,n,seen=[]){
     switch(q.type){
+      case 'switch': return switchOutput(q,n,seen);
       case 'agent' : if(!q.meta.outputSchemaOn) return {fields:[{name:'text', type:'string', children:[]}], note:'outputSchema is off — the answer is plain text'};
                      return {fields:fieldTree(q.meta.outputSchema.fields), note: q.meta.outputSchema.allowAdditionalFields ? 'outputSchema (extra fields allowed)' : 'outputSchema (closed)'};
       case 'setvar': return {fields:q.meta.mappings.filter(r=>r.targetField.trim()).map(r=>({name:r.targetField.trim(), type:r.source==='literal'?litType(r.literal):'from '+(r.sourcePath.trim()||'?'), children:[]})), note:'result of the mappings'};
@@ -1624,7 +1655,7 @@
       const src=a.type==='setvar' ? a.meta.mappings.find(r=>r.targetField.trim()===o.sourcePath.trim()) : null;
       globals.set(nm,{type: src ? (src.source==='literal'?litType(src.literal):'—') : '—', from:`globalOutputs of "${a.name}" ← ${o.sourcePath||'?'}`});
     }
-    const preds=[...new Set(state.edges.filter(e=>e.to===n.id).map(e=>e.from))].map(byId).filter(Boolean);
+    const preds=prevOf(n);
     return {globals:[...globals].map(([name,v])=>({name,...v})), ctx:preds.map(q=>({from:q, ...outputOf(q,n)}))};
   }
   /** Variables node n can read, for the autocomplete: [{scope, path, type, from}]. Children of objects are listed as a.b; children of an array are not (they need an index). */
@@ -1635,8 +1666,8 @@
     const out=info.globals.flatMap(g=>flat([{...g,children:g.from==='Start input' ? startTree.find(f=>f.name===g.name)?.children : []}],'global',g.from));
     const prev=info.ctx.filter(c=>!inBody(n,c.from));      // the edge that closes a loop is not a source of the Loop node's own input
     prev.forEach(c=>out.push(...flat(c.fields,'context',`output of "${c.from.name}"`)));
-    const unknown=prev.find(c=>!c.fields.length && c.from.type!=='start');
-    if(unknown) out.push({scope:'context',path:'',type:'',from:`fields of "${unknown.from.name}" are not known — type the name`});
+    const unknown=prev.map(unknownIn).find(Boolean);
+    if(unknown) out.push({scope:'context',path:'',type:'',from:`fields of "${unknown.name}" are not known — type the name`});
     const seen=new Set();
     return out.filter(v=>{ const k=v.scope+'.'+v.path; return !seen.has(k) && seen.add(k); });
   }
@@ -1647,11 +1678,12 @@
     const flat=(fs,pre='')=>fs.flatMap(f=>[{scope:'',path:pre+f.name,type:f.type,from:'field of each element'}, ...(f.type==='array' ? [] : flat(f.children||[],pre+f.name+'.'))]);
     return list && list.type==='array' ? flat(list.children||[]) : [];
   }
-  /** Outline the nodes the clicked node reads from: blue = context source (previous node), orange dashed = nodes that export globals */
+  /** Outline the nodes the clicked node reads from: blue = context source (previous node, and through a Switch the node before it), orange dashed = nodes that export globals */
   function markScopes(n){
     els.forEach(el=>el.classList.remove('ctx-src','glob-src'));
     if(!n || n.type==='start' || n.type==='end') return;
-    const prev=new Set(state.edges.filter(e=>e.to===n.id).map(e=>e.from));
+    const prev=new Set(prevOf(n).map(q=>q.id));
+    prev.forEach(id=>{ const q=byId(id); if(q.type==='switch') prevOf(q).forEach(p=>p.id!==n.id && prev.add(p.id)); });      // a Set also visits what is added on the way
     prev.forEach(id=>els.get(id)&&els.get(id).classList.add('ctx-src'));
     ancestorsOf(n).filter(a=>(a.meta.globalOutputs||[]).some(o=>o.name.trim()) && !prev.has(a.id)).forEach(a=>els.get(a.id)&&els.get(a.id).classList.add('glob-src'));
   }
@@ -2276,6 +2308,7 @@
 
       case 'switch':
         pbody.append(
+          h('p',{class:'note',style:'margin:12px 0 0'},'Output: the context this node received, unchanged, plus matchedCase = { label, value, isDefault }. The next node reads context.matchedCase.label. On the default branch: label "default", value null, isDefault true.'),
           sec('Condition',[lbl('expressionPath',tin(m,'expressionPath',{ph:'$.status',ac:'path'}),'Value used to branch'),
             lbl('defaultCase',tin(m,'defaultCase',{ph:'(optional) default branch'}))]),
           sec('cases',[

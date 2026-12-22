@@ -8,6 +8,7 @@ There are **two** data scopes — `global` and `context`.
 ```
 global.*  (= input.*)  : whole run; written by Start/trigger + globalOutputs (never inside a Loop body)
 context.* (default)    : output of the node right before; replaced after every node
+after a Switch         : context = the context the Switch received + matchedCase   (agreed target, see "Switch output")
 loop body entry        : context = { currentItem, currentIndex, accumulator? }
 ```
 
@@ -21,12 +22,71 @@ loop body entry        : context = { currentItem, currentIndex, accumulator? }
 * **Set Variable** is a mapping node: `mappings[]` `{ targetField, sourcePath | literal }` build a **new output** that becomes the context of the next node. It does not write to global. To keep a value, use `globalOutputs` (allowed on Set Variable and HTTP).
 * **Loop** has no scope of its own. The first node of the body gets `context = { itemAlias, indexAlias, accumulator? }` (defaults `currentItem`, `currentIndex`); `global` is untouched. Output: `results[]`, plus `accumulator` for Reduce / DoUntil. Loops cannot be nested.
 * **Filter** uses the alias `item` only to evaluate its conditions.
+* **Switch** passes its context on and adds `matchedCase`; see [Switch output](#switch-output-matchedcase).
 * Node output by id (`nodes.<id>.output`) does **not** exist yet; use `globalOutputs` to carry a value forward.
 
 ## Rules and errors
 * `globalOutputs` is not allowed in a Loop body.
 * `globalOutputs[].name` must not be `executionId` or a field of `Start.inputSchema` (reserved names such as `item`, `index`, `$`, `_` are not checked yet).
 * A missing path in `globalOutputs` fails the node with `GLOBAL_EXPORT_SOURCE_MISSING`; a missing path in an Agent's `metadata.promptPaths` fails with `NODE_EXECUTION_FAILED`. Unset values are never silently `null` / empty.
+
+## Switch output (`matchedCase`)
+> **Agreed target (22 Dec 2026), to be implemented by the backend.** The builder already suggests and validates variables this way. The backend code was not checked and no workflow was run.
+
+The output of a Switch is **the context it received, unchanged, plus one key `matchedCase`**. This output becomes the `context` of the first node of the branch that was taken.
+
+Context the Switch receives, and its metadata:
+
+```json
+{ "status": "approved", "customerId": "C01" }
+```
+```json
+"metadata": {
+  "expressionPath": "context.status",
+  "cases": [
+    { "label": "Approved", "value": "approved" },
+    { "label": "Rejected", "value": "rejected" }
+  ]
+}
+```
+
+Output when `status` is `approved` (edge `SourceHandle: "output-0"`):
+
+```json
+{
+  "status": "approved",
+  "customerId": "C01",
+  "matchedCase": { "label": "Approved", "value": "approved", "isDefault": false }
+}
+```
+
+Output when no case matches (edge `SourceHandle: "default"`), here with `status` = `pending`:
+
+```json
+{
+  "status": "pending",
+  "customerId": "C01",
+  "matchedCase": { "label": "default", "value": null, "isDefault": true }
+}
+```
+
+| Key | A case matched | Default branch |
+|---|---|---|
+| `label` | `cases[i].label` as configured (`""` when it was left empty) | `"default"` |
+| `value` | `cases[i].value` as configured, a string | `null`: no case value applies. The value that was compared is still at `expressionPath` |
+| `isDefault` | `false` | `true` |
+
+What the backend has to do:
+
+1. **Pass the received context through.** Copy every key as it is. If the Switch returns only `matchedCase`, everything the nodes before it produced is lost, because the next node sees only the output of the node right before it.
+2. **Always write all three keys**, also on the default branch, so that a path such as `context.matchedCase.value` exists there with the value `null`.
+3. **Overwrite an existing `matchedCase`.** With a Switch after a Switch the nearest one wins. A field of that name from any other node is replaced too; Validate warns about it.
+4. **Use `isDefault` to recognise the default branch**, not the label: a normal case may also be labelled "default".
+5. If the received context is not a JSON object (a list or plain text), a key cannot be added. This case has not been agreed.
+
+`matchedCase` lives as long as any other context: only the node right after the Switch reads it, unless that node is another Switch. To keep it longer, put a Set Variable after the Switch, map `context.matchedCase.label` (and every other field that is still needed, because its output replaces the context) and export it with `globalOutputs`. Inside a Loop body `globalOutputs` is not allowed.
+
+The exported Switch metadata did not change; `matchedCase` is runtime output only.
 
 ## Agent `promptPaths`
 `promptPaths` is part of the Agent node's `metadata`; each entry has an `alias` and a `path`:
@@ -121,7 +181,8 @@ If the agent's schema is not an object at the top level (for example a list), th
 
 ## What the builder checks (Validate, and a hint in the Export dialog)
 * `global.x` / `{{global:x}}` that no Start input field, `executionId` or earlier `globalOutputs` defines.
-* `context.x` that is not in the output of the previous node (Set Variable mappings, or an Agent's closed output schema when it is on).
+* `context.x` that is not in the output of the previous node (Set Variable mappings, or an Agent's closed output schema when it is on). Through a Switch the fields of the node before it count too, plus `matchedCase`.
+* A Switch that receives a field called `matchedCase` from a node other than a Switch: the Switch replaces it.
 * `globalOutputs` inside a Loop body; names equal to `executionId` or a Start input field, the `input` prefix, duplicates, or a missing `sourcePath`.
 * Agent `promptPaths` entries without an `alias` or a `path`, and duplicate aliases.
 * Agent `outputSchema` (when it is on): `schemaId`, `version`, field names, duplicate fields, arrays without an item type, and an empty schema that does not allow additional fields.
@@ -130,7 +191,7 @@ If the agent's schema is not an object at the top level (for example a list), th
 Open points: whether `literal` is the real key for constants, and whether other nodes (Agent, Tool, Filter) accept `globalOutputs`.
 
 ## Scope viewer in the builder (UI only)
-Clicking a node (except Start / End) shows **"Data scopes — what this node can read"** in its panel: the `global.*` names that exist at that point (executionId, Start input fields and defaults, `globalOutputs` of every earlier node) and the `context.*` fields of the node(s) right before it (Agent `outputSchema` when it is on, Set Variable mappings, Filter `outputVariable`, Loop `currentItem` / `currentIndex` or `results`; HTTP / Tool outputs are unknown). Click a row to copy its path. On the canvas the previous node is outlined blue (context source) and nodes that export globals are outlined orange/dashed. This is computed from the graph and is never written to or read from the exported / imported JSON.
+Clicking a node (except Start / End) shows **"Data scopes — what this node can read"** in its panel: the `global.*` names that exist at that point (executionId, Start input fields and defaults, `globalOutputs` of every earlier node) and the `context.*` fields of the node(s) right before it (Agent `outputSchema` when it is on, Set Variable mappings, Filter `outputVariable`, Loop `currentItem` / `currentIndex` or `results`; HTTP / Tool outputs are unknown). After a Switch it shows the fields that reached the Switch plus `matchedCase`, and which case(s) lead to this node; when several nodes lead to the Switch, the fields of all of them. Click a row to copy its path. On the canvas the previous node is outlined blue (context source; after a Switch also the node before the Switch) and nodes that export globals are outlined orange/dashed. This is computed from the graph and is never written to or read from the exported / imported JSON.
 
 ## Variable autocomplete in the builder (UI only)
 * **Inside `{{ }}`** (HTTP `url`, header values, `body`, and the HTTP Node JSON editor): typing `{{` lists the variables the node can read; the pick is inserted as `{{global:x}}` / `{{context:x}}` and closed when needed. Typing `global.` keeps the dot form, `input:` lists the same names as `global`, and `secret:` only inserts the prefix (the builder does not know the secret names).
