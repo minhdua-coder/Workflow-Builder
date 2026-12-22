@@ -73,7 +73,7 @@ Edges use the same handles as a Switch:
 ]
 ```
 
-(`EdgeId`, `EdgeType`, `TargetHandle` left out here.) An output has at most one edge, and two outputs of the same node cannot lead to the same target node.
+(`EdgeId`, `EdgeType`, `TargetHandle` left out here.) An output has at most one edge, and two outputs of the same node cannot lead to the same target node, except a [Merge](node-merge.md).
 
 ### Conditions
 > **Changed on 22 Dec 2026 (evening).** The first version of this page had paths relative to the element (`status`). Now a path **starts with `itemAlias`**.
@@ -167,7 +167,7 @@ None of these is settled. The proposals are the builder side's suggestions.
 | Case | To decide | Proposal |
 |---|---|---|
 | order of the branches | one after another or in parallel | one after another, in the order of the cases, `default` last; parallel can come later without a change to the JSON |
-| branches **come together again** in one node | run that node once per branch, or wait for all branches and merge | not proposed; HTTP, Tool and Set Variable are described with one incoming edge today. Until it is decided, let every branch end in its own End node |
+| branches **come together again** in one node | settled for the [Merge node](node-merge.md): it waits for every branch that runs and keeps their results apart by name. Open for any other node | use a Merge, or let every branch end in its own End node; HTTP, Tool and Set Variable are described with one incoming edge today |
 | one branch fails | stop the whole run or finish the other branches | stop the run, as for any other failed node |
 | two branches export the same `globalOutputs` name | which value wins | reject it, or the last branch in the order above; Validate does not check this |
 | the node is inside a **Loop body** | when an iteration is complete, and what goes into `results[]` | wait for all branches of the iteration; the shape of the result is not proposed |

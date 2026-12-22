@@ -10,6 +10,7 @@ global.*  (= input.*)  : whole run; written by Start/trigger + globalOutputs (ne
 context.* (default)    : output of the node right before; replaced after every node
 after a Switch         : context = the context the Switch received + matchedCase   (agreed target, see "Switch output")
 after a Cond. Split    : context = { items, firstItem } of that branch only          (new node, see node-conditional-split.md)
+after a Merge          : context = { <alias>: output of that branch, or null when it did not run }  (new node, see node-merge.md)
 loop body entry        : context = { currentItem, currentIndex, accumulator? }
 ```
 
@@ -25,6 +26,7 @@ loop body entry        : context = { currentItem, currentIndex, accumulator? }
 * **Filter** uses its `itemAlias` (default `item`) only in its own conditions: `item.status`; see [Condition paths](#condition-paths-and-itemalias-filter-and-conditional-split). Its output is the filtered list plus `firstItem`; see [Filter output](#filter-output-limit-and-firstitem).
 * **Switch** passes its context on and adds `matchedCase`; see [Switch output](#switch-output-matchedcase).
 * **Conditional Split** divides a list over its branches; the first node of a branch gets only the items of that branch plus `firstItem`, not the rest of the context. A branch without items is skipped. See [node-conditional-split.md](node-conditional-split.md).
+* **Merge** joins branches: it waits for every branch that runs, and the next node reads each result as `context.<alias>.<field>`. See [node-merge.md](node-merge.md).
 * Node output by id (`nodes.<id>.output`) does **not** exist yet; use `globalOutputs` to carry a value forward.
 
 ## Rules and errors

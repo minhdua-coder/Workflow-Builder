@@ -150,6 +150,12 @@
   /* Switch "default" dot: always present, fixed at the bottom, not tied to a case (SourceHandle "default") */
   .node .port.out.dflt{border-color:var(--warn); border-style:solid; background:#fff; transform:scale(.8)}
   .node .port.out.dflt.used{background:var(--warn)}
+  /* Merge: one input dot per branch on the left, with the branch name above its line, + one empty dot to connect more */
+  .node .port.in.used{background:var(--ch-300)}
+  .node .port.in.free{border-style:dashed}
+  .node .plabel.pl-in{left:auto; right:calc(100% + 10px); max-width:92px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; line-height:12px;
+    background:rgba(245,246,247,.88); padding:0 3px; border-radius:4px; z-index:4}
+  .node .plabel.pl-in.empty{color:var(--warn)}
   .node:hover .port.out.dflt, .node.selected .port.out.dflt{border-color:var(--warn); box-shadow:0 0 0 4px color-mix(in srgb,var(--warn) 25%,transparent), 0 0 14px 2px var(--warn)}
   .node .plabel.pl-dflt{color:var(--warn); font-weight:600; background:rgba(245,246,247,.92); padding:0 3px; border-radius:4px; z-index:4}
   /* Loop (ForEach): small node; the "completed" (top) and "body" (bottom) outputs sit on the right and are labelled */
@@ -585,6 +591,7 @@
   }
   /** Remove case i with its edge; later ports shift down by 1 so edge ↔ case stays aligned. */
   function removeCase(n,i){
+    state.edges.filter(e=>e.from===n.id && e.port===i).forEach(releaseInput);
     state.edges=state.edges.filter(e=>!(e.from===n.id && e.port===i));
     state.edges.forEach(e=>{ if(e.from===n.id && Number.isInteger(e.port) && e.port>i) e.port--; });
     n.meta.cases.splice(i,1);
@@ -597,7 +604,51 @@
     state.edges.forEach(e=>{ if(e.from===n.id) e.port = e.port===i ? j : e.port===j ? i : e.port; });
     renderEdges(); save();
   }
-  const sizeOf = n => ({w:NODE_W, h: hasCases(n) ? Math.max(NODE_H, switchSlots(n).length*PORT_STEP+20) : NODE_H});
+  /* Merge: the mirror image. meta.inputs[i] = {alias} ↔ the edge that ends at input dot i (e.inPort = i, TargetHandle input-i).
+   * The edge says where a branch comes from, so two outputs of one Conditional Split can go straight into the same Merge. */
+  const hasInputs = n => !!n && n.type==='merge';
+  const inputSlots = n => [...n.meta.inputs.keys(), n.meta.inputs.length];      // one dot per branch + 1 empty dot
+  const inEdge = (n,i) => state.edges.find(e=>e.to===n.id && e.inPort===i);
+  const nextInput = n => { let i=0; while(inEdge(n,i)) i++; return i; };         // a named branch that lost its edge is used again first
+  /** Name proposed for a branch: the case label when the edge comes straight from a Switch / Conditional Split, otherwise the name of its last node ("Đọc OCR" → docOCR). */
+  function aliasBase(e){
+    const s=byId(e.from), c=hasCases(s) && s.meta.cases[e.port];
+    const text=!hasCases(s) ? s?.name : e.port==='default' ? 'default' : String(c?.label??'').trim() || String(c?.value??'').trim() || `case ${(e.port||0)+1}`;
+    const w=String(text??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').replace(/Đ/g,'D').split(/[^A-Za-z0-9_]+/).filter(Boolean);
+    const a=w.map((x,i)=>i ? x[0].toUpperCase()+x.slice(1) : x===x.toUpperCase() ? x.toLowerCase() : x[0].toLowerCase()+x.slice(1)).join('');
+    return !a ? `branch${e.inPort+1}` : /^\d/.test(a) ? 'branch'+a : a;
+  }
+  /** Every edge into a Merge has its named branch. */
+  function ensureInputs(n){
+    const ins=n.meta.inputs;
+    for(const e of state.edges.filter(e=>e.to===n.id && Number.isInteger(e.inPort)).sort((a,b)=>a.inPort-b.inPort)){
+      while(ins.length<=e.inPort) ins.push(null);
+      if(ins[e.inPort]) continue;
+      const base=aliasBase(e), taken=new Set(ins.filter(Boolean).map(x=>lc(x.alias)));
+      let a=base; for(let i=2; taken.has(lc(a)); i++) a=`${base}_${i}`;
+      ins[e.inPort]={alias:a};
+    }
+    ins.forEach((x,i)=>{ if(!x) ins[i]={alias:''}; });
+  }
+  /** Take branch i out of the list; later input dots move up by 1 so edge ↔ branch stays aligned. */
+  function cutInput(n,i){
+    n.meta.inputs.splice(i,1);
+    state.edges.forEach(e=>{ if(e.to===n.id && e.inPort>i) e.inPort--; });
+  }
+  /** Call before edge e is removed: its branch goes too, unless the user gave it a name of their own. Then it stays, so the next edge can take it over and context.<name> keeps working. */
+  function releaseInput(e){
+    const n=byId(e.to); if(!hasInputs(n) || !Number.isInteger(e.inPort)) return;
+    const a=n.meta.inputs[e.inPort]?.alias.trim()||'', plain=a.replace(/_\d+$/,'');
+    if(!a || [a,plain].includes(aliasBase(e)) || /^(case|branch)\d+$/.test(plain)) cutInput(n,e.inPort);
+  }
+  function moveInput(n,i,j){
+    const ins=n.meta.inputs; if(!ins[i] || !ins[j]) return;
+    [ins[i],ins[j]]=[ins[j],ins[i]];
+    state.edges.forEach(e=>{ if(e.to===n.id) e.inPort = e.inPort===i ? j : e.inPort===j ? i : e.inPort; });
+    renderEdges(); save();
+  }
+  const dotsOf = n => hasCases(n) ? switchSlots(n).length : hasInputs(n) ? inputSlots(n).length : 0;
+  const sizeOf = n => ({w:NODE_W, h: Math.max(NODE_H, dotsOf(n)*PORT_STEP+(dotsOf(n)?20:0))});
   const widthOf = n => sizeOf(n).w;
   const STORE = 'workflow-builder-v1';          // legacy key (single workflow) — only used to migrate data into the library
   const LIB_KEY = 'workflow-builder-lib-v1';    // multi-workflow library
@@ -613,6 +664,7 @@
     loop  : svgIcon('<path d="M20 11a8 8 0 0 0-14-4.5L4 8.5"/><path d="M4 4v4.5h4.5"/><path d="M4 13a8 8 0 0 0 14 4.5l2-2"/><path d="M20 20v-4.5h-4.5"/>'),
     switch: svgIcon('<path d="M3 12h4.5"/><path d="M7.5 12c3.5 0 3-6 7.5-6H20"/><path d="M7.5 12c3.5 0 3 6 7.5 6H20"/><path d="M17.5 3.5 20 6l-2.5 2.5M17.5 15.5 20 18l-2.5 2.5"/>'),
     split : svgIcon('<path d="M3 6h3.5M3 12h3.5M3 18h3.5"/><path d="M10 12h2.5c2.5 0 2-6 4.5-6h3.5M12.5 12h8M12.5 12c2.5 0 2 6 4.5 6h3.5"/><path d="M18.5 4l2 2-2 2M18.5 10l2 2-2 2M18.5 16l2 2-2 2"/>'),
+    merge : svgIcon('<path d="M3.5 6h3.5c2.5 0 2 6 4.5 6H20M3.5 12h8M3.5 18h3.5c2.5 0 2-6 4.5-6"/><path d="M17 9l3 3-3 3"/>'),
     filter: svgIcon('<path d="M3.5 5h17l-6.5 8v6.5l-4-2V13z"/>'),
     tool  : svgIcon('<path d="M14.7 6.3a4 4 0 0 0-5.3 5.1l-5.9 5.9a2 2 0 0 0 2.8 2.8l5.9-5.9a4 4 0 0 0 5.1-5.3l-2.5 2.5-2.4-.6-.6-2.4z"/>'),
   };
@@ -626,12 +678,13 @@
     loop  :{label:'Loop',         sub:'Iterate',        icon:ICONS.loop,   color:'#4645ab'},
     switch:{label:'Switch',       sub:'Branch',         icon:ICONS.switch, color:'#c64a67'},
     split :{label:'Conditional Split', sub:'Split a list',  icon:ICONS.split,  color:'#a8483a'},
+    merge :{label:'Merge',        sub:'Join branches',  icon:ICONS.merge,  color:'#2b7a78'},
     filter:{label:'Filter',       sub:'Filter a list',  icon:ICONS.filter, color:'#7a5195'},
     tool  :{label:'Tool',         sub:'MCP tool',       icon:ICONS.tool,   color:'#666e75'},
   };
-  const PALETTE = ['http','agent','setvar','filter','loop','switch','split','tool','end'];   // a workflow can contain several End nodes
+  const PALETTE = ['http','agent','setvar','filter','loop','switch','split','merge','tool','end'];   // a workflow can contain several End nodes
   // nodeType trong JSON (nodeCode = "workflow." + nodeType)
-  const NODE_TYPE = {start:'start', end:'end', http:'http', agent:'agent', setvar:'set_variable', loop:'loop', switch:'switch', split:'conditional_split', filter:'filter', tool:'mcp_tool'};
+  const NODE_TYPE = {start:'start', end:'end', http:'http', agent:'agent', setvar:'set_variable', loop:'loop', switch:'switch', split:'conditional_split', merge:'merge', filter:'filter', tool:'mcp_tool'};
   for(const k in TYPES) TYPES[k].nt = NODE_TYPE[k];
 
   /* ===================== State ===================== */
@@ -666,8 +719,8 @@
   function portPos(n,side,port){
     const x = side==='in' ? n.x : n.x+widthOf(n);
     if(n.type==='loop' && side!=='in') return {x, y:n.y+(side==='loop' ? NODE_H-18 : 18)};
-    if(hasCases(n) && side==='out'){      // several output dots, stacked vertically and centered on the node height
-      const sl=switchSlots(n); let i=sl.indexOf(port); if(i<0) i=sl.length-1;
+    if((hasCases(n) && side==='out') || (hasInputs(n) && side==='in')){      // several dots, stacked vertically and centered on the node height
+      const sl=side==='in' ? inputSlots(n) : switchSlots(n); let i=sl.indexOf(port); if(i<0) i=sl.length-1;
       return {x, y:n.y+sizeOf(n).h/2+(i-(sl.length-1)/2)*PORT_STEP};
     }
     return {x, y:n.y+sizeOf(n).h/2};
@@ -675,11 +728,11 @@
   const inBody=(l,c)=>!!l && l.type==='loop' && !!c && l.meta.bodyNodeIds.includes(c.id);
   /** Both ends of an edge. Loop → child node: leaves from the "body" port. Child node → Loop: return path (ret) into the Loop input. */
   function edgeEnds(s,d,e){
-    let a=portPos(s,'out',e&&e.port), b=portPos(d,'in'), ret=false, flip=false;
+    let a=portPos(s,'out',e&&e.port), b=portPos(d,'in',e&&e.inPort), ret=false, flip=false;
     if(inBody(s,d)) a=portPos(s,'loop');
     if(inBody(d,s)) ret=true;
     // The target does not have to be on the right: the side is picked automatically. If the target is left of the source, go from the source's left edge to the target's right edge.
-    const fixedSide=n=>n.type==='loop' || hasCases(n);          // Loop / Switch / Conditional Split have fixed dots on the right
+    const fixedSide=n=>n.type==='loop' || hasCases(n) || hasInputs(n);          // Loop / Switch / Conditional Split have fixed dots on the right, Merge on the left
     if(!ret && !inBody(s,d) && !fixedSide(s) && !fixedSide(d)){
       const fa={x:s.x, y:a.y}, fb={x:d.x+widthOf(d), y:b.y};
       if(fa.x-fb.x > b.x-a.x){ a=fa; b=fb; flip=true; }
@@ -917,7 +970,7 @@
         '<div class="port out" data-side="out" title="completed — continues here after the loop finishes"></div><span class="plabel pl-done">completed</span>' +
         '<div class="port loopout" data-side="loop" title="body — connect to the node that runs on every iteration"></div><span class="plabel pl-loop">body</span>';
     } else el.innerHTML =
-      (n.type!=='start' ? '<div class="port in" data-side="in"></div>' : '') +
+      (n.type!=='start' && !hasInputs(n) ? '<div class="port in" data-side="in"></div>' : '') +      // Merge: input dots are built dynamically (syncInputs)
       `<div class="ic">${cfg.icon}</div>` +
       `<div class="lbl"><b></b><small>${cfg.sub}</small></div>` +
       (n.type!=='start' ? '<button class="del" title="Delete node">×</button>' : '') +
@@ -927,6 +980,7 @@
     els.set(n.id,el);
     placeNode(n);
     if(hasCases(n)) syncSwitch(n);
+    if(hasInputs(n)) syncInputs(n);
   }
   function placeNode(n){ const el=els.get(n.id); el.style.left=n.x+'px'; el.style.top=n.y+'px'; }
 
@@ -962,6 +1016,7 @@
     c.name=n.name+' (copy)';
     c.meta=JSON.parse(JSON.stringify(n.meta));
     if(c.type==='loop') c.meta.bodyNodeIds=[];          // the nodes in the loop body are not copied along
+    if(hasInputs(c)) c.meta.inputs=[];                  // branches belong to edges, which are not copied
     els.get(c.id).querySelector('b').textContent=c.name;
     select({kind:'node',id:c.id},'keep'); renderPanel(true); save();
     toast(`Duplicated "${n.name}"`,'ok');
@@ -971,6 +1026,7 @@
   function removeNode(id){
     const n=byId(id); if(!n||n.type==='start') return;
     const sws=[...new Set(state.edges.filter(e=>e.to===id).map(e=>byId(e.from)).filter(hasCases))];
+    state.edges.filter(e=>e.from===id).forEach(releaseInput);
     state.nodes=state.nodes.filter(x=>x.id!==id);
     state.edges=state.edges.filter(e=>e.from!==id&&e.to!==id);
     sws.forEach(trimCases);
@@ -990,7 +1046,7 @@
     if(!s||!d) return 'Node does not exist';
     if(s.type==='end')  return 'End has no output';
     if(d.type==='start')return 'Start has no input';
-    if(state.edges.some(e=>e.from===srcId&&e.to===dstId)) return 'These two nodes are already connected';
+    if(state.edges.some(e=>e.from===srcId&&e.to===dstId) && !(hasInputs(d) && hasCases(s))) return 'These two nodes are already connected';      // several outputs of one Switch / Conditional Split may go into the same Merge
     const pair = inBody(s,d) || inBody(d,s);      // Loop ↔ child node: both directions are allowed
     if(!pair && state.edges.some(e=>e.from===dstId&&e.to===srcId)) return 'An edge in the opposite direction already exists';
     if(s.type==='loop' && !inBody(d,s)){            // each Loop output connects to only 1 node: body (to the first child node) · completed (to the next node)
@@ -1015,6 +1071,29 @@
       let p=0; for(const e of own) if(e.port!=='default' && !Number.isInteger(e.port)){ while(taken.has(p)) p++; e.port=p; taken.add(p); }
       ensureCases(n);
     }
+    for(const n of state.nodes){      // the same for the input dots of a Merge
+      const own=state.edges.filter(e=>e.to===n.id);
+      if(!hasInputs(n)){ own.forEach(e=>{ delete e.inPort; }); continue; }
+      const taken=new Set(), room=n.meta.inputs.length+own.length;
+      for(const e of own) if(Number.isInteger(e.inPort) && e.inPort<room && !taken.has(e.inPort)) taken.add(e.inPort); else delete e.inPort;
+      for(const e of own) if(!Number.isInteger(e.inPort)) e.inPort=nextInput(n);
+      ensureInputs(n);
+    }
+  }
+  /** Rebuild the input dots of a Merge: one per branch with its name + 1 empty dot. */
+  function syncInputs(n){
+    const el=els.get(n.id); if(!el) return;
+    const sl=inputSlots(n), nameOf=i=>n.meta.inputs[i] ? n.meta.inputs[i].alias.trim() : null;
+    const sig=JSON.stringify(sl.map(i=>[!!inEdge(n,i),nameOf(i)]));
+    if(el._sig===sig) return; el._sig=sig;
+    el.querySelectorAll('.port.in,.plabel').forEach(x=>x.remove());
+    const hgt=sizeOf(n).h; el.style.height=hgt+'px';
+    sl.forEach(i=>{
+      const used=!!inEdge(n,i), nm=nameOf(i), top=hgt/2+(i-(sl.length-1)/2)*PORT_STEP;
+      el.append(h('div',{class:'port in '+(used?'used':'free'),'data-side':'in','data-port':i,style:`top:${top}px`,
+        title:nm==null ? 'Connect a node here to add a branch' : `Branch ${i+1}${nm?` "${nm}"`:''} — ${used?'connected':'not connected, drag from this dot to connect a node'}`}));
+      if(nm!=null) el.append(h('div',{class:'plabel pl-in'+(nm&&used?'':' empty'),style:`top:${top-14}px`},nm||'⚠ no name'));
+    });
   }
   /** Rebuild the Switch output dots: one per edge + 1 empty dot; the node grows taller as dots are added. */
   function syncSwitch(n){
@@ -1065,7 +1144,7 @@
   function renderEdges(){
     gEdges.textContent=''; showSeg(null);
     queueMicrotask(()=>{ try{ refreshScopes(); }catch(e){} });
-    state.nodes.forEach(n=>{ if(hasCases(n)) syncSwitch(n); });
+    state.nodes.forEach(n=>{ if(hasCases(n)) syncSwitch(n); else if(hasInputs(n)) syncInputs(n); });
     handles=null;
     const isSel=e=>!!selected && selected.kind==='edge' && selected.id===e.id;
     for(const e of [...state.edges.filter(e=>!isSel(e)),...state.edges.filter(isSel)]){      // the selected edge is drawn last, so it wins where edges overlap
@@ -1324,7 +1403,8 @@
   }
 
   function removeEdge(id){
-    const src=byId((state.edges.find(e=>e.id===id)||{}).from);
+    const old=state.edges.find(e=>e.id===id), src=byId((old||{}).from);
+    if(old) releaseInput(old);
     state.edges=state.edges.filter(e=>e.id!==id);
     if(hasCases(src)) trimCases(src);
     if(selected&&selected.id===id) selected=null;
@@ -1356,6 +1436,10 @@
       const side=port.dataset.side;       // 'in' | 'out' (done) | 'loop'
       if(hasCases(node) && side==='out' && port.classList.contains('used')){   // each dot connects to only 1 node
         toast(port.dataset.port==='default' ? 'The default output is already connected to a node.' : 'This output is already connected to a node.\nDrag from the empty dot below to add another.','err');
+        select({kind:'node',id:node.id},'hide'); ev.preventDefault(); return;
+      }
+      if(hasInputs(node) && side==='in' && port.classList.contains('used')){
+        toast('This input is already connected to a node.\nDrag from the empty dot to add another branch.','err');
         select({kind:'node',id:node.id},'hide'); ev.preventDefault(); return;
       }
       const pnum=port.dataset.port==='default' ? 'default' : port.dataset.port!=null ? Number(port.dataset.port) : undefined;
@@ -1445,11 +1529,18 @@
     preview.classList.toggle('bad',bad);
   }
 
-  /** What a drop at the pointer would connect: {over, s, d, side, port, err, same}, or null when it is not over another node. */
+  /** Merge: the input dot a drop at the pointer connects to. Exactly the dot under the pointer when it is free, otherwise the next free one. */
+  function inPortAt(ev,d){
+    const n=byId(d), re=conn.re; if(!hasInputs(n)) return undefined;
+    if(conn.side==='in') return re ? re.inPort : conn.port;
+    const pe=document.elementFromPoint(ev.clientX,ev.clientY)?.closest('.port.in'), i=pe && pe.closest('.node').dataset.id===d ? Number(pe.dataset.port) : NaN;
+    return Number.isInteger(i) && !inEdge(n,i) ? i : re && re.to===d ? re.inPort : nextInput(n);
+  }
+  /** What a drop at the pointer would connect: {over, s, d, side, port, inPort, err, same}, or null when it is not over another node. */
   function dropAt(ev){
     const over=nodeUnder(ev); if(!over || over===conn.from) return null;
-    const [s,d]=orient(over), re=conn.re;
-    if(!re) return {over,s,d,side:conn.side,port:conn.port,err:connectError(s,d)};
+    const [s,d]=orient(over), re=conn.re, inPort=inPortAt(ev,d);
+    if(!re) return {over,s,d,side:conn.side,port:conn.port,inPort,err:connectError(s,d)};
     // moving an end of an existing edge: same rules, checked as if that edge were not there
     let side=conn.side, port=conn.port;
     if(conn.side==='in'){                      // the start of the edge moves: use the exact output dot under the pointer, if any
@@ -1463,8 +1554,8 @@
       if(hasCases(byId(s)) && port!=null && state.edges.some(e=>e.from===s && e.port===port)) err='This output is already connected to a node';
       err=err || connectError(s,d,side);
     } finally{ state.edges=all; }
-    const same = s===re.from && d===re.to && port===re.port && (byId(s).type!=='loop' || side===(inBody(byId(s),byId(d))?'loop':'out'));
-    return {over,s,d,side,port,err:same?null:err,same};
+    const same = s===re.from && d===re.to && port===re.port && inPort===re.inPort && (byId(s).type!=='loop' || side===(inBody(byId(s),byId(d))?'loop':'out'));
+    return {over,s,d,side,port,inPort,err:same?null:err,same};
   }
 
   /** Dragging from the "body" port to a regular node inside the frame → that node becomes part of the body (recorded on drop). */
@@ -1492,17 +1583,24 @@
     else if(drop && !drop.same){
       const {s,d}=drop, sn=byId(s), dn=byId(d);
       const at=re ? state.edges.indexOf(re) : state.edges.length;
+      if(re && re.to!==d) releaseInput(re);
       if(re) state.edges.splice(at,1);
       if(drop.side==='loop' && sn.type==='loop' && !inBody(sn,dn)) sn.meta.bodyNodeIds=[...sn.meta.bodyNodeIds,d];   // connecting from the body port: the target becomes a child node
       let id=re && !/^edge-/.test(re.id) ? re.id : `edge-${s}-${d}`; while(state.edges.some(e=>e.id===id)) id+='-2';
       const edge={id, from:s, to:d};
       if(hasCases(sn)) edge.port = drop.side!=='in' && conn.from===s && conn.port!=null ? conn.port : re && drop.port!=null ? drop.port : nextPort(sn);   // the output dot this edge starts from
+      if(hasInputs(dn)) edge.inPort=drop.inPort;
       if(re){
         if(re.style) edge.style=re.style;
         if(re.from===s && re.to===d) for(const k of ['points','route']) if(re[k]) edge[k]=re[k];      // only the output dot changed: keep the bends; a new node gets the automatic path
       }
       state.edges.splice(at,0,edge);
       if(hasCases(sn)) ensureCases(sn);      // dragged to a new node → a new case is added automatically (the user fills in label + value)
+      if(hasInputs(dn)){
+        const ins=dn.meta.inputs, i=edge.inPort, was=re && re.to===d ? re.inPort : i;
+        if(i!==was){ while(ins.length<=i) ins.push({alias:''}); [ins[i],ins[was]]=[ins[was],ins[i]]; if(!ins[was].alias.trim()) cutInput(dn,was); }      // moved to another dot of the same Merge: the name moves along
+        ensureInputs(dn);
+      }
       // chained from a node in the loop body to a regular node → the target joins the body too (multi-node body)
       const sl=loopOf(sn);
       if(sl && dn.type!=='loop' && !TYPES[dn.type].fixed && !loopOf(dn)) sl.meta.bodyNodeIds=[...sl.meta.bodyNodeIds,d];
@@ -1852,6 +1950,35 @@
     if(lc(name.split('.')[0])===lc(FIRST_ITEM)) out.push(`outputVariable "${name}" collides with ${FIRST_ITEM}, the key that holds the first item of the branch — choose another name for the list`);
     return out;
   }
+  /* Merge: waits for every branch that runs and puts the output of each one under its own name: context.<alias>. */
+  const isReturn=e=>inBody(byId(e.to),byId(e.from));      // the edge that closes a loop
+  /** All nodes that run before edge x into Merge n. n itself is only in the set when the branch starts after the Merge. */
+  function branchNodes(n,x){
+    const seen=new Set([x.from]), q=[x.from];
+    while(q.length){ const c=q.shift(); if(c===n.id) continue; for(const e of state.edges) if(e.to===c && !isReturn(e) && !seen.has(e.from)){ seen.add(e.from); q.push(e.from); } }
+    return seen;
+  }
+  /** Can the branch of edge x be skipped in a run in which the Merge does run? Yes when it needs an output of a Switch / Conditional Split that another branch does not need. */
+  function maySkip(n,x){
+    const ins=state.edges.filter(e=>e.to===n.id).map(e=>({e,nodes:branchNodes(n,e)})), me=ins.find(i=>i.e===x);
+    const portsTo=(s,i)=>state.edges.filter(o=>o.from===s.id && (o===i.e || i.nodes.has(o.to))).map(o=>o.port);
+    return [...me.nodes].map(byId).filter(hasCases).some(s=>{ const mine=portsTo(s,me); return ins.some(i=>{ const p=portsTo(s,i); return i!==me && !(p.length && p.every(k=>mine.includes(k))); }); });
+  }
+  const BRANCH_RE=/^[A-Za-z_][A-Za-z0-9_-]*$/;      // no dot: context.a.b would be field b of branch a
+  /** Merge: messages for the branches and their names */
+  function mergeIssues(n){
+    const out=[], ins=n.meta.inputs, seen=new Set(), k=ins.filter((x,i)=>inEdge(n,i)).length;
+    if(k<2) out.push(`${k ? 'only 1 branch is' : 'no branch is'} connected — connect at least 2 nodes to the Merge`);
+    ins.forEach((x,i)=>{
+      const a=x.alias.trim(), e=inEdge(n,i), who=`branch ${i+1}${a ? ` "${a}"` : ''}`;
+      if(!a) out.push(`${who} has no name`);
+      else if(!BRANCH_RE.test(x.alias)) out.push(`${who}: the name is not valid (letters without accents, digits, _ - ; must not start with a digit)`);
+      if(a && seen.has(lc(a))) out.push(`the name "${a}" is used by two branches — one result would overwrite the other`); seen.add(lc(a));
+      if(!e) out.push(`${who} is not connected — connect a node to its dot, or remove it`);
+      else if(branchNodes(n,e).has(n.id)) out.push(`${who} starts after this Merge, so the Merge would wait for itself`);
+    });
+    return out;
+  }
   /** Typed value for the JSON: "true"/"false"/numbers become real booleans/numbers; wrap in double quotes to keep text ("123"). */
   function conditionValueOut(c){
     const typed=v=>{ const t=String(v).trim(); if(/^".*"$/.test(t) && t.length>=2){ try{ return JSON.parse(t); }catch(e){ return t.slice(1,-1); } } return coerce(t); };
@@ -1917,6 +2044,7 @@
       case 'setvar': return {mappings:[], globalOutputs:[]};   // rows: see newMapping()
       case 'switch': return {expressionPath:'', cases:[], defaultCase:''};
       case 'split' : return {collectionPath:'$.data', itemAlias:'item', aliasPaths:true, cases:[], outputVariable:'items'};
+      case 'merge' : return {inputs:[]};       // [{alias}] ↔ the edge into input dot i
       case 'filter': return {collectionPath:'$.data', itemAlias:'item', aliasPaths:true, matchMode:'all', conditions:[], limit:'', outputVariable:'filteredItems'};
       default      : return {};
     }
@@ -2065,6 +2193,7 @@
    *  context — the output of the node right BEFORE the current one (default scope; replaced after every node, never accumulated).
    *            A Switch is the exception: it passes the context it received on unchanged and adds one key, matchedCase {label, value, isDefault}.
    *            Conditional Split gives each branch its own context: only the items of that branch.
+   *            Merge joins branches: context.<alias> = the output of that branch, null when it did not run.
    *  JSONPath is only path syntax. Loop passes the current item / index through context; the itemAlias of Filter / Conditional Split is no separate scope (it exists only in their conditions: item.status). */
   const GLOBAL_OUT_TYPES=['http','setvar'];     // nodes known to accept globalOutputs (HTTP, Set Variable)
   const RESERVED_GLOBAL=['executionId'];
@@ -2108,6 +2237,7 @@
     if(q.type==='agent') return {from:q, keys:['text'], closed:true};      // no outputSchema: the output is only { text }
     if(q.type==='filter') return {from:q, keys:[...new Set([q.meta.outputVariable.trim(), FIRST_ITEM])].filter(Boolean), closed:false};
     if(q.type==='split') return {from:q, keys:[...new Set([q.meta.outputVariable.trim(), FIRST_ITEM])].filter(Boolean), closed:!!q.meta.outputVariable.trim()};      // exactly these two keys
+    if(hasInputs(q)) return {from:q, keys:q.meta.inputs.map(x=>x.alias.trim()).filter(Boolean), closed:q.meta.inputs.every(x=>x.alias.trim())};      // exactly the branch names
     return {from:q, keys:[], closed:false};
   }
   /** global./input./context. references in a text: path form (global.x) and placeholder form ({{global:x}}) */
@@ -2158,10 +2288,11 @@
     }
     return out;
   }
-  /** all problems that Validate reports (Set Variable rows + Filter limit / outputVariable + Conditional Split cases + Agent promptPaths, filePaths and outputSchema + references + globalOutputs) */
+  /** all problems that Validate reports (Set Variable rows + Filter limit / outputVariable + Conditional Split cases + Merge branches + Agent promptPaths, filePaths and outputSchema + references + globalOutputs) */
   const allIssues=()=>[...state.nodes.filter(n=>n.type==='setvar').flatMap(n=>mappingIssues(n).map(msg=>({n,msg}))),
     ...state.nodes.filter(n=>n.type==='filter').flatMap(n=>filterIssues(n).map(msg=>({n,msg}))),
     ...state.nodes.filter(n=>n.type==='split').flatMap(n=>splitIssues(n).map(msg=>({n,msg}))),
+    ...state.nodes.filter(hasInputs).flatMap(n=>mergeIssues(n).map(msg=>({n,msg}))),
     ...state.nodes.filter(n=>n.type==='agent').flatMap(n=>[...pathRowIssues(n,'promptPaths'), ...filePathIssues(n), ...(n.meta.outputSchemaOn?schemaIssues(n.meta.outputSchema):[])].map(msg=>({n,msg}))), ...scopeIssues()];
   /* ---------- Scope visualisation (UI only — never part of the exported / imported JSON) ---------- */
   const litType=v=>{ const t=typedConstant(v); return t===null ? 'null' : Array.isArray(t) ? 'array' : typeof t==='object' ? 'object' : typeof t==='number' ? (Number.isInteger(t)?'integer':'number') : typeof t; };
@@ -2200,6 +2331,16 @@
     return {fields:o.fields.map(f=>f.name===FIRST_ITEM ? {...f, type:kinds(f.type)} : f),
       note:`only the items of ${branch.length ? `branch: ${branch.join(' or ')}` : 'this branch'} + ${FIRST_ITEM} (a branch without items is skipped)`};
   }
+  /** Merge: one field per branch, holding what the last node of that branch put out */
+  function mergeOutput(q,seen){
+    const fields=q.meta.inputs.flatMap((x,i)=>{
+      const e=inEdge(q,i), s=e && byId(e.from); if(!s || !x.alias.trim()) return [];
+      const o=seen.includes(q) ? {fields:[]} : outputOf(s,q,[...seen,q]), skip=maySkip(q,e), known=!unknownIn({from:s,...o}) && s.type!=='start', lab=edgeLabel(e)?.text;
+      return [{name:x.alias.trim(), type:(known ? 'object' : 'any')+(skip ? ' | null' : ''), children:o.fields,
+        note:`output of "${s.name}"${lab && lab!==x.alias.trim() ? ` (${lab})` : ''}${known ? '' : ' — fields are not known'}${skip ? ' · null when this branch did not run' : ''}`}];
+    });
+    return {fields, unknown:null, note:fields.length ? 'one field per branch, under the name of the branch' : 'no branch is connected yet'};
+  }
   /** What node q puts into the context of the node after it (n = that next node): {fields:[{name,type,required?,children}], note, unknown? (see unknownIn)} */
   function outputOf(q,n,seen=[]){
     switch(q.type){
@@ -2209,6 +2350,7 @@
       case 'setvar': return {fields:q.meta.mappings.filter(r=>r.targetField.trim()).map(r=>({name:r.targetField.trim(), type:r.source==='literal'?litType(r.literal):'from '+(r.sourcePath.trim()||'?'), children:[]})), note:'result of the mappings'};
       case 'filter': return filterOutput(q,seen);
       case 'split' : return splitOutput(q,n,seen);
+      case 'merge' : return mergeOutput(q,seen);
       case 'loop'  : return inBody(q,n)
         ? {fields:[{name:q.meta.itemAlias.trim()||'currentItem', type:'item', children:[]},{name:q.meta.indexAlias.trim()||'currentIndex', type:'integer', children:[]}], note:'entry of the loop body (+ accumulator when configured)'}
         : {fields:[{name:'results', type:'array', children:[]}], note:'after the loop (+ accumulator for Reduce / DoUntil)'};
@@ -2264,12 +2406,12 @@
     const flat=(fs,pre)=>fs.flatMap(f=>[{scope:'',path:pre+f.name,type:f.type,from:'field of each element'}, ...(f.type==='array' ? [] : flat(f.children||[],pre+f.name+'.'))]);
     return [{scope:'',path:a,type:list?.item||'',from:'the item itself'}, ...(list ? flat(list.children,a+'.') : [])];
   }
-  /** Outline the nodes the clicked node reads from: blue = context source (previous node, and through a Switch the node before it), orange dashed = nodes that export globals */
+  /** Outline the nodes the clicked node reads from: blue = context source (previous node, and through a Switch or Merge the nodes before it), orange dashed = nodes that export globals */
   function markScopes(n){
     els.forEach(el=>el.classList.remove('ctx-src','glob-src'));
     if(!n || n.type==='start' || n.type==='end') return;
     const prev=new Set(prevOf(n).map(q=>q.id));
-    prev.forEach(id=>{ const q=byId(id); if(q.type==='switch') prevOf(q).forEach(p=>p.id!==n.id && prev.add(p.id)); });      // a Set also visits what is added on the way
+    prev.forEach(id=>{ const q=byId(id); if(q.type==='switch' || hasInputs(q)) prevOf(q).forEach(p=>p.id!==n.id && prev.add(p.id)); });      // a Set also visits what is added on the way
     prev.forEach(id=>els.get(id)&&els.get(id).classList.add('ctx-src'));
     ancestorsOf(n).filter(a=>(a.meta.globalOutputs||[]).some(o=>o.name.trim()) && !prev.has(a.id)).forEach(a=>els.get(a.id)&&els.get(a.id).classList.add('glob-src'));
   }
@@ -2277,7 +2419,7 @@
   const scpRow=(path,type,note,color,indent=0)=>h('div',{class:'scp-row',title:'Click to copy '+path,style:`--k:${color};margin-left:${indent*14}px`,onclick:()=>copyPath(path)},
     h('code',{},path), type?h('small',{class:'scp-type'},type):null, note?h('small',{},note):null);
   function treeRows(fields,prefix,indent,color){
-    return fields.flatMap(f=>[scpRow(prefix+f.name, f.type+(f.required?' · required':''), '', color, indent), ...treeRows(f.hideChildren ? [] : f.children||[],prefix+f.name+'.',indent+1,color)]);
+    return fields.flatMap(f=>[scpRow(prefix+f.name, f.type+(f.required?' · required':''), f.note||'', color, indent), ...treeRows(f.hideChildren ? [] : f.children||[],prefix+f.name+'.',indent+1,color)]);
   }
   /** "Data scopes" section of the node panel: global variables that exist at this node + the context from the node(s) before it */
   function scopeSection(n){
@@ -2290,13 +2432,14 @@
     markScopes(n);
   }
   function fillScopes(d,n){
-    const info=scopeInfo(n), G='#b45309', C='#2563eb';
-    d.append(h('summary',{},'Data scopes — what this node can read'),
+    const info=scopeInfo(n), G='#b45309', C='#2563eb', mg=hasInputs(n);      // a Merge reads nothing itself: show its result, as the next node sees it
+    if(mg) info.ctx=[{from:n, ...outputOf(n,null)}];
+    d.append(h('summary',{},mg ? 'Data scopes — what the next node can read' : 'Data scopes — what this node can read'),
       h('small',{class:'note'},'UI help only — not part of the exported / imported JSON. Click a row to copy its path. The blue / orange outlines on the canvas show where the data comes from.'),
       h('div',{class:'scp-head'},h('span',{class:'scp-badge',style:`background:${G}`},'global'),h('span',{},'shared for the whole run · input.x = global.x')),
       ...info.globals.map(g=>scpRow('global.'+g.name,g.type,g.from,G)),
       h('div',{class:'scp-head'},h('span',{class:'scp-badge',style:`background:${C}`},'context'),
-        h('span',{},info.ctx.length>1 ? `output of the previous node (${info.ctx.length} nodes lead here — it depends on which one ran)` : 'output of the previous node')),
+        h('span',{},mg ? 'output of this Merge' : info.ctx.length>1 ? `output of the previous node (${info.ctx.length} nodes lead here — it depends on which one ran)` : 'output of the previous node')),
       ...(info.ctx.length ? info.ctx.flatMap(c=>[
           h('div',{class:'note',style:'margin:4px 0 2px'},h('b',{},c.from.name),` · ${TYPES[c.from.type].label} — ${c.note}`),
           ...treeRows(c.fields,'context.',0,C)])
@@ -2353,6 +2496,9 @@
         md={collectionPath:m.collectionPath, itemAlias:m.itemAlias,
             cases:m.cases.map(c=>({label:c.label, matchMode:c.matchMode, conditions:conditionsOut(c.conditions)})), outputVariable:m.outputVariable};
         break;
+      case 'merge':
+        md={inputs:m.inputs.map(x=>({alias:x.alias}))};
+        break;
       case 'switch':
         md={expressionPath:m.expressionPath, cases:m.cases.map(c=>({label:c.label,value:c.value}))};
         if(m.defaultCase) md.defaultCase=m.defaultCase;
@@ -2401,6 +2547,8 @@
       case 'split':
         Object.assign(d,{collectionPath:md.collectionPath??d.collectionPath, itemAlias:md.itemAlias||d.itemAlias, outputVariable:md.outputVariable??d.outputVariable,
           cases:(Array.isArray(md.cases)?md.cases:[]).map(c=>({label:String(c?.label??''), matchMode:matchModeIn(c?.matchMode), conditions:conditionsIn(c?.conditions,aliasOf(md))}))}); break;
+      case 'merge':
+        d.inputs=(Array.isArray(md.inputs)?md.inputs:[]).map(x=>({alias:String((typeof x==='string' ? x : x?.alias)??'')})); break;
       case 'switch':
         Object.assign(d,{expressionPath:md.expressionPath||'', cases:(md.cases||[]).map(c=>({label:c.label||'',value:String(c.value??'')})), defaultCase:md.defaultCase||''}); break;
     }
@@ -2408,12 +2556,12 @@
     return d;
   }
 
-  /** SourceHandle / TargetHandle of an edge. Loop: body (into the loop body) · completed (out of the loop) · continue (child node back to the Loop). Switch / Conditional Split: output-N, or "default" for the fixed default dot. */
+  /** SourceHandle / TargetHandle of an edge. Loop: body (into the loop body) · completed (out of the loop) · continue (child node back to the Loop). Switch / Conditional Split: output-N, or "default" for the fixed default dot. Merge: TargetHandle input-N. */
   function edgeHandles(e){
-    const s=byId(e.from), d=byId(e.to);
-    if(s && s.type==='loop') return {src: inBody(s,d)?'body':'completed', tgt:null};
+    const s=byId(e.from), d=byId(e.to), tgt=hasInputs(d) && Number.isInteger(e.inPort) ? 'input-'+e.inPort : null;
+    if(s && s.type==='loop') return {src: inBody(s,d)?'body':'completed', tgt};
     if(d && d.type==='loop' && inBody(d,s)) return {src:null, tgt:'continue'};
-    return {src: e.port==='default' ? 'default' : Number.isInteger(e.port) ? 'output-'+e.port : null, tgt:null};
+    return {src: e.port==='default' ? 'default' : Number.isInteger(e.port) ? 'output-'+e.port : null, tgt};
   }
 
   /** Optional "Appearance" of an edge in the JSON (display only, see docs/edge-appearance.md). null = nothing was adjusted, the key is left out.
@@ -2485,12 +2633,14 @@
     const looks=[];      // [edge, Appearance] — applied once ports and loop bodies are known
     for(const e of def.edges||[]){
       const from=e.SourceNodeId??e.sourceNodeId, to=e.TargetNodeId??e.targetNodeId;
-      if(byId(from)&&byId(to)&&!state.edges.some(x=>x.from===from&&x.to===to)){
+      const sh=String(e.SourceHandle??e.sourceHandle??''), th=String(e.TargetHandle??e.targetHandle??'').toLowerCase(), hm=/(\d+)$/.exec(sh);
+      const port=hasCases(byId(from)) && sh.toLowerCase()==='default' ? 'default' : hm ? Number(hm[1]) : undefined;
+      const several=hasInputs(byId(to)) && hasCases(byId(from));      // several outputs of one node may go into the same Merge
+      if(byId(from)&&byId(to)&&!state.edges.some(x=>x.from===from&&x.to===to&&!(several&&x.port!==port))){
         const edge={id:e.EdgeId??e.edgeId??`edge-${from}-${to}`, from, to};
-        const sh=String(e.SourceHandle??e.sourceHandle??''), th=String(e.TargetHandle??e.targetHandle??'').toLowerCase();
-        const hm=/(\d+)$/.exec(sh);
-        if(hasCases(byId(from)) && sh.toLowerCase()==='default') edge.port='default';
-        else if(hm) edge.port=Number(hm[1]);
+        if(several) for(const id0=edge.id, k={n:2}; state.edges.some(x=>x.id===edge.id); k.n++) edge.id=`${id0}-${k.n}`;
+        if(port!==undefined) edge.port=port;
+        const im=/^input-(\d+)$/.exec(th); if(im && hasInputs(byId(to))) edge.inPort=Number(im[1]);
         // Loop: SourceHandle "body" / TargetHandle "continue" tell us which nodes belong to the loop body
         const fn=byId(from), tn=byId(to);
         if(fn.type==='loop' && sh.toLowerCase()==='body' && !fn.meta.bodyNodeIds.includes(to)) fn.meta.bodyNodeIds.push(to);
@@ -2575,9 +2725,9 @@
     box.textContent=''; const b=schemaIssuesBox(schemaIssues(n.meta.outputSchema)); if(b) box.append(b);
   }
   function refreshFilterIssues(n,box=$('#fltIssues'),outBox=$('#fltOutIssues')){
-    if(n.type!=='filter' && n.type!=='split') return;
+    if(n.type!=='filter' && n.type!=='split' && !hasInputs(n)) return;
     const show=(el,list)=>{ if(!el) return; el.textContent=''; const b=schemaIssuesBox(list); if(b) el.append(b); };
-    show(box, n.type==='split' ? splitIssues(n) : conditionIssues(n));
+    show(box, hasInputs(n) ? mergeIssues(n) : n.type==='split' ? splitIssues(n) : conditionIssues(n));
     if(n.type==='filter') show(outBox, filterOutIssues(n));
   }
   function outputSchemaSec(n){
@@ -2638,6 +2788,7 @@
       state.nodes.forEach(x=>{ if(x!==n && x.type==='loop') x.meta.bodyNodeIds=x.meta.bodyNodeIds.filter(b=>!n.meta.bodyNodeIds.includes(b)); });
     }
     if(hasCases(n)) ensureCases(n);
+    if(hasInputs(n)) ensureInputs(n);      // a branch with an edge cannot be left out
     els.get(n.id).querySelector('b').textContent=n.name || TYPES[n.type].label;
     if(full && j.nodeId && j.nodeId!==n.id) renameNode(n.id,j.nodeId);   // also rebuilds the panel
     else buildPanel(n);
@@ -2746,6 +2897,27 @@
       box.append(h('div',{style:'margin-top:10px;padding:7px 9px;border:1px solid var(--warn);border-radius:8px;background:#fffaf0;font-size:12px'},
         h('b',{},'default'),' — fixed output (SourceHandle "default"), gets the items that match no case',
         h('div',{class:'note'},dt ? [`default → ${dt.name} · `,edgeLink(de)] : 'Not connected: those items go nowhere. To use them, drag from the orange "default" dot at the bottom of the node')));
+    };
+    draw(); return box;
+  }
+  /** Merge: one row per branch = its name ↔ one incoming edge (same index) */
+  function mergeInputsEditor(n){
+    const ins=n.meta.inputs, box=h('div');
+    const draw=()=>{
+      box.textContent='';
+      const move=(i,j)=>{ moveInput(n,i,j); draw(); commit(); };
+      ins.forEach((x,i)=>{
+        const e=inEdge(n,i), src=e && byId(e.from), lab=e && edgeLabel(e), a=tin(x,'alias',{ph:'name of the branch'});
+        a.addEventListener('input',renderEdges);      // the name is shown at the dot
+        const r=h('div',{class:'lrow'},a,
+          h('button',{class:'xbtn mv',title:'Move up',disabled:i===0,onclick:()=>move(i,i-1)},'↑'),
+          h('button',{class:'xbtn mv',title:'Move down',disabled:i===ins.length-1,onclick:()=>move(i,i+1)},'↓'),
+          h('button',{class:'xbtn',title:'Remove branch (and its edge)',onclick:()=>{ const c=inEdge(n,i), s=c && byId(c.from); if(c) state.edges=state.edges.filter(y=>y!==c); cutInput(n,i); if(hasCases(s)) trimCases(s); renderEdges(); draw(); commit(); }},'×'));
+        r.style.gridTemplateColumns='minmax(0,1fr) 26px 26px 26px';
+        box.append(r,h('small',{class:'note',style:'display:block;margin:-2px 0 8px 2px'},
+          src ? [`input-${i} ← ${src.name}${lab ? ` (${lab.text})` : ''} · `,edgeLink(e)] : `input-${i} · not connected to any node`));
+      });
+      if(!ins.length) box.append(h('small',{class:'note'},'No branch yet.'));
     };
     draw(); return box;
   }
@@ -3011,6 +3183,18 @@
             h('small',{class:'note'},'The output also has firstItem: the first item of the branch. A branch without items is skipped, so in a branch that runs the list has at least one item and context.firstItem.id can be read.'),
             h('small',{class:'note'},'A branch gets only these two keys, not the rest of the context. Keep other values with globalOutputs on a node before this one and read them as global.<name>.'),
             h('small',{class:'note'},'New node: the backend has to implement it first (docs/node-conditional-split.md).')]));
+        break; }
+
+      case 'merge': {
+        const issues=h('div',{id:'fltIssues'}); refreshFilterIssues(n,issues);
+        pbody.append(
+          h('p',{class:'note',style:'margin:12px 0 0'},'Waits until every branch that runs has finished, then continues once. A branch that did not run is not waited for. The next node reads the result of each branch under its own name: context.<name>.<field>.'),
+          sec('inputs — branches',[issues,
+            mergeInputsEditor(n),
+            h('small',{class:'note'},'Drag from a node to the Merge to add a branch. Branch i ↔ TargetHandle input-i. The order only changes how the edges are drawn, not the result.'),
+            h('small',{class:'note'},'The next node reads by these names, so after renaming a branch change context.<name> there too; Validate lists the places that no longer fit.'),
+            h('small',{class:'note'},'A branch that did not run gives null: context.<name> exists, but a path inside it such as context.<name>.id does not, and a node that reads a missing path fails.'),
+            h('small',{class:'note'},'New node: the backend has to implement it first (docs/node-merge.md).')]));
         break; }
 
       case 'setvar':
