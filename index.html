@@ -154,6 +154,15 @@
   /* Start = trigger: rounded left end; End: rounded right end */
   .node.t-start{border-radius:32px 14px 14px 32px}
   .node.t-end{border-radius:14px 32px 32px 14px}
+  .node.ctx-src{border-color:#2563eb; box-shadow:0 0 0 4px rgba(37,99,235,.22)}
+  .node.glob-src{border-color:#b45309; border-style:dashed; box-shadow:0 0 0 4px rgba(180,83,9,.16)}
+  .scp-head{display:flex; align-items:center; gap:8px; margin:10px 0 4px; font-size:12px; color:var(--muted)}
+  .scp-badge{color:#fff; font-weight:700; font-size:11px; padding:2px 8px; border-radius:99px}
+  .scp-row{display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 8px; padding:3px 6px; margin:1px 0; border-left:3px solid var(--k); border-radius:4px; cursor:pointer; font-size:12px}
+  .scp-row:hover{background:rgba(120,130,150,.12)}
+  .scp-row code{font-weight:600; word-break:break-all}
+  .scp-row small{color:var(--muted)}
+  .scp-type{background:rgba(120,130,150,.15); border-radius:4px; padding:0 5px}
   .node.warn{border-color:var(--warn); box-shadow:0 0 0 4px rgba(217,119,6,.2)}
   .node .del{
     position:absolute; top:-9px; right:-9px; width:20px; height:20px; padding:0; border-radius:50%;
@@ -831,6 +840,7 @@
 
   function renderEdges(){
     gEdges.textContent='';
+    queueMicrotask(()=>{ try{ refreshScopes(); }catch(e){} });
     state.nodes.forEach(n=>{ if(n.type==='switch') syncSwitch(n); });
     for(const e of state.edges){
       const s=byId(e.from), d=byId(e.to); if(!s||!d) continue;
@@ -1500,17 +1510,75 @@
     const g=[...globalNamesAt(n).keys()].map(k=>'global.'+k), cx=contextAt(n);
     return [...g, ...(cx ? cx.keys.map(k=>'context.'+k) : [])];
   }
-  /** read-only "Data available to this node" section */
+  /* ---------- Scope visualisation (UI only — never part of the exported / imported JSON) ---------- */
+  const litType=v=>{ const t=typedConstant(v); return t===null ? 'null' : Array.isArray(t) ? 'array' : typeof t==='object' ? 'object' : typeof t==='number' ? (Number.isInteger(t)?'integer':'number') : typeof t; };
+  const fieldTree=fs=>(fs||[]).filter(f=>f.name.trim()).map(f=>({name:f.name.trim(), type:f.type, required:!!f.required, children:fieldTree(f.fields)}));
+  /** What node q puts into the context of the node after it (n = that next node): {fields:[{name,type,required?,children}], note} */
+  function outputOf(q,n){
+    switch(q.type){
+      case 'agent' : return {fields:fieldTree(q.meta.outputSchema.fields), note: q.meta.outputSchema.allowAdditionalFields ? 'outputSchema (extra fields allowed)' : 'outputSchema (closed)'};
+      case 'setvar': return {fields:q.meta.mappings.filter(r=>r.targetField.trim()).map(r=>({name:r.targetField.trim(), type:r.source==='literal'?litType(r.literal):'from '+(r.sourcePath.trim()||'?'), children:[]})), note:'result of the mappings'};
+      case 'filter': return {fields:[{name:q.meta.outputVariable.trim()||'(outputVariable)', type:'array', children:[]}], note:'filtered list'};
+      case 'loop'  : return inBody(q,n)
+        ? {fields:[{name:q.meta.itemAlias.trim()||'currentItem', type:'item', children:[]},{name:q.meta.indexAlias.trim()||'currentIndex', type:'integer', children:[]}], note:'entry of the loop body (+ accumulator when configured)'}
+        : {fields:[{name:'results', type:'array', children:[]}], note:'after the loop (+ accumulator for Reduce / DoUntil)'};
+      case 'http'  : return {fields:[], note:`response data taken with responsePath ${q.meta.responsePath||'$'} — fields are not known`};
+      case 'start' : return {fields:[], note:'trigger — read the input through global.*'};
+      default      : return {fields:[], note:'fields are not known'};
+    }
+  }
+  /** Everything node n can read: {globals:[{name,type,from}], ctx:[{from, fields, note}]} */
+  function scopeInfo(n){
+    const st=state.nodes.find(x=>x.type==='start'), globals=new Map();
+    globals.set('executionId',{type:'string', from:'execution'});
+    if(st){
+      st.meta.inputSchema.fields.filter(f=>f.name.trim()).forEach(f=>globals.set(f.name.trim(),{type:f.type, from:'Start input'}));
+      st.meta.inputDefaults.filter(r=>r.key.trim() && !globals.has(r.key.trim())).forEach(r=>globals.set(r.key.trim(),{type:'default', from:'Start inputDefaults'}));
+    }
+    for(const a of ancestorsOf(n)) for(const o of (a.meta.globalOutputs||[])){
+      const nm=o.name.trim(); if(!nm || globals.has(nm)) continue;
+      const src=a.type==='setvar' ? a.meta.mappings.find(r=>r.targetField.trim()===o.sourcePath.trim()) : null;
+      globals.set(nm,{type: src ? (src.source==='literal'?litType(src.literal):'—') : '—', from:`globalOutputs of "${a.name}" ← ${o.sourcePath||'?'}`});
+    }
+    const preds=[...new Set(state.edges.filter(e=>e.to===n.id).map(e=>e.from))].map(byId).filter(Boolean);
+    return {globals:[...globals].map(([name,v])=>({name,...v})), ctx:preds.map(q=>({from:q, ...outputOf(q,n)}))};
+  }
+  /** Outline the nodes the clicked node reads from: blue = context source (previous node), orange dashed = nodes that export globals */
+  function markScopes(n){
+    els.forEach(el=>el.classList.remove('ctx-src','glob-src'));
+    if(!n || n.type==='start' || n.type==='end') return;
+    const prev=new Set(state.edges.filter(e=>e.to===n.id).map(e=>e.from));
+    prev.forEach(id=>els.get(id)&&els.get(id).classList.add('ctx-src'));
+    ancestorsOf(n).filter(a=>(a.meta.globalOutputs||[]).some(o=>o.name.trim()) && !prev.has(a.id)).forEach(a=>els.get(a.id)&&els.get(a.id).classList.add('glob-src'));
+  }
+  function copyPath(t){ copyText(t).then(ok=>toast(ok?`Copied ${t}`:`Select and copy: ${t}`,ok?'ok':'err')); }
+  const scpRow=(path,type,note,color,indent=0)=>h('div',{class:'scp-row',title:'Click to copy '+path,style:`--k:${color};margin-left:${indent*14}px`,onclick:()=>copyPath(path)},
+    h('code',{},path), type?h('small',{class:'scp-type'},type):null, note?h('small',{},note):null);
+  function treeRows(fields,prefix,indent,color){
+    return fields.flatMap(f=>[scpRow(prefix+f.name, f.type+(f.required?' · required':''), '', color, indent), ...treeRows(f.children||[],prefix+f.name+'.',indent+1,color)]);
+  }
+  /** "Data scopes" section of the node panel: global variables that exist at this node + the context from the node(s) before it */
   function scopeSection(n){
-    const gl=globalNamesAt(n), cx=contextAt(n);
-    const line=(t,k)=>h('div',{style:'font-size:12px;margin:2px 0'},h('code',{},t),k?h('span',{class:'note',style:'display:inline;margin-left:6px'},k):null);
-    return sec('Data available here',[
-      h('small',{class:'note'},'Two scopes: global (whole run) and context (output of the node right before). input.x is an alias of global.x.'),
-      h('div',{style:'margin-top:6px;font-weight:600;font-size:12px'},'global'),
-      ...[...gl].map(([k,from])=>line('global.'+k,from)),
-      h('div',{style:'margin-top:8px;font-weight:600;font-size:12px'},'context'),
-      cx ? (cx.keys.length ? cx.keys.map(k=>line('context.'+k,`output of "${cx.from.name}"`)) : h('small',{class:'note'},`output of "${cx.from.name}" (fields not known)`))
-         : h('small',{class:'note'},'previous node unknown (none, or several nodes lead here)')],false);
+    const d=h('details',{id:'scopeSec'}); d.open=true; fillScopes(d,n); return d;
+  }
+  /** rebuild the rows of the section (after edges / nodes changed while the panel is open) */
+  function refreshScopes(){
+    const d=document.getElementById('scopeSec'), n=panel.hidden?null:byId(panelId);
+    if(d && n){ const o=d.open; d.textContent=''; fillScopes(d,n); d.open=o; }
+    markScopes(n);
+  }
+  function fillScopes(d,n){
+    const info=scopeInfo(n), G='#b45309', C='#2563eb';
+    d.append(h('summary',{},'Data scopes — what this node can read'),
+      h('small',{class:'note'},'UI help only — not part of the exported / imported JSON. Click a row to copy its path. The blue / orange outlines on the canvas show where the data comes from.'),
+      h('div',{class:'scp-head'},h('span',{class:'scp-badge',style:`background:${G}`},'global'),h('span',{},'shared for the whole run · input.x = global.x')),
+      ...info.globals.map(g=>scpRow('global.'+g.name,g.type,g.from,G)),
+      h('div',{class:'scp-head'},h('span',{class:'scp-badge',style:`background:${C}`},'context'),
+        h('span',{},info.ctx.length>1 ? `output of the previous node (${info.ctx.length} nodes lead here — it depends on which one ran)` : 'output of the previous node')),
+      ...(info.ctx.length ? info.ctx.flatMap(c=>[
+          h('div',{class:'note',style:'margin:4px 0 2px'},h('b',{},c.from.name),` · ${TYPES[c.from.type].label} — ${c.note}`),
+          ...treeRows(c.fields,'context.',0,C)])
+        : [h('small',{class:'note'},'No node leads here yet, so the context is empty.')]));
   }
   /** globalOutputs editor: copies values of this node's output (context) into global for the nodes after it */
   function globalOutputsSec(m,open){
@@ -1674,15 +1742,16 @@
   const panel=$('#panel'), pbody=$('#panelBody');
   let panelId=null, curNode=null;
 
-  function hidePanel(){ panel.hidden=true; panelId=null; }
+  function hidePanel(){ panel.hidden=true; panelId=null; markScopes(null); }
 
   function renderPanel(force){
     const n = selected && selected.kind==='node' ? byId(selected.id) : null;
-    if(!n){ panel.hidden=true; panelId=null; curNode=null; return; }
+    if(!n){ panel.hidden=true; panelId=null; curNode=null; markScopes(null); return; }
     if(!force && panelId===n.id && !panel.hidden) return;      // clicking the same node again: keep the panel as is and don't lose focus
     const st=pbody.scrollTop, same=panelId===n.id;
     panelId=n.id; panel.hidden=false; buildPanel(n);
     pbody.scrollTop = same ? st : 0;
+    markScopes(n);
   }
 
   function h(tag,attrs={},...kids){
@@ -1771,7 +1840,7 @@
     if(commitHook) return commitHook();
     const n=curNode; if(!n) return;
     els.get(n.id).querySelector('b').textContent = n.name || TYPES[n.type].label;
-    save(); refreshJson(n);
+    save(); refreshJson(n); refreshScopes();
   }
 
   /* --- control builders --- */
@@ -1947,6 +2016,7 @@
         lbl('nodeCode',h('input',{type:'text',value:'workflow.'+cfg.nt,disabled:true})),
         lbl('nodeType',h('input',{type:'text',value:cfg.nt,disabled:true})))
     ]));
+    if(n.type!=='start' && n.type!=='end') pbody.append(scopeSection(n));
 
     switch(n.type){
       case 'start':
@@ -2064,7 +2134,7 @@
         break;
     }
     if(n.type!=='start' && n.type!=='end'){
-      pbody.append(scopeSection(n), h('datalist',{id:'refSuggest'},refSuggestions(n).map(v=>h('option',{value:v}))));
+      pbody.append(h('datalist',{id:'refSuggest'},refSuggestions(n).map(v=>h('option',{value:v}))));
     }
     const jsonEd=h('textarea',{id:'jsonEdit',spellcheck:'false'}), jsonErr=h('div',{id:'jsonErr',class:'note'});
     pbody.append(sec('Node JSON',[

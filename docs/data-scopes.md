@@ -39,3 +39,6 @@ loop body entry        : context = { currentItem, currentIndex, accumulator? }
 * Path inputs suggest `global.*` (Start input, executionId, earlier globalOutputs) and `context.*` (previous node).
 
 Open points: whether `literal` is the real key for constants, and whether other nodes (Agent, Tool, Filter) accept `globalOutputs`.
+
+## Scope viewer in the builder (UI only)
+Clicking a node (except Start / End) shows **"Data scopes — what this node can read"** in its panel: the `global.*` names that exist at that point (executionId, Start input fields and defaults, `globalOutputs` of every earlier node) and the `context.*` fields of the node(s) right before it (Agent `outputSchema`, Set Variable mappings, Filter `outputVariable`, Loop `currentItem` / `currentIndex` or `results`; HTTP / Tool outputs are unknown). Click a row to copy its path. On the canvas the previous node is outlined blue (context source) and nodes that export globals are outlined orange/dashed. This is computed from the graph and is never written to or read from the exported / imported JSON.
