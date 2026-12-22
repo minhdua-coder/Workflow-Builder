@@ -103,6 +103,9 @@
   .eh.end .dot{fill:var(--accent); stroke:#fff}
   .eh:hover .dot{stroke-width:3.5}
   body.connecting .eh{pointer-events:none}
+  /* the part of a stepped / straight edge under the pointer: what a drag would move */
+  #segHi{fill:none; stroke:var(--accent); opacity:.4; stroke-width:calc(7px * var(--ik,1)); stroke-linecap:round; pointer-events:none}
+  body.segdrag, body.segdrag *{cursor:var(--segcur) !important}
   .preview{fill:none; stroke:var(--accent); stroke-width:2.4; stroke-dasharray:7 6; pointer-events:none}
   .preview.bad{stroke:var(--bad)}
   /* conveyor-belt effect: dashoffset decreases → dashes slide along the path direction (source → target) */
@@ -458,6 +461,7 @@
           <marker id="ar-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 z" fill="#b30635"/></marker>
         </defs>
         <g id="gEdges"></g>
+        <path id="segHi" d=""/>
         <path id="preview" class="preview" d=""/>
       </svg>
       <div id="nodes"></div>
@@ -616,7 +620,7 @@
   const els = new Map();              // nodeId -> element
 
   const $ = s => document.querySelector(s);
-  const canvas=$('#canvas'), world=$('#world'), layer=$('#nodes'), gEdges=$('#gEdges'), edgeUi=$('#edgeUi'), edgeBar=$('#edgeBar'), preview=$('#preview');
+  const canvas=$('#canvas'), world=$('#world'), layer=$('#nodes'), gEdges=$('#gEdges'), edgeUi=$('#edgeUi'), segHi=$('#segHi'), edgeBar=$('#edgeBar'), preview=$('#preview');
   const SVGNS='http://www.w3.org/2000/svg';
   const svgEl=(t,a={})=>{const e=document.createElementNS(SVGNS,t);for(const k in a)e.setAttribute(k,a[k]);return e};
 
@@ -692,6 +696,8 @@
    * e.style  = {shape:'curved'|'straight'|'step', line:'dashed', color:'#rrggbb', width}   only what differs from the default
    * e.points = [{t,dx,dy}] points the path passes through, in order: position t (0–1) on the straight line between both ends + an offset.
    *            That way a bend keeps its shape when both nodes move together and follows the nearer node otherwise.
+   * e.route  = stepped shape only: the parts between both ends, in order [x, y, x, … x]: across at the end's own height, down at x, across at y, …
+   *            each as {t,d}, one coordinate tied to the ends (see tie). Set by dragging a part; wins over e.points while the shape is stepped.
    * e.run    = Loop return path only (see returnGeom). */
   const EDGE_SHAPES=['curved','straight','step'], EDGE_W=2.2;
   const toRel=(a,b,x,y)=>{ const vx=b.x-a.x, vy=b.y-a.y, l=vx*vx+vy*vy, t=l ? Math.min(1,Math.max(0,((x-a.x)*vx+(y-a.y)*vy)/l)) : 0;
@@ -737,20 +743,98 @@
     return d;
   }
   const edgeShape=(e,ret)=>{ const s=e.style && e.style.shape; return ret ? (s==='curved'?'curved':'step') : (s||'curved'); };
+  /** One coordinate tied to the ends v0 → v1: near an end (or beyond it) it keeps its distance to that end, in between it keeps its proportion. */
+  const tie=(v0,v1,v)=>{
+    const d=v1-v0, t=Math.abs(d)<1 ? .5 : (v-v0)/d, n0=Math.abs(v-v0), n1=Math.abs(v-v1);
+    return Math.abs(d)>=1 && (t<0 || t>1 || Math.min(n0,n1)<=40) ? (n0<=n1 ? {t:0,d:+(v-v0).toFixed(1)} : {t:1,d:+(v-v1).toFixed(1)}) : {t:+t.toFixed(4),d:Math.abs(d)<1?+(v-v0-d*.5).toFixed(1):0};
+  };
+  const untie=(v0,v1,c)=>v0+(v1-v0)*c.t+c.d;
+  const tieRoute=(a,b,co)=>co.map((v,i)=>i%2 ? tie(a.y,b.y,v) : tie(a.x,b.x,v));
+  /** Route coordinates → every corner, or null when they no longer fit (the nodes changed sides) and the automatic path is used. */
+  function routePts(a,b,dir,co){
+    const n=co.length, G=8; if(!(n%2)) return null;
+    const c=[...co], keep=(v,lo,hi)=>Math.min(hi,Math.max(lo,v));
+    if(n===1){ if((b.x-a.x)*dir<2*G) return null; c[0]=keep(c[0],Math.min(a.x+dir*G,b.x-dir*G),Math.max(a.x+dir*G,b.x-dir*G)); }
+    else{      // always leave a node on its own side
+      c[0]=dir>0 ? Math.max(c[0],a.x+G) : Math.min(c[0],a.x-G);
+      c[n-1]=dir>0 ? Math.min(c[n-1],b.x-G) : Math.max(c[n-1],b.x+G);
+    }
+    const o=[[a.x,a.y],[c[0],a.y]];
+    for(let i=1;i<n;i++) o.push(i%2 ? [c[i-1],c[i]] : [c[i],c[i-1]]);
+    o.push([c[n-1],b.y],[b.x,b.y]);
+    return o;
+  }
+  /** Draggable parts of a drawn stepped path (parts in one line count as one): [{h, p, q, at, move}], at = the coordinate it can be moved along. */
+  function stepSegs(poly){
+    const o=[];
+    for(let i=1;i<poly.length;i++){
+      const p=poly[i-1], q=poly[i], dx=Math.abs(p[0]-q[0]), dy=Math.abs(p[1]-q[1]); if(dx<.5 && dy<.5) continue;
+      const h=dx>=dy, l=o[o.length-1];
+      if(l && l.h===h) l.q=q; else o.push({h,p,q});
+    }
+    o.forEach((g,i)=>{ g.at=g.h?g.p[1]:g.p[0]; const len=Math.abs(g.h?g.q[0]-g.p[0]:g.q[1]-g.p[1]);
+      g.move = i>0 && i<o.length-1 || len>=(o.length===1?44:36); });      // the short pieces at the nodes stay where they are
+    return o;
+  }
+  /** Take out parts that have become one line with their neighbour, so dragging a part back also removes its corners. */
+  function tidyRoute(a,b,co){
+    const c=[...co], same=(p,q)=>Math.abs(p-q)<1;
+    for(let again=true;again;){
+      again=false;
+      for(let i=1;i<c.length;i+=2){
+        if(same(c[i], i===1?a.y:c[i-2])) c.splice(i-1,2);
+        else if(same(c[i], i===c.length-2?b.y:c[i+2]) || same(c[i-1],c[i+1])) c.splice(i,2);
+        else continue;
+        again=true; break;
+      }
+    }
+    return c.length===1 && same(a.y,b.y) ? [] : c;
+  }
+
   /** Everything needed to draw edge e: both ends, the points it passes through (world coordinates) and the path. */
   function edgeGeom(e,s,d){
     const {a,b,ret,flip}=edgeEnds(s,d,e), shape=edgeShape(e,ret);
+    const dir=flip?-1:1, end={x:b.x-2*dir,y:b.y}, base={a,b,ret,flip,shape,dir,rg:null,pts:[]};
+    const corners=shape==='step' && e.route ? routePts(a,b,dir,e.route.map((c,i)=>i%2 ? untie(a.y,b.y,c) : untie(a.x,b.x,c))) : null;
+    const stepped=pts=>{ const poly=tidyPts(pts); poly[poly.length-1]=[end.x,end.y]; return {...base,corners,poly,segs:stepSegs(poly),path:roundedPath(poly,8)}; };
     if(ret){
       const rg=returnGeom(e,s,d,a,b), mx=(rg.xl+rg.xr)/2;
-      const path=shape==='curved' ? `M${a.x},${a.y} C${a.x+70},${a.y} ${rg.xr+50},${rg.yb} ${mx},${rg.yb} C${rg.xl-50},${rg.yb} ${b.x-70},${b.y} ${b.x-2},${b.y}` : roundedPath(rg.pts,8);
-      return {a,b,ret,flip,rg,pts:[],path,runAt:{x:mx,y:rg.yb}};
+      if(shape==='step'){
+        const g=stepped(corners||rg.pts), lv=corners ? runOf(corners) : {x:mx,y:rg.yb};
+        return {...g,rg:{...rg,yb:lv.y},runAt:lv};
+      }
+      return {...base,rg,runAt:{x:mx,y:rg.yb},path:`M${a.x},${a.y} C${a.x+70},${a.y} ${rg.xr+50},${rg.yb} ${mx},${rg.yb} C${rg.xl-50},${rg.yb} ${b.x-70},${b.y} ${b.x-2},${b.y}`};
     }
-    const dir=flip?-1:1, pts=(e.points||[]).map(p=>fromRel(a,b,p)), end={x:b.x-2*dir,y:b.y};
-    const path = shape==='straight' ? roundedPath([[a.x,a.y],...pts.map(p=>[p.x,p.y]),[end.x,end.y]],6)
-      : shape==='step' ? roundedPath(stepPts(a,end,dir,pts),8)
-      : pts.length ? curveThrough(a,end,dir,pts) : (flip?bezFlip:bez)(a.x,a.y,end.x,end.y);
-    return {a,b,ret,flip,rg:null,pts,path};
+    if(corners) return stepped(corners);
+    const pts=base.pts=(e.points||[]).map(p=>fromRel(a,b,p));
+    if(shape==='step') return stepped(stepPts(a,end,dir,pts));
+    if(shape==='straight'){
+      const poly=[[a.x,a.y],...pts.map(p=>[p.x,p.y]),[end.x,end.y]];
+      const segs=poly.slice(1).map((q,i)=>({p:poly[i],q,move:poly.length>2 || Math.hypot(q[0]-poly[i][0],q[1]-poly[i][1])>=30}));
+      return {...base,poly,segs,path:roundedPath(poly,6)};
+    }
+    return {...base,path:pts.length ? curveThrough(a,end,dir,pts) : (flip?bezFlip:bez)(a.x,a.y,end.x,end.y)};
   }
+  /** Middle of the longest horizontal part between the ends of a stepped path. */
+  function runOf(corners){
+    let r=null, l=-1;
+    for(let i=2;i<corners.length-2;i+=2){ const [x1,y]=corners[i], x2=corners[i+1][0]; if(Math.abs(x2-x1)>l){ l=Math.abs(x2-x1); r={x:(x1+x2)/2,y}; } }
+    return r || {x:corners[1][0],y:(corners[0][1]+corners[corners.length-1][1])/2};
+  }
+  /** The part of a stepped / straight edge nearest to w that can be moved: its index, or -1. */
+  function segAt(geo,w){
+    let bi=-1, bd=Infinity;
+    (geo.segs||[]).forEach((g,i)=>{
+      if(!g.move) return;
+      const [x,y]=g.p, vx=g.q[0]-x, vy=g.q[1]-y, t=Math.min(1,Math.max(0,((w.x-x)*vx+(w.y-y)*vy)/(vx*vx+vy*vy||1))), d=Math.hypot(w.x-x-vx*t,w.y-y-vy*t);
+      if(d<bd){ bd=d; bi=i; }
+    });
+    return bi;
+  }
+  /** Direction a part moves in, in degrees 0–180 (0 = sideways, 90 = up / down), and the matching two-way arrow cursor. */
+  const segAngle=g=>((Math.atan2(g.q[1]-g.p[1],g.q[0]-g.p[0])*180/Math.PI+90)%180+180)%180;
+  const segCursor=g=>['ew-resize','nwse-resize','ns-resize','nesw-resize'][Math.round(segAngle(g)/45)%4];
+  function showSeg(g){ segHi.setAttribute('d', g ? `M${g.p[0]},${g.p[1]} L${g.q[0]},${g.q[1]}` : ''); }
   /** Arrow marker for a color + line width (created on first use). */
   function markerFor(color,w){
     const size=Math.round(9+Math.max(0,w-EDGE_W)*2.6), id=`ar-${color.slice(1)}-${size}`;
@@ -944,7 +1028,7 @@
   }
 
   function renderEdges(){
-    gEdges.textContent='';
+    gEdges.textContent=''; showSeg(null);
     queueMicrotask(()=>{ try{ refreshScopes(); }catch(e){} });
     state.nodes.forEach(n=>{ if(n.type==='switch') syncSwitch(n); });
     handles=null;
@@ -1002,17 +1086,26 @@
   function drawHandles(){
     edgeUi.textContent='';
     if(!handles) return;
-    const {e,geo,vis}=handles, k=state.view.k, stops=pathStops(vis,geo.pts), len=stops[stops.length-1], items=[];
-    const put=(kind,idx,p,title,icon,r=16)=>{
+    const {e,geo,vis}=handles, k=state.view.k, dots=geo.shape==='step'?[]:geo.pts, stops=pathStops(vis,dots), len=stops[stops.length-1], items=[];
+    const put=(kind,idx,p,title,icon,r=16,rot=0)=>{
       const g=svgEl('g',{class:'eh '+kind,'data-eh':kind,'data-i':idx,transform:`translate(${p.x},${p.y})`}), z=svgEl('g');
       z.append(svgEl('circle',{class:'hit',r}), svgEl('circle',{class:'dot',r:kind==='add'?7:kind==='end'?5.5:7}));
-      if(icon) z.append(svgEl('path',{d:icon}));
+      if(icon) z.append(svgEl('path',{d:icon,transform:`rotate(${rot})`}));
       const t=svgEl('title'); t.textContent=title; g.append(t,z); items.push(g);
     };
     let first=len/2, last=len/2;            // the handles nearest to both ends
-    if(geo.ret){
+    const ARROWS='M0,-3.6 V3.6 M-2,-1.8 L0,-3.8 L2,-1.8 M-2,1.8 L0,3.8 L2,1.8';
+    if(geo.segs){      // stepped / straight: the line itself is dragged; a small grip per part only where there is no pointer to hover with
+      const on=stops.slice(1,-1), total=geo.segs.reduce((t,g)=>t+Math.hypot(g.q[0]-g.p[0],g.q[1]-g.p[1]),0)||1; let at=0;
+      geo.segs.forEach((g,i)=>{
+        const l=Math.hypot(g.q[0]-g.p[0],g.q[1]-g.p[1]);
+        if(g.move && l*k>=40 && matchMedia('(hover:none)').matches){ on.push((at+l/2)*len/total); put('seg',i,{x:(g.p[0]+g.q[0])/2,y:(g.p[1]+g.q[1])/2},'Drag to move this part',ARROWS,16,segAngle(g)-90); }
+        at+=l;
+      });
+      if(on.length){ first=Math.min(...on); last=Math.max(...on); }
+    } else if(geo.ret){
       const at=pathStops(vis,[geo.runAt])[1]; first=last=at;
-      put('run',0,geo.runAt,'Drag up / down to move the return path · double-click to reset','M0,-3.6 V3.6 M-2,-1.8 L0,-3.8 L2,-1.8 M-2,1.8 L0,3.8 L2,1.8');
+      put('run',0,geo.runAt,'Drag up / down to move the return path · double-click to reset',ARROWS);
     } else {
       const add=[];
       for(let i=0;i<stops.length-1;i++) if(!geo.pts.length || (stops[i+1]-stops[i])*k>=76){ const m=(stops[i]+stops[i+1])/2; add.push(m); put('add',i,vis.getPointAtLength(m),'Drag to bend the edge','M-3,0 H3 M0,-3 V3'); }
@@ -1022,7 +1115,7 @@
     const off=12+8/k, g0=(first-off)*k, g1=(len-off-last)*k;
     if(g0>=14) put('end','src',vis.getPointAtLength(off),'Drag to another node to change where the edge starts',null,Math.min(16,g0*.55));
     if(g1>=14) put('end','dst',vis.getPointAtLength(len-off),'Drag to another node to change where the edge ends',null,Math.min(16,g1*.55));
-    geo.pts.forEach((p,i)=>put('pt',i,p,'Drag to move this bend · double-click to remove it'));
+    dots.forEach((p,i)=>put('pt',i,p,'Drag to move this bend · double-click to remove it'));
     edgeUi.append(...items);
   }
 
@@ -1031,11 +1124,21 @@
   /** Set (or with undefined: clear) one style key of the selected edge. */
   function setEdgeStyle(key,val){
     const e=selEdge(); if(!e) return;
+    if(key==='shape') leaveStepped(e,val);
     const st={...e.style}; if(val===undefined) delete st[key]; else st[key]=val;
     if(Object.keys(st).length) e.style=st; else delete e.style;
     renderEdges(); save();
   }
   const isRet=e=>inBody(byId(e.to),byId(e.from));
+  /** From stepped to another shape: give that shape bends that follow the route. The route itself is kept, so switching back restores it (until a bend is moved). */
+  function leaveStepped(e,shape){
+    const ret=isRet(e); if(!e.route || edgeShape(e,ret)!=='step' || edgeShape({style:{shape}},ret)==='step') return;
+    const {a,b,corners:c}=edgeGeom(e,byId(e.from),byId(e.to)); if(!c) return;
+    if(ret){ e.run=Math.round(runOf(c).y-b.y); return; }
+    const p=[]; if(c.length<=4) p.push({x:c[1][0],y:(a.y+b.y)/2});
+    for(let i=2;i<c.length-2;i+=2) p.push({x:(c[i][0]+c[i+1][0])/2,y:c[i][1]});
+    e.points=p.map(q=>toRel(a,b,q.x,q.y));
+  }
   (function buildEdgeBar(){
     const btn=(key,val,title,inner,cls='')=>{ const b=document.createElement('button'); b.type='button'; b.title=title; b.setAttribute('aria-label',title); b.className=cls; b.innerHTML=inner; b.dataset.k=key; b.dataset.v=val; return b; };
     const grp=(...bs)=>{ const g=document.createElement('div'); g.className='grp'; g.append(...bs); return g; };
@@ -1050,7 +1153,7 @@
       const b=ev.target.closest('button'), e=selEdge(); if(!b || !e) return;
       const k=b.dataset.k, v=b.dataset.v;
       if(k==='delete') return removeEdge(e.id);
-      if(k==='reset'){ delete e.points; delete e.run; renderEdges(); save(); return; }
+      if(k==='reset'){ delete e.points; delete e.route; delete e.run; renderEdges(); save(); return; }
       if(k==='shape') return setEdgeStyle('shape', v===(isRet(e)?'step':'curved') ? undefined : v);
       setEdgeStyle(k, v==='' ? undefined : k==='width' ? Number(v) : v);
     });
@@ -1062,20 +1165,20 @@
       const k=b.dataset.k;
       if(k in cur) b.setAttribute('aria-pressed', cur[k]===b.dataset.v);
       if(k==='shape' && b.dataset.v==='straight') b.hidden=ret;                       // a straight return path would run through the nodes
-      if(k==='reset') b.disabled = ret ? !Number.isFinite(e.run) : !(e.points||[]).length;
+      if(k==='reset') b.disabled = !e.route && (ret ? !Number.isFinite(e.run) : !(e.points||[]).length);
     });
   }
   /** Keep the toolbar away from the spot that was just clicked, so a second click never lands on one of its buttons. */
   function placeEdgeBar(clientY){ const r=canvas.getBoundingClientRect(); edgeBar.classList.toggle('top', clientY-r.top>r.height-220); }
 
   /* ---------- Dragging an edge: bends, return path, ends ---------- */
-  let ed=null;                 // {id, pid, kind:'pt'|'add'|'line'|'run'|'end', i, sx, sy, w0, moved, pill}
+  let ed=null;                 // {id, pid, kind:'pt'|'add'|'line'|'seg'|'run'|'end', i, sx, sy, w0, moved, pill}
   let lastTap=null;            // to recognize a double click / double tap on a handle (handles are redrawn, so dblclick is not reliable)
   function edgeDragStart(ev,id,kind,i,pill){
     ed={id, pid:ev.pointerId, kind, i, sx:ev.clientX, sy:ev.clientY, w0:toWorld(ev.clientX,ev.clientY), touch:ev.pointerType==='touch', moved:false, pill};
   }
   function edgeDragMove(ev){
-    const e=state.edges.find(x=>x.id===ed.id), s=e&&byId(e.from), d=e&&byId(e.to); if(!e||!s||!d){ ed=null; return; }
+    const e=state.edges.find(x=>x.id===ed.id), s=e&&byId(e.from), d=e&&byId(e.to); if(!e||!s||!d){ ed=null; document.body.classList.remove('segdrag'); return; }
     const w=toWorld(ev.clientX,ev.clientY);
     if(!ed.moved){
       if(Math.hypot(ev.clientX-ed.sx,ev.clientY-ed.sy)<(ed.touch?8:4)) return;      // a small hand tremor is still a click
@@ -1083,7 +1186,8 @@
       if(ed.pill){ select({kind:'edge',id:e.id}); placeEdgeBar(ed.sy); }
       if(ed.kind==='end') return startReconnect(e,ed.i,ev);
       const geo=edgeGeom(e,s,d);
-      if(geo.ret){ ed.kind='run'; ed.y0=geo.rg.yb; }
+      if(geo.segs && ed.kind!=='pt'){ if(!segDragStart(geo)) ed.kind='none'; }
+      else if(geo.ret){ ed.kind='run'; ed.y0=geo.rg.yb; }
       else if(ed.kind!=='pt'){
         if(ed.kind==='line'){      // grabbed the line itself: the new bend goes between its neighbours along the path
           const pth=handles.vis, stops=pathStops(pth,geo.pts), len=stops[stops.length-1];
@@ -1095,6 +1199,9 @@
     }
     if(conn){ updatePreview(ev); return; }
     const {a,b}=edgeEnds(s,d,e);
+    if(ed.kind==='none') return;
+    if(ed.kind==='seg'){ segDragMove(e,a,b,w); renderEdges(); showSeg(edgeGeom(e,s,d).segs[ed.at]); return; }
+    delete e.route;                                  // a bend was moved: the stepped route it came from no longer applies
     if(ed.kind==='run') e.run=Math.round(ed.y0+w.y-ed.w0.y-b.y);
     else e.points[ed.i]=toRel(a,b,Math.round(w.x),Math.round(w.y));
     renderEdges();
@@ -1102,6 +1209,7 @@
   function edgeDragEnd(ev,cancelled){
     const g=ed, e=state.edges.find(x=>x.id===g.id); ed=null;
     if(conn && conn.re){ if(cancelled) endConnect(); else finishConnect(ev); return; }
+    if(g.kind==='seg') segDragEnd(e);
     if(g.moved){ save(); return; }
     if(cancelled || !e) return;
     if(g.pill){      // click a label on a Switch edge → open the Switch panel at the matching case
@@ -1111,10 +1219,65 @@
       const now=performance.now(), key=g.id+g.kind+g.i;
       if(lastTap && lastTap.key===key && now-lastTap.at<450){
         lastTap=null;
-        if(g.kind==='run') delete e.run; else { e.points.splice(g.i,1); if(!e.points.length) delete e.points; }
+        delete e.route; if(g.kind==='run') delete e.run; else { e.points.splice(g.i,1); if(!e.points.length) delete e.points; }
         renderEdges(); save();
       } else lastTap={key,at:now};
     }
+  }
+  /* Moving a whole part of a stepped or straight edge. ed.at = index of the moved part in the path as it is being drawn. */
+  function segDragStart(geo){
+    const {a,b,dir,segs}=geo, j=ed.kind==='seg' ? ed.i : segAt(geo,ed.w0), g=segs[j]; if(!g || !g.move) return false;
+    ed.kind='seg'; ed.step=geo.shape==='step';
+    if(ed.step){
+      const co=segs.slice(1,-1).map(x=>x.at), S=18, last=segs.length-1; ed.idx=j-1;
+      if(j===0 || j===last){      // the part at a node: a short piece stays at the node, the rest moves
+        if(j===0) co.unshift(a.x+dir*S,a.y);
+        if(j===last) co.push(...(last===0 ? [] : [b.y]),b.x-dir*S);
+        ed.idx=j===0 ? 1 : co.length-2;
+      }
+      ed.co=co; ed.at=ed.idx+1; ed.v0=g.at;
+    } else {
+      const P=geo.pts.map(p=>({x:p.x,y:p.y})), l=Math.hypot(g.q[0]-g.p[0],g.q[1]-g.p[1])||1, u={x:(g.q[0]-g.p[0])/l,y:(g.q[1]-g.p[1])/l};
+      ed.n={x:-u.y,y:u.x}; ed.at=j;
+      if(!P.length){ const m=Math.min(26,l*.22); P.push({x:a.x+u.x*m,y:a.y+u.y*m},{x:b.x-u.x*m,y:b.y-u.y*m}); ed.mv=[[0,1],[1,1]]; ed.at=1; }
+      else{      // a part that ends at a node turns around it: the free corner goes further, so the line stays under the pointer
+        const f=Math.min(1,Math.max(0,((ed.w0.x-g.p[0])*u.x+(ed.w0.y-g.p[1])*u.y)/l));
+        ed.mv = j===0 ? [[0,1/Math.max(.4,f)]] : j===P.length ? [[j-1,1/Math.max(.4,1-f)]] : [[j-1,1],[j,1]];
+      }
+      ed.P=P;
+    }
+    document.body.style.setProperty('--segcur',segCursor(g)); document.body.classList.add('segdrag');
+    return true;
+  }
+  function segDragMove(e,a,b,w){
+    if(ed.step){
+      const c=[...ed.co], i=ed.idx, y=i%2; let v=Math.round(ed.v0+(y ? w.y-ed.w0.y : w.x-ed.w0.x));
+      for(const o of [i>=2?c[i-2]:y?a.y:null, i<=c.length-3?c[i+2]:y?b.y:null]) if(o!=null && Math.abs(v-o)<=7/state.view.k) v=o;      // snap in line with the neighbouring parts
+      c[i]=v; e.route=tieRoute(a,b,c); delete e.run;
+    } else {
+      const k=(w.x-ed.w0.x)*ed.n.x+(w.y-ed.w0.y)*ed.n.y, P=ed.P.map(p=>({...p}));
+      for(const [i,f] of ed.mv){ P[i].x+=ed.n.x*k*f; P[i].y+=ed.n.y*k*f; }
+      e.points=P.map(p=>toRel(a,b,Math.round(p.x),Math.round(p.y))); delete e.route;
+    }
+  }
+  function segDragEnd(e){
+    document.body.classList.remove('segdrag');
+    const s=e&&byId(e.from), d=e&&byId(e.to); if(!s||!d) return;
+    const geo=edgeGeom(e,s,d), {a,b}=geo;
+    if(geo.shape==='step'){
+      if(geo.corners){ const c=tidyRoute(a,b,stepSegs(geo.corners).slice(1,-1).map(x=>x.at)); if(c.length && routePts(a,b,geo.dir,c)) e.route=tieRoute(a,b,c); else{ delete e.route; delete e.points; } }
+    } else if(geo.pts.length){      // moved back onto the straight line between both ends → no corners left
+      const l=Math.hypot(b.x-a.x,b.y-a.y)||1;
+      if(geo.pts.every(p=>Math.abs((p.x-a.x)*(b.y-a.y)-(p.y-a.y)*(b.x-a.x))/l<=6/state.view.k)) delete e.points;
+    }
+    renderEdges();
+  }
+  /** Mouse over a stepped / straight edge: two-way arrow in the direction that part can move, and the part lights up. */
+  function hoverSeg(ev){
+    const hit=ev.pointerType!=='touch' && ev.target.closest && ev.target.closest('.edge-hit'), e=hit && state.edges.find(x=>x.id===hit.dataset.edge);
+    if(!e){ if(hoverSeg.on){ hoverSeg.on=false; showSeg(null); } return; }
+    const geo=edgeGeom(e,byId(e.from),byId(e.to)), g=geo.segs && geo.segs[segAt(geo,toWorld(ev.clientX,ev.clientY))];
+    hit.style.cursor=g ? segCursor(g) : ''; showSeg(g); hoverSeg.on=true;
   }
   /** Drag one end of an edge to another node: works like drawing a new edge from the end that stays. The edge itself only changes on a valid drop. */
   function startReconnect(e,end,ev){
@@ -1211,7 +1374,7 @@
       updatePreview(ev);
     } else if(pan){
       state.view.x=pan.vx+(ev.clientX-pan.sx); state.view.y=pan.vy+(ev.clientY-pan.sy); applyView();
-    }
+    } else hoverSeg(ev);
   });
 
   window.addEventListener('pointercancel', ev=>{ if(ed && ev.pointerId===ed.pid) edgeDragEnd(ev,true); });
@@ -1300,7 +1463,7 @@
       if(sn.type==='switch') edge.port = drop.side!=='in' && conn.from===s && conn.port!=null ? conn.port : re && drop.port!=null ? drop.port : nextPort(sn);   // the output dot this edge starts from
       if(re){
         if(re.style) edge.style=re.style;
-        if(re.from===s && re.to===d && re.points) edge.points=re.points;      // only the output dot changed: keep the bends; a new node gets the automatic path
+        if(re.from===s && re.to===d) for(const k of ['points','route']) if(re[k]) edge[k]=re[k];      // only the output dot changed: keep the bends; a new node gets the automatic path
       }
       state.edges.splice(at,0,edge);
       if(sn.type==='switch') ensureCases(sn);      // dragged to a new node → a new case is added automatically (the user fills in label + value)
@@ -1406,7 +1569,7 @@
   function fit(){
     if(!state.nodes.length) return;
     const xs=state.nodes.flatMap(n=>[n.x,n.x+sizeOf(n).w]), ys=state.nodes.flatMap(n=>[n.y,n.y+sizeOf(n).h+(n.type==='loop'?0:LABEL_ROOM-8)]);
-    for(const e of state.edges){ const s=byId(e.from), d=byId(e.to); if(s&&d&&e.points) edgeGeom(e,s,d).pts.forEach(p=>{ xs.push(p.x); ys.push(p.y); }); }      // keep bends in view
+    for(const e of state.edges){ const s=byId(e.from), d=byId(e.to); if(s&&d&&(e.points||e.route)){ const g=edgeGeom(e,s,d); (g.poly||g.pts.map(p=>[p.x,p.y])).forEach(([x,y])=>{ xs.push(x); ys.push(y); }); } }      // keep bends in view
     const minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);
     const r=canvas.getBoundingClientRect(), pad=70;
     const k=Math.min(1.2,Math.max(.15,Math.min((r.width-pad*2)/(maxX-minX),(r.height-pad*2)/(maxY-minY))));
@@ -2148,10 +2311,16 @@
     if(st.color) o.Color=st.color;
     if(st.width) o.Width=st.width;
     if(s && d){
-      const g=edgeGeom(e,s,d), pts=g.ret ? (Number.isFinite(e.run) ? [g.runAt] : []) : g.pts;
+      const g=edgeGeom(e,s,d), pts=g.corners ? g.corners.slice(1,-1).map(([x,y])=>({x,y})) : g.ret ? (Number.isFinite(e.run) ? [g.runAt] : []) : g.pts;
       if(pts.length) o.Points=pts.map(p=>({X:Math.round(p.x), Y:Math.round(p.y)}));
     }
     return Object.keys(o).length ? o : null;
+  }
+  /** Points that are exactly the corners of a stepped route (across, down, across, …) → its coordinates; null for any other list of points. */
+  function routeIn(a,b,pts){
+    const n=pts.length, eq=(p,q)=>Math.abs(p-q)<=1; if(n<2 || n%2 || !eq(pts[0].y,a.y) || !eq(pts[n-1].y,b.y)) return null;
+    for(let i=1;i<n;i++) if(!(i%2 ? eq(pts[i].x,pts[i-1].x) : eq(pts[i].y,pts[i-1].y))) return null;
+    return pts.slice(0,-1).map((p,i)=>i%2 ? p.y : p.x);
   }
   /** Read "Appearance" into an edge; anything unknown or invalid is ignored. Needs the nodes, ports and loop bodies in place. */
   function appearanceIn(e,ap,withPoints){
@@ -2165,8 +2334,9 @@
     const num=x=>x==null||x==='' ? NaN : Number(x);
     const pts=withPoints && Array.isArray(v('Points')) ? v('Points').map(p=>({x:num(p?.X??p?.x), y:num(p?.Y??p?.y)})).filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)).slice(0,50) : [];
     if(!pts.length) return;
-    const {a,b}=edgeEnds(byId(e.from),byId(e.to),e);
-    if(ret) e.run=Math.round(pts[0].y-b.y); else e.points=pts.map(p=>toRel(a,b,p.x,p.y));
+    const {a,b}=edgeEnds(byId(e.from),byId(e.to),e), co=edgeShape(e,ret)==='step' ? routeIn(a,b,pts) : null;
+    if(co) e.route=tieRoute(a,b,co);
+    else if(ret) e.run=Math.round(pts[0].y-b.y); else e.points=pts.map(p=>toRel(a,b,p.x,p.y));
   }
 
   function buildDefinition(){
