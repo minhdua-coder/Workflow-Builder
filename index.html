@@ -1384,7 +1384,7 @@
       case 'start' : return {inputSchema:newSchema('workflow.input'), inputDefaults:[]};
       case 'http'  : return {url:'', method:'GET', headers:[], queryBindings:[], body:'', responsePath:'$',
                              executionPolicy:{maxRetries:2, retryDelayMs:100}, globalOutputs:[]};
-      case 'agent' : return {outputSchema:newSchema('agent.output',false), bindingMode:'reference', agentId:'', agentRevisionNo:1, promptPaths:[]};
+      case 'agent' : return {outputSchemaOn:true, outputSchema:newSchema('agent.output',false), bindingMode:'reference', agentId:'', agentRevisionNo:1, promptPaths:[]};
       case 'loop'  : return {mode:'SequentialForEach', collectionPath:'$.data', itemAlias:'currentItem', indexAlias:'currentIndex', maxIterations:100, continueOnIterationError:false, bodyNodeIds:[]};
       case 'tool'  : return {toolRegistryId:'', argumentBindings:[]};
       case 'setvar': return {mappings:[], globalOutputs:[]};   // rows: see newMapping()
@@ -1485,7 +1485,7 @@
     if(q.type==='loop') return inBody(q,n) ? {from:q, keys:[q.meta.itemAlias.trim()||'currentItem', q.meta.indexAlias.trim()||'currentIndex'], closed:false}   // first node of the body: {itemAlias, indexAlias, accumulator?}
                                            : {from:q, keys:['results'], closed:false};                                                                         // after the loop: results[] (+ accumulator)
     if(q.type==='setvar') return {from:q, keys:[...new Set(q.meta.mappings.map(v=>v.targetField.trim().split('.')[0]).filter(Boolean))], closed:true};       // the mapping result is the node's output
-    if(q.type==='agent'){ const sc=q.meta.outputSchema; return {from:q, keys:sc.fields.map(f=>f.name.trim()).filter(Boolean), closed:!sc.allowAdditionalFields && sc.fields.length>0}; }
+    if(q.type==='agent' && q.meta.outputSchemaOn){ const sc=q.meta.outputSchema; return {from:q, keys:sc.fields.map(f=>f.name.trim()).filter(Boolean), closed:!sc.allowAdditionalFields && sc.fields.length>0}; }
     if(q.type==='filter') return {from:q, keys:[q.meta.outputVariable.trim()].filter(Boolean), closed:false};
     return {from:q, keys:[], closed:false};
   }
@@ -1544,7 +1544,8 @@
   /** What node q puts into the context of the node after it (n = that next node): {fields:[{name,type,required?,children}], note} */
   function outputOf(q,n){
     switch(q.type){
-      case 'agent' : return {fields:fieldTree(q.meta.outputSchema.fields), note: q.meta.outputSchema.allowAdditionalFields ? 'outputSchema (extra fields allowed)' : 'outputSchema (closed)'};
+      case 'agent' : if(!q.meta.outputSchemaOn) return {fields:[], note:'outputSchema is off — fields are not known'};
+                     return {fields:fieldTree(q.meta.outputSchema.fields), note: q.meta.outputSchema.allowAdditionalFields ? 'outputSchema (extra fields allowed)' : 'outputSchema (closed)'};
       case 'setvar': return {fields:q.meta.mappings.filter(r=>r.targetField.trim()).map(r=>({name:r.targetField.trim(), type:r.source==='literal'?litType(r.literal):'from '+(r.sourcePath.trim()||'?'), children:[]})), note:'result of the mappings'};
       case 'filter': return {fields:[{name:q.meta.outputVariable.trim()||'(outputVariable)', type:'array', children:[]}], note:'filtered list'};
       case 'loop'  : return inBody(q,n)
@@ -1654,7 +1655,8 @@
         if(m.globalOutputs.length) md.globalOutputs=m.globalOutputs.filter(o=>o.name.trim()).map(o=>({name:o.name,sourcePath:o.sourcePath}));
         break;
       case 'agent':
-        md={outputSchema:schemaOut(m.outputSchema,true), bindingMode:m.bindingMode, agentId:m.agentId, agentRevisionNo:Number(m.agentRevisionNo)||0,
+        md={...(m.outputSchemaOn ? {outputSchema:schemaOut(m.outputSchema,true)} : {}),      // optional: switched off → no key at all
+            bindingMode:m.bindingMode, agentId:m.agentId, agentRevisionNo:Number(m.agentRevisionNo)||0,
             promptPaths:m.promptPaths.filter(p=>p.path.trim()).map(p=>({alias:p.alias.trim(),path:p.path.trim()}))};
         break;
       case 'loop':
@@ -1704,7 +1706,7 @@
           globalOutputs:(md.globalOutputs||[]).map(o=>({name:o.name||'',sourcePath:o.sourcePath||''}))
         }); break;
       case 'agent':
-        Object.assign(d,{outputSchema:schemaIn(md.outputSchema,d.outputSchema), bindingMode:md.bindingMode||'reference',
+        Object.assign(d,{outputSchemaOn:md.outputSchema!=null, outputSchema:schemaIn(md.outputSchema,d.outputSchema), bindingMode:md.bindingMode||'reference',
           agentId:md.agentId||'', agentRevisionNo:md.agentRevisionNo??1, promptPaths:promptPathsIn(md,node)}); break;
       case 'loop':
         Object.assign(d,{mode:md.mode||d.mode, collectionPath:md.collectionPath||'', itemAlias:md.itemAlias||'', indexAlias:md.indexAlias||'',
@@ -1822,7 +1824,10 @@
     pick.addEventListener('change',()=>{
       if(!pick.value) return; m.agentId=pick.value;
       const a=agFind(m.agentId);
-      if(a && a.def.OutputSchema){ m.outputSchema=deriveNodeSchema(a.def.OutputSchema,m.outputSchema); toast('✓ outputSchema copied from the agent','ok'); }
+      if(a && a.def.OutputSchema){      // a schema that is switched off is refreshed too, but stays off
+        m.outputSchema=deriveNodeSchema(a.def.OutputSchema,m.outputSchema);
+        if(m.outputSchemaOn) toast('✓ outputSchema copied from the agent','ok'); else toast('This agent has an OutputSchema, but outputSchema is off on this node');
+      }
       commit(); buildPanel(n);
     });
     const note = rec ? `${rec.def.Identity.SchemaName||'(no SchemaName)'} · ${rec.def.Tools.length} tool(s) · ${rec.def.Model.Key||'no model key'}`
@@ -1838,6 +1843,25 @@
     return h('div',{class:'note',style:'margin:2px 0 8px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:#f8fafc'},
       `Derived from the OutputSchema of agent "${agName(a)}" and kept in sync when that schema changes (manual edits here are overwritten by the next change). `,
       h('button',{class:'btn',style:'font-size:11.5px;padding:2px 8px;margin-top:4px',onclick:()=>{ n.meta.outputSchema=deriveNodeSchema(a.def.OutputSchema,n.meta.outputSchema); commit(); buildPanel(n); toast('✓ outputSchema re-synced from the agent','ok'); }},'Re-sync now'));
+  }
+  /** outputSchema is optional: the switch decides whether metadata.outputSchema is exported. Switched off, the fields stay in n.meta so they come back when it is switched on again. */
+  function outputSchemaSec(n){
+    const m=n.meta, box=h('div');
+    const draw=()=>{
+      box.textContent='';
+      if(m.outputSchemaOn) box.append(...[agentSchemaNote(n),schemaEditor(m.outputSchema,true)].filter(Boolean));
+      else box.append(h('small',{class:'note'},'Off — the outputSchema key is left out of the JSON and the output fields of this node are unknown to the next node.'
+        +(m.outputSchema.fields.length ? ' The fields you had are kept and come back when you switch it on.' : '')));
+    };
+    const i=h('input',{type:'checkbox',id:'outSchemaOn',checked:!!m.outputSchemaOn});
+    i.addEventListener('change',()=>{
+      m.outputSchemaOn=i.checked;
+      const a=agFind(m.agentId);
+      if(i.checked && !m.outputSchema.fields.length && a && a.def.OutputSchema) m.outputSchema=deriveNodeSchema(a.def.OutputSchema,m.outputSchema);
+      draw(); commit();
+    });
+    draw();
+    return sec('outputSchema — returned result (optional)',[h('label',{class:'chk'},i,'Include outputSchema'),box]);
   }
   function agIdInput(n){
     const i=tin(n.meta,'agentId',{ph:'Agent GUID'});
@@ -1865,6 +1889,7 @@
     if(!md || typeof md!=='object' || Array.isArray(md)) throw new Error('"metadata" must be an object');
     if(full && j.nodeId && j.nodeId!==n.id && byId(j.nodeId)) throw new Error(`nodeId "${j.nodeId}" already exists`);
     const meta=metaFromJson(n.type,md,j);        // keys that are left out fall back to their defaults
+    if(n.type==='agent' && !meta.outputSchemaOn) meta.outputSchema=n.meta.outputSchema;      // key removed = switched off; keep the fields for when it is switched on again
     n.meta=meta;
     if(full){
       if(typeof j.displayName==='string') n.name=j.displayName;
@@ -2107,7 +2132,7 @@
               lbl('bindingMode',tin(m,'bindingMode',{list:'bindingModes'})))]),
           sec('promptPaths',[listEditor(m.promptPaths,[{key:'alias',ph:'policyNumber'},{key:'path',ph:'global.policyNumber',ac:'path'}],newPromptPath,'Add path'),
             h('small',{class:'note'},'alias → path: values injected into the agent prompt (global.x or context.x), each under its alias. A path that does not exist makes the node fail (NODE_EXECUTION_FAILED).')]),
-          sec('outputSchema — returned result',[agentSchemaNote(n),schemaEditor(m.outputSchema,true)]),
+          outputSchemaSec(n),
           h('datalist',{id:'bindingModes'},h('option',{value:'reference'})));
         break;
 
@@ -2182,7 +2207,7 @@
     }
     const jsonEd=h('textarea',{id:'jsonEdit',spellcheck:'false',...acAttr(n.type==='http'?'tpl':null)}), jsonErr=h('div',{id:'jsonErr',class:'note'});
     pbody.append(sec('Node JSON',[
-      h('small',{class:'note'},'Edit configs / properties as JSON, then click Apply. Paste a full node object (displayName, metadata, position, nodeId) or just the metadata object. Keys left out fall back to their defaults.'),
+      h('small',{class:'note'},'Edit configs / properties as JSON, then click Apply. Paste a full node object (displayName, metadata, position, nodeId) or just the metadata object. Keys left out fall back to their defaults.'+(n.type==='agent' ? ' Without the outputSchema key, outputSchema is switched off.' : '')),
       jsonEd,
       h('div',{class:'jsonbar'},
         h('button',{class:'btn sm',onclick:async()=>{ const ok=await copyText(jsonEd.value,jsonEd); jsonErr.textContent=ok?'✓ Copied':'Copy failed'; jsonErr.className='note '+(ok?'ok':'err'); }},'Copy'),

@@ -45,12 +45,22 @@ loop body entry        : context = { currentItem, currentIndex, accumulator? }
 * On import `promptPath` is accepted as another spelling; the export always writes `promptPaths`.
 * Entries without a `path` are not exported.
 
+## Agent `outputSchema` (optional)
+`metadata.outputSchema` can be switched on or off per Agent node (**Include outputSchema** in the panel).
+
+* **On** (default for a new node): the schema is exported and its fields are the known `context.*` of the next node.
+* **Off**: the `outputSchema` key is left out of the JSON. The next node's `context.*` fields are then unknown, so Validate does not report them and autocomplete has no field names to suggest.
+* On import, a node without `outputSchema` (or with `null`) is off. The same applies when the key is removed in the Node JSON editor.
+* Workflows already saved in the browser stay on with the schema they have.
+* The fields are kept in the browser while the switch is off and return when it is switched on. They are not in the exported JSON, so they do not survive export and import.
+* Choosing an agent, or changing its `OutputSchema`, updates the fields but never changes the switch.
+
 ## Placeholders (HTTP node only)
 `{{global:x}}`, `{{input:x}}`, `{{context:x}}`, `{{secret:x}}`; `{{global.x}}` and `{{context.x}}` also work, including in `url` (path and query only). There is no `{{item:..}}` placeholder.
 
 ## What the builder checks (Validate, and a hint in the Export dialog)
 * `global.x` / `{{global:x}}` that no Start input field, `executionId` or earlier `globalOutputs` defines.
-* `context.x` that is not in the output of the previous node (Set Variable mappings, or an Agent's closed output schema).
+* `context.x` that is not in the output of the previous node (Set Variable mappings, or an Agent's closed output schema when it is on).
 * `globalOutputs` inside a Loop body; names equal to `executionId` or a Start input field, the `input` prefix, duplicates, or a missing `sourcePath`.
 * Agent `promptPaths` entries without an `alias` or a `path`, and duplicate aliases.
 * Set Variable mappings without a `targetField`, with an invalid or duplicate `targetField`, or without a value.
@@ -58,7 +68,7 @@ loop body entry        : context = { currentItem, currentIndex, accumulator? }
 Open points: whether `literal` is the real key for constants, and whether other nodes (Agent, Tool, Filter) accept `globalOutputs`.
 
 ## Scope viewer in the builder (UI only)
-Clicking a node (except Start / End) shows **"Data scopes — what this node can read"** in its panel: the `global.*` names that exist at that point (executionId, Start input fields and defaults, `globalOutputs` of every earlier node) and the `context.*` fields of the node(s) right before it (Agent `outputSchema`, Set Variable mappings, Filter `outputVariable`, Loop `currentItem` / `currentIndex` or `results`; HTTP / Tool outputs are unknown). Click a row to copy its path. On the canvas the previous node is outlined blue (context source) and nodes that export globals are outlined orange/dashed. This is computed from the graph and is never written to or read from the exported / imported JSON.
+Clicking a node (except Start / End) shows **"Data scopes — what this node can read"** in its panel: the `global.*` names that exist at that point (executionId, Start input fields and defaults, `globalOutputs` of every earlier node) and the `context.*` fields of the node(s) right before it (Agent `outputSchema` when it is on, Set Variable mappings, Filter `outputVariable`, Loop `currentItem` / `currentIndex` or `results`; HTTP / Tool outputs are unknown). Click a row to copy its path. On the canvas the previous node is outlined blue (context source) and nodes that export globals are outlined orange/dashed. This is computed from the graph and is never written to or read from the exported / imported JSON.
 
 ## Variable autocomplete in the builder (UI only)
 * **Inside `{{ }}`** (HTTP `url`, header values, `body`, and the HTTP Node JSON editor): typing `{{` lists the variables the node can read; the pick is inserted as `{{global:x}}` / `{{context:x}}` and closed when needed. Typing `global.` keeps the dot form, `input:` lists the same names as `global`, and `secret:` only inserts the prefix (the builder does not know the secret names).
