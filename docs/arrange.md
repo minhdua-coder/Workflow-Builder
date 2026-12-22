@@ -26,7 +26,7 @@ its lanes are worked out again; when nodes were moved by hand, long edges are dr
 | License | EPL-2.0 OR GPL-3.0-or-later, `vendor/elkjs/LICENSE.md` |
 | Loaded | on first use: pointing at or pressing Arrange, importing nodes without `position`, or importing a workflow with long edges. Opening the app does not load it |
 | Offline | works as long as the `vendor` folder is next to `index.html` |
-| `index.html` copied alone | the same file is loaded from the jsDelivr CDN, checked by its hash |
+| `vendor` folder missing | the same file is loaded from the jsDelivr CDN, checked by its hash |
 | Neither available | nodes are only put into columns, and a message says so |
 
-Code: section "Arrange" in `index.html` (`planLayout`, `runElk`, `setLanes`, `lanesFromPositions`), return path in `returnGeom`.
+Code: `js/arrange.js` (`planLayout`, `runElk`, `setLanes`, `lanesFromPositions`), return path in `returnGeom` (`js/geometry.js`). See [modules.md](modules.md).

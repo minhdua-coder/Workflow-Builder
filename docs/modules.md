@@ -1,0 +1,55 @@
+# Source layout
+
+The app has no build step. `index.html` holds the page markup and loads one stylesheet and a list of plain
+(classic) scripts. Open `index.html` from disk or serve the folder from any static host (GitHub Pages serves
+`main` as it is) and it works. Copy the whole folder: `index.html` needs `css/`, `js/` and `vendor/` next to it.
+
+```
+index.html          page markup, the <link> to the stylesheet and the <script> list
+css/app.css         all styles
+js/*.js             the app, one file per part (below)
+vendor/elkjs/       the layout engine used by Arrange, loaded on first use (docs/arrange.md)
+docs/               specs for the backend and notes on behaviour
+```
+
+## Files in `js/`, in load order
+
+| File | What it holds |
+|---|---|
+| `config.js` | Sizes, node types (`TYPES`, `PALETTE`, icons), storage keys, helpers for Switch / Conditional Split cases and Merge inputs |
+| `state.js` | The `state` object, the selection, DOM handles (`$`, `canvas`, `world`, …), `svgEl` |
+| `util.js` | `byId`, `toast`, screen ↔ canvas coordinates, `applyView` |
+| `geometry.js` | Where ports sit and how every edge is drawn: `edgeGeom`, curves, steps, lanes, Loop return paths (`returnGeom`), which part of an edge is under the pointer |
+| `storage.js` | The workflow library in localStorage: `lib`, `persist`, `save`, the save status in the top bar |
+| `node.js` | Add, draw, place, duplicate and remove nodes; Loop bodies |
+| `edges.js` | Connect rules (`canConnect`), output and input dots, `renderEdges`, the Motion switch, the edge toolbar, dragging edges, `select` |
+| `canvas.js` | Mouse and touch on the canvas: pan, zoom, drag nodes, draw a new edge, keyboard shortcuts |
+| `toolbar.js` | The component list (drag or click to add) and Fit |
+| `arrange.js` | Arrange with ELK (`planLayout`, `runElk`, `setLanes`), Validate, Reset, the Export and Import dialogs |
+| `node-meta.js` | Node metadata: defaults, conditions, cases, aliases, mappings, schemas, and the checks Validate runs on them |
+| `scopes.js` | Data scopes: what each node receives and produces (`contextAt`, `outputOf`, `varsAt`), the Data scopes panel |
+| `workflow-json.js` | The exported format: `nodeToJson`, `buildDefinition`, `importWorkflow`, edge `Appearance` |
+| `panel.js` | The config panel of a node, its editors and the per-node JSON editor |
+| `autocomplete.js` | Variable suggestions in `{{ }}` and in variable fields |
+| `library.js` | The Workflows dialog: create, open, rename, duplicate, delete |
+| `agents.js` | The Agents tab, agent JSON, and keeping Agent nodes in step with their agent |
+| `main.js` | `boot()` and `window.__wf` (handles for debugging and tests) |
+
+## How the files work together
+
+- Every file runs in the same global scope, as if they were one script. A name defined at the top level of
+  one file can be used in any other file.
+- Order matters only for code that runs while a file loads (for example `$('#btnMotion').onclick = …` or a
+  `const` that calls a function). Such code may only use what the files above it define. Code inside
+  functions and event handlers runs later, when every file is loaded, so it can call anything.
+- `boot()` runs last, from `main.js`.
+- Two files must not define the same top-level name: the browser stops with "Identifier has already been
+  declared".
+- A new file goes into the `<script>` list in `index.html` and into the table above.
+
+## Why no ES modules or build tool
+
+Browsers block `<script type="module">` and `import` on pages opened from disk (`file://`), so modules would
+need a local server or a build step to open the app. Plain scripts keep both ways of opening it working and
+need nothing to deploy. If the app later gets a build (Vite, for example), these files map one to one onto
+modules; `window.__wf` and the localStorage keys stay as they are.
