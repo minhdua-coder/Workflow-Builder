@@ -36,9 +36,15 @@ loop body entry        : context = { currentItem, currentIndex, accumulator? }
 * `context.x` that is not in the output of the previous node (Set Variable mappings, or an Agent's closed output schema).
 * `globalOutputs` inside a Loop body; names equal to `executionId` or a Start input field, the `input` prefix, duplicates, or a missing `sourcePath`.
 * Set Variable mappings without a `targetField`, with an invalid or duplicate `targetField`, or without a value.
-* Path inputs suggest `global.*` (Start input, executionId, earlier globalOutputs) and `context.*` (previous node).
 
 Open points: whether `literal` is the real key for constants, and whether other nodes (Agent, Tool, Filter) accept `globalOutputs`.
 
 ## Scope viewer in the builder (UI only)
 Clicking a node (except Start / End) shows **"Data scopes — what this node can read"** in its panel: the `global.*` names that exist at that point (executionId, Start input fields and defaults, `globalOutputs` of every earlier node) and the `context.*` fields of the node(s) right before it (Agent `outputSchema`, Set Variable mappings, Filter `outputVariable`, Loop `currentItem` / `currentIndex` or `results`; HTTP / Tool outputs are unknown). Click a row to copy its path. On the canvas the previous node is outlined blue (context source) and nodes that export globals are outlined orange/dashed. This is computed from the graph and is never written to or read from the exported / imported JSON.
+
+## Variable autocomplete in the builder (UI only)
+* **Inside `{{ }}`** (HTTP `url`, header values, `body`, and the HTTP Node JSON editor): typing `{{` lists the variables the node can read; the pick is inserted as `{{global:x}}` / `{{context:x}}` and closed when needed. Typing `global.` keeps the dot form, `input:` lists the same names as `global`, and `secret:` only inserts the prefix (the builder does not know the secret names).
+* **Fields that are one variable**: `queryBindings`, `argumentBindings`, `promptPaths`, `collectionPath` (Loop, Filter), `expressionPath`, `mappings[].sourcePath`. The list opens when an empty field is focused or while typing, and inserts the plain path (`global.x`, `context.x`; a leading `$.` is kept). Literal constants get no suggestions.
+* `globalOutputs[].sourcePath` suggests the node's own fields (Set Variable only; HTTP responses are unknown). Filter condition `path` suggests the fields of one element when the list comes from a schema.
+* Keys: ↑ / ↓, Enter, Tab, Esc; Ctrl+Space (or ↓ in a one-line field) opens the list.
+* Children of objects are listed as `a.b`. Whether the backend resolves nested names in the colon form (`{{global:a.b}}`) has not been checked.

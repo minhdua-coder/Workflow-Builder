@@ -328,6 +328,13 @@
   .pick label{display:flex; gap:7px; align-items:center; font-size:12.5px; padding:4px 6px; border:1px solid var(--line); border-radius:8px; cursor:pointer}
   #panel #jsonEdit{margin:6px 0 0; min-height:240px; font:11.5px/1.5 ui-monospace,Consolas,monospace}
   .jsonbar{display:flex; gap:8px; justify-content:flex-end; margin-top:8px}
+  /* variable autocomplete (fields marked data-ac) */
+  #acPop{position:fixed; z-index:250; max-height:248px; overflow:auto; background:#fff; border:1px solid var(--ch-300); border-radius:10px; padding:4px;
+    box-shadow:0 12px 28px -10px rgba(0,0,0,.35); font-size:12px}
+  .ac-row{display:flex; align-items:baseline; gap:8px; padding:5px 7px; border-left:3px solid var(--k); border-radius:5px; margin:1px 0; cursor:pointer}
+  .ac-row:hover{background:var(--ch-50)} .ac-row.on{background:var(--ch-100)}
+  .ac-row code{font-weight:600; overflow-wrap:anywhere}
+  .ac-row small{color:var(--muted); font-size:11px; margin-left:auto; text-align:right; flex:0 1 auto; max-width:55%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
   #jsonErr{min-height:14px; white-space:pre-wrap} #jsonErr.err{color:#b30635} #jsonErr.ok{color:#15803d}
 
   /* ---------- Tabs + Agents view ---------- */
@@ -1505,11 +1512,6 @@
   }
   /** all problems that Validate reports (Set Variable rows + references + globalOutputs) */
   const allIssues=()=>[...state.nodes.filter(n=>n.type==='setvar').flatMap(n=>mappingIssues(n).map(msg=>({n,msg}))), ...scopeIssues()];
-  /** suggestions for the path inputs of node n */
-  function refSuggestions(n){
-    const g=[...globalNamesAt(n).keys()].map(k=>'global.'+k), cx=contextAt(n);
-    return [...g, ...(cx ? cx.keys.map(k=>'context.'+k) : [])];
-  }
   /* ---------- Scope visualisation (UI only — never part of the exported / imported JSON) ---------- */
   const litType=v=>{ const t=typedConstant(v); return t===null ? 'null' : Array.isArray(t) ? 'array' : typeof t==='object' ? 'object' : typeof t==='number' ? (Number.isInteger(t)?'integer':'number') : typeof t; };
   const fieldTree=fs=>(fs||[]).filter(f=>f.name.trim()).map(f=>({name:f.name.trim(), type:f.type, required:!!f.required, children:fieldTree(f.fields)}));
@@ -1542,6 +1544,26 @@
     }
     const preds=[...new Set(state.edges.filter(e=>e.to===n.id).map(e=>e.from))].map(byId).filter(Boolean);
     return {globals:[...globals].map(([name,v])=>({name,...v})), ctx:preds.map(q=>({from:q, ...outputOf(q,n)}))};
+  }
+  /** Variables node n can read, for the autocomplete: [{scope, path, type, from}]. Children of objects are listed as a.b; children of an array are not (they need an index). */
+  function acVars(n){
+    const info=scopeInfo(n), st=state.nodes.find(x=>x.type==='start'), startTree=st ? fieldTree(st.meta.inputSchema.fields) : [];
+    const flat=(fs,scope,from,pre='')=>fs.filter(f=>/^[A-Za-z_$]/.test(f.name)).flatMap(f=>[{scope,path:pre+f.name,type:f.type,from,children:f.children},
+      ...(f.type==='array' ? [] : flat(f.children||[],scope,from,pre+f.name+'.'))]);
+    const out=info.globals.flatMap(g=>flat([{...g,children:g.from==='Start input' ? startTree.find(f=>f.name===g.name)?.children : []}],'global',g.from));
+    const prev=info.ctx.filter(c=>!inBody(n,c.from));      // the edge that closes a loop is not a source of the Loop node's own input
+    prev.forEach(c=>out.push(...flat(c.fields,'context',`output of "${c.from.name}"`)));
+    const unknown=prev.find(c=>!c.fields.length && c.from.type!=='start');
+    if(unknown) out.push({scope:'context',path:'',type:'',from:`fields of "${unknown.from.name}" are not known — type the name`});
+    const seen=new Set();
+    return out.filter(v=>{ const k=v.scope+'.'+v.path; return !seen.has(k) && seen.add(k); });
+  }
+  /** Filter: fields of one element of the input list, when the list's schema is known */
+  function acItemFields(n){
+    const m=/^(?:\$\.)?(global|input|context)\.(.+)$/i.exec(n.meta.collectionPath.trim()); if(!m) return [];
+    const scope=lc(m[1])==='context'?'context':'global', list=acVars(n).find(v=>v.scope===scope && v.path && lc(v.path)===lc(m[2]));
+    const flat=(fs,pre='')=>fs.flatMap(f=>[{scope:'',path:pre+f.name,type:f.type,from:'field of each element'}, ...(f.type==='array' ? [] : flat(f.children||[],pre+f.name+'.'))]);
+    return list && list.type==='array' ? flat(list.children||[]) : [];
   }
   /** Outline the nodes the clicked node reads from: blue = context source (previous node), orange dashed = nodes that export globals */
   function markScopes(n){
@@ -1583,7 +1605,7 @@
   /** globalOutputs editor: copies values of this node's output (context) into global for the nodes after it */
   function globalOutputsSec(m,open){
     return sec('globalOutputs',[
-      listEditor(m.globalOutputs,[{key:'name',ph:'caseId'},{key:'sourcePath',ph:'data.caseId'}],()=>({name:'',sourcePath:''}),'Add output'),
+      listEditor(m.globalOutputs,[{key:'name',ph:'caseId'},{key:'sourcePath',ph:'data.caseId',ac:'own'}],()=>({name:'',sourcePath:''}),'Add output'),
       h('small',{class:'note'},'Saves values from THIS node\'s output into global, so later nodes can read global.name. Not supported inside a Loop body; the name must not be executionId, a field of the Start input, or start with "input".')],open);
   }
 
@@ -1742,11 +1764,11 @@
   const panel=$('#panel'), pbody=$('#panelBody');
   let panelId=null, curNode=null;
 
-  function hidePanel(){ panel.hidden=true; panelId=null; markScopes(null); }
+  function hidePanel(){ acClose(); panel.hidden=true; panelId=null; markScopes(null); }
 
   function renderPanel(force){
     const n = selected && selected.kind==='node' ? byId(selected.id) : null;
-    if(!n){ panel.hidden=true; panelId=null; curNode=null; markScopes(null); return; }
+    if(!n){ acClose(); panel.hidden=true; panelId=null; curNode=null; markScopes(null); return; }
     if(!force && panelId===n.id && !panel.hidden) return;      // clicking the same node again: keep the panel as is and don't lose focus
     const st=pbody.scrollTop, same=panelId===n.id;
     panelId=n.id; panel.hidden=false; buildPanel(n);
@@ -1845,8 +1867,9 @@
 
   /* --- control builders --- */
   const lbl=(text,control,hint)=>h('label',{class:'fld'}, h('span',{},text), control, hint?h('small',{},hint):null);
+  const acAttr=ac=>ac ? {'data-ac':ac, autocomplete:'off'} : {};      // which suggestions a field gets — see "Variable autocomplete"
   function tin(obj,key,o={}){
-    const i=h('input',{type:o.number?'number':'text', value:obj[key]??'', placeholder:o.ph||'', spellcheck:'false', list:o.list});
+    const i=h('input',{type:o.number?'number':'text', value:obj[key]??'', placeholder:o.ph||'', spellcheck:'false', list:o.list, ...acAttr(o.ac)});
     if(o.min!=null) i.min=o.min;
     if(o.step!=null) i.step=o.step;
     i.addEventListener('input',()=>{ obj[key]= o.number ? (i.value===''?'':Number(i.value)) : i.value; commit(); });
@@ -1880,7 +1903,7 @@
       arr.forEach((row,i)=>{
         const r=h('div',{class:'lrow'});
         r.style.gridTemplateColumns=`repeat(${cols.length},minmax(0,1fr)) 26px`;
-        cols.forEach(c=>r.append(c.opts ? sel(row,c.key,c.opts) : tin(row,c.key,{ph:c.ph,list:c.list})));
+        cols.forEach(c=>r.append(c.opts ? sel(row,c.key,c.opts) : tin(row,c.key,{ph:c.ph,ac:c.ac})));
         r.append(h('button',{class:'xbtn',title:'Remove row',onclick:()=>{ arr.splice(i,1); draw(); commit(); }},'×'));
         box.append(r);
       });
@@ -1911,12 +1934,12 @@
     draw(); return box;
   }
   /** List of strings (promptPaths) */
-  function strList(arr,ph,addText,list){
+  function strList(arr,ph,addText,ac){
     const box=h('div');
     const draw=()=>{
       box.textContent='';
       arr.forEach((v,i)=>{
-        const inp=h('input',{type:'text',value:v,placeholder:ph,spellcheck:'false',list});
+        const inp=h('input',{type:'text',value:v,placeholder:ph,spellcheck:'false',...acAttr(ac)});
         inp.addEventListener('input',()=>{ arr[i]=inp.value; commit(); });
         const r=h('div',{class:'lrow'},inp,h('button',{class:'xbtn',title:'Remove row',onclick:()=>{ arr.splice(i,1); draw(); commit(); }},'×'));
         r.style.gridTemplateColumns='minmax(0,1fr) 26px'; box.append(r);
@@ -1934,7 +1957,7 @@
         const r=h('div',{class:'lrow'}); r.style.gridTemplateColumns='minmax(0,1fr) 104px minmax(0,1.3fr) 26px';
         const op=h('select',{},['sourcePath','literal'].map(o=>h('option',{value:o},o))); op.value=v.source;
         op.addEventListener('change',()=>{ v.source=op.value; draw(); commit(); });
-        r.append(tin(v,'targetField',{ph:'targetField'}),op,tin(v,v.source,{ph:v.source==='literal'?'constant, e.g. 0 · true · "text"':'context.customer.id · global.x',list:v.source==='literal'?undefined:'refSuggest'}),
+        r.append(tin(v,'targetField',{ph:'targetField'}),op,tin(v,v.source,{ph:v.source==='literal'?'constant, e.g. 0 · true · "text"':'context.customer.id · global.x',ac:v.source==='literal'?undefined:'path'}),
           h('button',{class:'xbtn',title:'Remove mapping',onclick:()=>{ arr.splice(i,1); draw(); commit(); }},'×'));
         box.append(r);
       });
@@ -1952,7 +1975,7 @@
         const val=tin(c,'value',{ph:'value'}); val.disabled=FILTER_NO_VALUE.includes(c.operator);
         const op=h('select',{},FILTER_OPS.map(o=>h('option',{value:o},o))); op.value=c.operator;
         op.addEventListener('change',()=>{ c.operator=op.value; val.disabled=FILTER_NO_VALUE.includes(c.operator); commit(); });
-        r.append(tin(c,'path',{ph:'path (empty = item)'}),op,val,h('button',{class:'xbtn',title:'Remove condition',onclick:()=>{ arr.splice(i,1); draw(); commit(); }},'×'));
+        r.append(tin(c,'path',{ph:'path (empty = item)',ac:'item'}),op,val,h('button',{class:'xbtn',title:'Remove condition',onclick:()=>{ arr.splice(i,1); draw(); commit(); }},'×'));
         box.append(r);
       });
       box.append(h('button',{class:'addbtn',onclick:()=>{ arr.push(newCondition()); draw(); commit(); }},'+ Add condition'));
@@ -1996,7 +2019,7 @@
   }
 
   function buildPanel(n){
-    curNode=n; const cfg=TYPES[n.type], m=n.meta;
+    acClose(); curNode=n; const cfg=TYPES[n.type], m=n.meta;
     $('#panelTitle').textContent=cfg.label;
     $('#panelIc').innerHTML=cfg.icon;
     panel.style.setProperty('--c',cfg.color);
@@ -2031,17 +2054,17 @@
         pbody.append(
           sec('Request',[
             h('div',{style:'display:grid;grid-template-columns:92px 1fr;gap:8px'},
-              lbl('method',sel(m,'method',HTTP_METHODS,()=>buildPanel(n))), lbl('url',tin(m,'url',{ph:'https://…/api/v1/…'}))),
+              lbl('method',sel(m,'method',HTTP_METHODS,()=>buildPanel(n))), lbl('url',tin(m,'url',{ph:'https://…/api/v1/…',ac:'tpl'}))),
             lbl('responsePath',tin(m,'responsePath',{ph:'$'}),'JSONPath that extracts data from the response')]),
-          sec('headers',listEditor(m.headers,[{key:'name',ph:'Authorization'},{key:'value',ph:'Bearer secret:…'}],()=>({name:'',value:''}),'Add header')),
+          sec('headers',listEditor(m.headers,[{key:'name',ph:'Authorization'},{key:'value',ph:'Bearer secret:…',ac:'tpl'}],()=>({name:'',value:''}),'Add header')),
           sec('queryBindings',[
-            listEditor(m.queryBindings,[{key:'key',ph:'lang'},{key:'value',ph:'input.language',list:'refSuggest'}],()=>({key:'',value:''}),'Add query'),
+            listEditor(m.queryBindings,[{key:'key',ph:'lang'},{key:'value',ph:'input.language',ac:'path'}],()=>({key:'',value:''}),'Add query'),
             h('small',{class:'note'},'param → data path (e.g. input.language)')]));
         if(m.method!=='GET'){
-          const ta=h('textarea',{spellcheck:'false',placeholder:'{\n  "policyNumber": "{{input:policynumber}}"\n}'}); ta.value=m.body;
+          const ta=h('textarea',{spellcheck:'false',...acAttr('tpl'),placeholder:'{\n  "policyNumber": "{{input:policynumber}}"\n}'}); ta.value=m.body;
           const check=()=>{ let ok=true; if(ta.value.trim()){ try{ JSON.parse(ta.value); }catch(e){ ok=false; } } ta.classList.toggle('invalid',!ok); };
           ta.addEventListener('input',()=>{ m.body=ta.value; check(); commit(); }); check();
-          pbody.append(sec('body (JSON)',[ta,h('small',{class:'note'},'Supports placeholders such as {{input:field}}, {{global:name}}.')]));
+          pbody.append(sec('body (JSON)',[ta,h('small',{class:'note'},'Supports placeholders such as {{input:field}}, {{global:name}}. Type {{ to pick a variable.')]));
         }
         pbody.append(
           sec('executionPolicy',h('div',{class:'grid2'},
@@ -2058,7 +2081,7 @@
             h('div',{class:'grid2'},
               lbl('agentRevisionNo',tin(m,'agentRevisionNo',{number:true,min:0})),
               lbl('bindingMode',tin(m,'bindingMode',{list:'bindingModes'})))]),
-          sec('promptPaths',[strList(n.promptPaths,'global.policyNumber','Add path','refSuggest'),
+          sec('promptPaths',[strList(n.promptPaths,'global.policyNumber','Add path','path'),
             h('small',{class:'note'},'Values injected into the agent prompt (global.x or context.x). A path that does not exist makes the node fail (NODE_EXECUTION_FAILED).')]),
           sec('outputSchema — returned result',[agentSchemaNote(n),schemaEditor(m.outputSchema,true)]),
           h('datalist',{id:'bindingModes'},h('option',{value:'reference'})));
@@ -2079,7 +2102,7 @@
         pbody.append(
           sec('Loop',[
             lbl('mode',tin(m,'mode',{list:'loopModes'})),
-            lbl('collectionPath',tin(m,'collectionPath',{ph:'$.data'}),'JSONPath to the array to iterate over'),
+            lbl('collectionPath',tin(m,'collectionPath',{ph:'$.data',ac:'path'}),'JSONPath to the array to iterate over'),
             h('div',{class:'grid2'}, lbl('itemAlias',tin(m,'itemAlias',{ph:'currentItem'})), lbl('indexAlias',tin(m,'indexAlias',{ph:'currentIndex'}))),
             h('small',{class:'note'},'No separate loop scope: at every iteration the first node of the body gets context = { itemAlias, indexAlias, accumulator? }; global is unchanged. The loop output is results[] (plus accumulator for Reduce / DoUntil). globalOutputs cannot be used inside the body.'),
             lbl('maxIterations',tin(m,'maxIterations',{number:true,min:1})),
@@ -2092,14 +2115,14 @@
         pbody.append(
           sec('MCP Tool',lbl('toolRegistryId',tin(m,'toolRegistryId',{ph:'GUID of the tool in the registry'}))),
           sec('argumentBindings',[
-            listEditor(m.argumentBindings,[{key:'key',ph:'request'},{key:'value',ph:'context',list:'refSuggest'}],()=>({key:'',value:''}),'Add argument'),
+            listEditor(m.argumentBindings,[{key:'key',ph:'request'},{key:'value',ph:'context',ac:'path'}],()=>({key:'',value:''}),'Add argument'),
             h('small',{class:'note'},'tool argument name → data source (e.g. context)')]));
         break;
 
       case 'filter':
         pbody.append(
           sec('Source list',[
-            lbl('collectionPath',tin(m,'collectionPath',{ph:'$.data.items',list:'refSuggest'}),'Path of the input list to filter'),
+            lbl('collectionPath',tin(m,'collectionPath',{ph:'$.data.items',ac:'path'}),'Path of the input list to filter'),
             lbl('itemAlias',tin(m,'itemAlias',{ph:'item'}),'Name of the current element while the conditions are evaluated')]),
           sec('Filter conditions',[
             lbl('matchMode',sel(m,'matchMode',['all','any']),'all = every condition must match (AND) · any = at least one (OR)'),
@@ -2121,7 +2144,7 @@
 
       case 'switch':
         pbody.append(
-          sec('Condition',[lbl('expressionPath',tin(m,'expressionPath',{ph:'$.status',list:'refSuggest'}),'Value used to branch'),
+          sec('Condition',[lbl('expressionPath',tin(m,'expressionPath',{ph:'$.status',ac:'path'}),'Value used to branch'),
             lbl('defaultCase',tin(m,'defaultCase',{ph:'(optional) default branch'}))]),
           sec('cases',[
             casesEditor(n),
@@ -2133,10 +2156,7 @@
         pbody.append(h('p',{class:'note',style:'margin:12px 0'},'Finish node — it has no config of its own (metadata: {}).'));
         break;
     }
-    if(n.type!=='start' && n.type!=='end'){
-      pbody.append(h('datalist',{id:'refSuggest'},refSuggestions(n).map(v=>h('option',{value:v}))));
-    }
-    const jsonEd=h('textarea',{id:'jsonEdit',spellcheck:'false'}), jsonErr=h('div',{id:'jsonErr',class:'note'});
+    const jsonEd=h('textarea',{id:'jsonEdit',spellcheck:'false',...acAttr(n.type==='http'?'tpl':null)}), jsonErr=h('div',{id:'jsonErr',class:'note'});
     pbody.append(sec('Node JSON',[
       h('small',{class:'note'},'Edit configs / properties as JSON, then click Apply. Paste a full node object (displayName, metadata, promptPaths, position, nodeId) or just the metadata object. Keys left out fall back to their defaults.'),
       jsonEd,
@@ -2150,6 +2170,136 @@
       jsonErr],true));
     refreshJson(n);
   }
+
+  /* ===================== Variable autocomplete ===================== *
+   * Fields of the node panel opt in with data-ac:
+   *   tpl  — text with placeholders (HTTP url, header values, body): suggests inside {{ … }} and inserts {{scope:name}}
+   *   path — the field itself is one variable: suggests right away and inserts scope.name ({{ … }} works in it too)
+   *   own  — a path in this node's own output (globalOutputs.sourcePath) · item — a field of each element (Filter conditions) */
+  const acPop=h('div',{id:'acPop',role:'listbox'}); acPop.hidden=true; document.body.append(acPop);
+  let ac=null;            // open popup: {el, items, on, picked, from, to}
+  let acMute=false;       // true while a picked value is being inserted
+  const AC_COLOR={global:'#b45309', context:'#2563eb', secret:'#666e75', '':'#666e75'};
+  function acClose(){
+    if(ac) ac.el.removeAttribute('aria-activedescendant');
+    ac=null; acPop.hidden=true;
+  }
+  /** Filter + rank variables for what was typed: "", "pol", "global.pol", "input:pol" … → [{v, scope}] */
+  function acMatch(vars,typed){
+    const q=lc(typed), m=/^(global|input|context|secret)\s*[:.]\s*(.*)$/.exec(q), scope=m&&m[1], rest=m?m[2]:q;
+    const alias=scope==='input' || (!m && q.length>1 && 'input'.startsWith(q));      // input.x = global.x
+    const list=[];
+    for(const v of vars) for(const sc of (alias && v.scope==='global' ? (scope?['input']:['input','global']) : [v.scope])){
+      if(scope && sc!==scope) continue;
+      const p=lc(v.path), last=p.split('.').pop();
+      const rank = !rest ? 0 : p && p.startsWith(rest) ? 0 : p && last.startsWith(rest) ? 1 : !m && sc && sc.startsWith(rest) ? 2 : rest.length>1 && p.includes(rest) ? 3 : -1;
+      if(rank>=0 && (v.path || !m)) list.push({v,scope:sc,rank});
+    }
+    return list.sort((a,b)=>a.rank-b.rank);
+  }
+  /** What can be suggested at the caret of el: {items:[{text,label,type,from,color,more}], from, to, auto} or null */
+  function acAt(el,force){
+    const n=curNode, mode=el.dataset.ac, val=el.value, caret=el.selectionStart;
+    if(!n || caret==null || caret!==el.selectionEnd) return null;
+    const open=(mode==='tpl'||mode==='path') && /\{\{(\s*)([\w.:\-]*(?:\s*[:.]\s*[\w.\-]*)?)$/.exec(val.slice(0,caret));
+    if(open){
+      const typed=open[2], sepM=/^(?:global|context)\s*([:.])/i.exec(typed), sep=sepM?sepM[1]:':';
+      const tail=/^[\w.:\-]*\s*\}\}/.exec(val.slice(caret));       // the rest of a placeholder that is already closed gets replaced
+      const vars=[...acVars(n), {scope:'secret',path:'',type:'',from:'a secret kept by the backend — type its name'}];
+      const items=acMatch(vars,typed).map(({v,scope})=>{
+        const s=scope==='global'||scope==='context' ? sep : ':', more=!v.path;
+        return {text:scope+s+v.path+(more?'':'}}'), label:scope+s+(v.path||'…'), type:v.type, from:v.from, color:AC_COLOR[v.scope], more};
+      });
+      return {items, from:caret-typed.length, to:caret+(tail?tail[0].length:0), auto:true};
+    }
+    if(mode==='tpl') return null;
+    const lead=/^\s*(?:\$\.)?/.exec(val)[0], typed=val.slice(lead.length, Math.max(caret,lead.length));
+    if(/[{}]/.test(val)) return null;
+    let vars;
+    if(mode==='own') vars=n.type==='setvar' ? n.meta.mappings.filter(r=>r.targetField.trim()).map(r=>({scope:'',path:r.targetField.trim(),type:'',from:'mapping of this node'})) : [];
+    else if(mode==='item') vars=acItemFields(n);
+    else vars=acVars(n);
+    if(mode==='path' && n.type==='tool') vars.push({scope:'context',path:'',whole:true,type:'',from:'the whole output of the previous node'});
+    const q=force ? '' : typed.trim();
+    const items=acMatch(vars,q).map(({v,scope})=>v.whole ? {text:'context',label:'context',type:'',from:v.from,color:AC_COLOR.context}
+      : {text:(scope?scope+'.':'')+v.path, label:(scope?scope+'.':'')+(v.path||'…'), type:v.type, from:v.from, color:AC_COLOR[v.scope], more:!v.path});
+    const full=lc(val.slice(lead.length)), exact=['context','global'].includes(full) || items.some(i=>!i.more && lc(i.text)===full);
+    if(!force && items.length===1 && exact) return null;            // already complete
+    return {items, from:lead.length, to:val.length, auto:!!q && !exact};
+  }
+  function acOpen(el,force){
+    const r=acAt(el,force);
+    if(!r || !r.items.length) return acClose();
+    ac={el, ...r, on:r.auto?0:-1, picked:false};
+    acPop.textContent='';
+    r.items.forEach((it,i)=>acPop.append(h('div',{class:'ac-row',role:'option',id:'ac-'+i,style:`--k:${it.color}`,title:it.from,
+      onmousemove:()=>{ if(ac && ac.on!==i) acMark(i,false); }, onclick:()=>acPick(i)},
+      h('code',{},it.label), h('small',{},[it.type,it.from].filter(Boolean).join(' · ')))));
+    acPop.hidden=false; acMark(ac.on,true); acPop.scrollTop=0; acPlace(true);
+  }
+  function acMark(i,scroll){
+    ac.on=i;
+    [...acPop.children].forEach((r,j)=>{ r.classList.toggle('on',j===i); r.setAttribute('aria-selected',j===i); if(j===i && scroll) r.scrollIntoView({block:'nearest'}); });
+    if(i>=0) ac.el.setAttribute('aria-activedescendant','ac-'+i); else ac.el.removeAttribute('aria-activedescendant');
+  }
+  /** Caret position (viewport px) inside a textarea, measured with a hidden copy of the text before it */
+  function caretXY(t){
+    const cs=getComputedStyle(t), d=h('div'), mark=h('span',{},'\u200b'), r=t.getBoundingClientRect();
+    for(const p of ['fontFamily','fontSize','fontWeight','fontStyle','letterSpacing','lineHeight','tabSize','textTransform','whiteSpace','overflowWrap','wordBreak',
+      'paddingTop','paddingRight','paddingBottom','paddingLeft']) d.style[p]=cs[p];
+    d.style.cssText+=`;position:absolute;left:0;top:0;visibility:hidden;box-sizing:border-box;width:${t.clientWidth}px`;
+    d.append(t.value.slice(0,t.selectionStart),mark); document.body.append(d);
+    const x=r.left+t.clientLeft+mark.offsetLeft-t.scrollLeft, y=r.top+t.clientTop+mark.offsetTop-t.scrollTop, lh=mark.offsetHeight;
+    d.remove(); return {x,y,h:lh};
+  }
+  function acPlace(opening){
+    const el=ac.el, r=el.getBoundingClientRect(), box=pbody.getBoundingClientRect(), area=el.tagName==='TEXTAREA';
+    const c=area ? caretXY(el) : {x:r.left,y:r.top,h:r.height};
+    const top=Math.max(box.top, area?r.top:-1e9), bottom=Math.min(box.bottom, area?r.bottom:1e9);
+    if(c.y+c.h<=top || c.y>=bottom){                                  // the caret is out of view: scrolled away, or the browser has yet to scroll to it (while typing)
+      if(!opening) return acClose();
+      requestAnimationFrame(()=>{ if(ac && ac.el===el) acPlace(); });
+    }
+    acPop.style.width=Math.min(Math.max(area?0:r.width,330),innerWidth-16)+'px';
+    const w=acPop.offsetWidth, ph=acPop.offsetHeight, below=c.y+c.h+4;
+    acPop.style.left=Math.max(8,Math.min(c.x,innerWidth-w-8))+'px';
+    acPop.style.top=(below+ph<=innerHeight-8 || c.y-ph-4<8 ? Math.min(below,Math.max(8,innerHeight-ph-8)) : c.y-ph-4)+'px';
+  }
+  function acPick(i){
+    const {el,items,from,to}=ac, it=items[i]; acClose();
+    el.focus(); el.setSelectionRange(from,to);
+    acMute=true;
+    try{
+      if(!document.execCommand('insertText',false,it.text)){        // execCommand keeps Ctrl+Z working and fires the input event
+        el.setRangeText(it.text,from,to,'end'); el.dispatchEvent(new Event('input',{bubbles:true}));
+      }
+    } finally { acMute=false; }
+    if(it.more) acOpen(el);                                         // only a scope was inserted: go on with its names, if any
+  }
+  const acField=t=>t && t.dataset && t.dataset.ac && !t.disabled ? t : null;
+  pbody.addEventListener('input',ev=>{ const t=acField(ev.target); if(t && !acMute) acOpen(t); });
+  const acIdle=ev=>{ const t=acField(ev.target); if(!t || (ac && ac.el===t && ev.type==='focusin')) return; if(!t.value || t.dataset.ac==='tpl') acOpen(t); else if(ac) acClose(); };
+  pbody.addEventListener('focusin',acIdle);
+  pbody.addEventListener('click',acIdle);
+  pbody.addEventListener('focusout',()=>acClose());
+  pbody.addEventListener('keydown',ev=>{
+    const t=acField(ev.target); if(!t || ev.isComposing || ev.keyCode===229) return;      // 229: an input method (e.g. Vietnamese Telex) is composing
+    const plain=!ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.shiftKey;
+    if(!ac){
+      if((ev.key===' ' && ev.ctrlKey) || (ev.key==='ArrowDown' && plain && t.tagName==='INPUT')){ acOpen(t,true); if(ac) ev.preventDefault(); }
+      return;
+    }
+    if(ev.key==='Escape'){ acClose(); ev.preventDefault(); ev.stopPropagation(); return; }      // only close the list; keep the focus
+    if(!plain) return;
+    const k=ac.items.length;
+    if(ev.key==='ArrowDown'||ev.key==='ArrowUp'){
+      ac.picked=true; acMark(ev.key==='ArrowDown' ? (ac.on+1)%k : (ac.on<=0?k:ac.on)-1, true); ev.preventDefault();
+    } else if((ev.key==='Enter' && ac.on>=0) || (ev.key==='Tab' && ac.on>=0 && (ac.picked || t.dataset.ac==='tpl'))){ ev.preventDefault(); acPick(ac.on); }
+    else if(ev.key==='ArrowLeft'||ev.key==='ArrowRight'||ev.key==='Home'||ev.key==='End') acClose();
+  });
+  acPop.addEventListener('mousedown',ev=>ev.preventDefault());      // keep the focus in the field
+  window.addEventListener('scroll',ev=>{ if(ac && ev.target!==acPop) acPlace(); },true);
+  window.addEventListener('resize',acClose);
 
   /* ===================== Workflow library: create / open / rename / duplicate / delete ===================== */
   const uid=()=>'wf-'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
