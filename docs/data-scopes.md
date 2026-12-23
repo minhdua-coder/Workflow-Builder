@@ -444,6 +444,7 @@ If the agent's schema is not an object at the top level (for example a list), th
   * a `path` whose type is known and cannot hold a link: `number`, `integer`, `boolean`, `object`, or a list of one of these or of lists. Text that is not a link cannot be recognised, and nothing is reported when the type is not known (HTTP or Tool output, `any`, a list without an item type).
 * Agent `outputSchema` (when it is on): `schemaId`, `version`, field names, duplicate fields, arrays without an item type, and an empty schema that does not allow additional fields.
 * `nodes.<nodeId>` references: an unknown `nodeId`, a node that does not run before this one, a node read from outside its Loop body, a node reading itself, a Conditional Split read where several of its branches lead, and a field that is not in a closed output. Details: [node-references.md](node-references.md#what-the-builder-does-ui-only).
+* File: `operation` empty or unknown, `filePath` empty / a link / not a file object, `skip` and `take` that are not valid whole numbers ([node-file.md](node-file.md#what-the-builder-checks-validate)).
 * Set Variable mappings without a `targetField`, with an invalid or duplicate `targetField`, or without a value.
 
 Open points: whether `literal` is the real key for constants, and whether other nodes (Agent, Tool, Filter) accept `globalOutputs`.

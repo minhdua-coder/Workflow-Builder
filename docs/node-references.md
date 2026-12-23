@@ -50,6 +50,7 @@ for the rest of the run (for every node that ran, also after later nodes replace
 | Switch | what it passes on: the context it received + `matchedCase { label, value, isDefault }` of the case that was taken | `nodes.switch-1.matchedCase.label` |
 | Conditional Split | for a node inside a branch: `{ <outputVariable>: [items of that branch], firstItem }` of **that** branch | `nodes.conditional-split-1.items` |
 | Merge | `{ <alias>: output of that branch or null }` | `nodes.merge-1.approved.status` |
+| File | `{ file: { fileId, fileName, mimeType, size }, pageCount }`: the new file ([node-file.md](node-file.md)) | `nodes.file-1.file` |
 | Loop, read inside its body | the current iteration: `{ <itemAlias>, <indexAlias>, accumulator? }` | `nodes.loop-1.currentItem.code` |
 | Loop, read after the loop | `{ results: [...], accumulator? }` | `nodes.loop-1.results` |
 | a node inside a Loop body, read by a later node of the same body | its output in the **current** iteration | `nodes.set-variable-2.code` |

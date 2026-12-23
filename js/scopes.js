@@ -51,6 +51,7 @@ function outKeys(q,n,seen=[]){
   if(q.type==='agent' && q.meta.outputSchemaOn){ const sc=q.meta.outputSchema; return {from:q, keys:sc.fields.map(f=>f.name.trim()).filter(Boolean), closed:!sc.allowAdditionalFields && sc.fields.length>0}; }
   if(q.type==='agent') return {from:q, keys:['text'], closed:true};      // no outputSchema: the output is only { text }
   if(q.type==='filter') return {from:q, keys:[...new Set([q.meta.outputVariable.trim(), FIRST_ITEM])].filter(Boolean), closed:false};
+  if(q.type==='file') return {from:q, keys:[FILE_OUT, FILE_PAGES], closed:true};      // exactly these two keys (docs/node-file.md)
   if(q.type==='split') return {from:q, keys:[...new Set([q.meta.outputVariable.trim(), FIRST_ITEM])].filter(Boolean), closed:!!q.meta.outputVariable.trim()};      // exactly these two keys
   if(hasInputs(q)) return {from:q, keys:q.meta.inputs.map(x=>x.alias.trim()).filter(Boolean), closed:q.meta.inputs.every(x=>x.alias.trim())};      // exactly the branch names
   return {from:q, keys:[], closed:false};
@@ -72,6 +73,7 @@ function refSlots(n){
     case 'setvar': return of(m.mappings.filter(v=>v.source!=='literal'),'sourcePath');
     case 'loop'  : case 'filter': case 'split': return [[m,'collectionPath']];
     case 'switch': return [[m,'expressionPath']];
+    case 'file'  : return [[m,'filePath']];
     default      : return [];
   }
 }
@@ -106,12 +108,13 @@ function scopeIssues(){
   }
   return out;
 }
-/** all problems that Validate reports (Set Variable rows + Filter limit / outputVariable + Conditional Split cases + Merge branches + Agent promptPaths, filePaths and outputSchema + references + globalOutputs) */
+/** all problems that Validate reports (File operation / filePath / skip / take + Set Variable rows + Filter limit / outputVariable + Conditional Split cases + Merge branches + Agent promptPaths, filePaths and outputSchema + references + globalOutputs) */
 const allIssues=()=>[...state.nodes.filter(n=>n.type==='setvar').flatMap(n=>mappingIssues(n).map(msg=>({n,msg}))),
   ...state.nodes.filter(n=>n.type==='filter').flatMap(n=>filterIssues(n).map(msg=>({n,msg}))),
   ...state.nodes.filter(n=>n.type==='split').flatMap(n=>splitIssues(n).map(msg=>({n,msg}))),
   ...state.nodes.filter(hasInputs).flatMap(n=>mergeIssues(n).map(msg=>({n,msg}))),
   ...state.nodes.filter(n=>n.type==='switch').flatMap(n=>switchIssues(n).map(msg=>({n,msg}))),
+  ...state.nodes.filter(n=>n.type==='file').flatMap(n=>fileIssues(n).map(msg=>({n,msg}))),
   ...state.nodes.filter(n=>n.type==='agent').flatMap(n=>[...pathRowIssues(n,'promptPaths'), ...filePathIssues(n), ...(n.meta.outputSchemaOn?schemaIssues(n.meta.outputSchema):[])].map(msg=>({n,msg}))), ...scopeIssues()];
 /* ---------- Scope visualisation (UI only — never part of the exported / imported JSON) ---------- */
 const litType=v=>{ const t=typedConstant(v); return t===null ? 'null' : Array.isArray(t) ? 'array' : typeof t==='object' ? 'object' : typeof t==='number' ? (Number.isInteger(t)?'integer':'number') : typeof t; };
@@ -182,6 +185,8 @@ function outputOf(q,n,seen=[]){
     case 'filter': return filterOutput(q,seen);
     case 'split' : return splitOutput(q,n,seen);
     case 'merge' : return mergeOutput(q,seen);
+    case 'file'  : return {fields:[{name:FILE_OUT, type:'object', required:true, children:FILE_FIELDS}, {name:FILE_PAGES, type:'integer', required:true, children:[]}],
+                           note:`the new file object + ${FILE_PAGES}, the number of pages it has`};
     case 'loop'  : return inBody(q,n)
       ? {fields:[{name:q.meta.itemAlias.trim()||'currentItem', type:'item', children:[]},{name:q.meta.indexAlias.trim()||'currentIndex', type:'integer', children:[]}], note:'entry of the loop body (+ accumulator when configured)'}
       : {fields:[{name:'results', type:'array', children:[]}], note:'after the loop (+ accumulator for Reduce / DoUntil)'};

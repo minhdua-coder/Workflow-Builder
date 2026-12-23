@@ -179,6 +179,34 @@ function mappingIssues(n){
   });
   return out;
 }
+/* File node: one operation on one file. It reads a file object { fileId, fileName, mimeType, size } at filePath and puts out a NEW file object
+ * (the source file is not changed). The backend keeps the bytes in its own storage and finds them by fileId (docs/node-file.md).
+ * operation pdfPages: skip the first `skip` pages, then keep `take` pages (empty = every page after skip). */
+const FILE_OPS={pdfPages:'Keep some pages of a PDF: skip the first pages, then take a number of pages'};
+const FILE_OUT='file', FILE_PAGES='pageCount';      // keys of the File node's output
+const FILE_FIELDS=[{name:'fileId',type:'string'},{name:'fileName',type:'string'},{name:'mimeType',type:'string'},{name:'size',type:'integer'}].map(f=>({...f,required:true,children:[]}));
+/** File: messages for operation, filePath, skip and take */
+function fileIssues(n){
+  const m=n.meta, out=[], op=String(m.operation??'').trim(), p=String(m.filePath??'').trim();
+  if(!FILE_OPS[op]) out.push(op ? `operation "${op}" does not exist — use ${Object.keys(FILE_OPS).join(' or ')}` : 'operation is empty — choose what to do with the file');
+  if(!p) out.push(`filePath is empty — choose the file object to read, e.g. ${NODES}.<nodeId>.${FILE_OUT}`);
+  else if(/^(https?:|data:)/i.test(p)) out.push('filePath is a link itself; it must be the path of a variable that holds a file object (e.g. nodes.http-1.file)');
+  else {
+    const key=lc(plainPath(p).replace(/^input\./i,'global.')), hits=acVars(n).filter(v=>v.path && !v.node && lc(v.scope+'.'+v.path)===key);
+    const types=hits.map(v=>v.type);
+    if(hits.length && types.every(t=>t && !t.split(' | ').some(x=>['object','any','item','default'].includes(x) || x.startsWith('from '))))
+      out.push(`filePath: ${p} is of type ${[...new Set(types)].join(' / ')}, not a file object { fileId, fileName, mimeType, size }`);
+    else if(hits.length && hits.every(v=>v.type==='object' && v.children && v.children.length && !v.children.some(c=>lc(c.name)==='fileid')))
+      out.push(`filePath: ${p} is an object without a fileId field, so it is not a file object { fileId, fileName, mimeType, size }`);
+  }
+  if(op==='pdfPages'){
+    const s=limitOut(m.skip), t=limitOut(m.take);
+    if(s!==undefined && !(Number.isSafeInteger(s) && s>=0)) out.push(`skip must be a whole number of 0 or more, or empty for 0 (now: ${String(m.skip).trim()})`);
+    if(t===0) out.push('take is 0, so no page would be kept — leave it empty to keep every page after skip, or use 1 or more');
+    else if(t!==undefined && !(Number.isSafeInteger(t) && t>=1)) out.push(`take must be a whole number of 1 or more, or empty to keep every page after skip (now: ${String(m.take).trim()})`);
+  }
+  return out;
+}
 function uniqueId(base){ let id=base,i=1; while(byId(id)) id=`${base}-${++i}`; return id; }
 
 function defaultMeta(type){
@@ -194,6 +222,7 @@ function defaultMeta(type){
     case 'split' : return {collectionPath:'$.data', itemAlias:'item', aliasPaths:true, cases:[], outputVariable:'items'};
     case 'merge' : return {inputs:[]};       // [{alias}] ↔ the edge into input dot i
     case 'filter': return {collectionPath:'$.data', itemAlias:'item', aliasPaths:true, matchMode:'all', conditions:[], limit:'', outputVariable:'filteredItems'};
+    case 'file'  : return {operation:'pdfPages', filePath:'', skip:'', take:''};      // skip / take kept as typed text, like the Filter limit
     default      : return {};
   }
 }

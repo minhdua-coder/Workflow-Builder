@@ -46,6 +46,13 @@ function nodeToJson(n){
     case 'merge':
       md={inputs:m.inputs.map(x=>({alias:x.alias}))};
       break;
+    case 'file':
+      md={operation:m.operation, filePath:m.filePath};
+      if(m.operation==='pdfPages'){
+        md.skip=limitOut(m.skip)??0;                                            // empty = 0
+        if(limitOut(m.take)!==undefined) md.take=limitOut(m.take);              // optional: empty = every page after skip → no key at all
+      }
+      break;
     case 'switch':
       md={expressionPath:m.expressionPath, cases:m.cases.map(caseOut)};
       if(m.defaultCase) md.defaultCase=m.defaultCase;
@@ -94,6 +101,8 @@ function metaFromJson(type,md,node){
     case 'split':
       Object.assign(d,{collectionPath:md.collectionPath??d.collectionPath, itemAlias:md.itemAlias||d.itemAlias, outputVariable:md.outputVariable??d.outputVariable,
         cases:(Array.isArray(md.cases)?md.cases:[]).map(c=>({label:String(c?.label??''), matchMode:matchModeIn(c?.matchMode), conditions:conditionsIn(c?.conditions,aliasOf(md))}))}); break;
+    case 'file':
+      Object.assign(d,{operation:String(md.operation??d.operation), filePath:String(md.filePath??''), skip:limitIn(md.skip), take:limitIn(md.take)}); break;
     case 'merge':
       d.inputs=(Array.isArray(md.inputs)?md.inputs:[]).map(x=>({alias:String((typeof x==='string' ? x : x?.alias)??'')})); break;
     case 'switch':

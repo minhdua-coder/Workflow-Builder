@@ -67,6 +67,10 @@ function refreshSwitchIssues(n,box=$('#swIssues')){
   if(!box || n.type!=='switch') return;
   box.textContent=''; const b=schemaIssuesBox(switchIssues(n)); if(b) box.append(b);
 }
+function refreshFileIssues(n,box=$('#fileIssues')){
+  if(!box || n.type!=='file') return;
+  box.textContent=''; const b=schemaIssuesBox(fileIssues(n)); if(b) box.append(b);
+}
 function refreshFilterIssues(n,box=$('#fltIssues'),outBox=$('#fltOutIssues')){
   if(n.type!=='filter' && n.type!=='split' && !hasInputs(n)) return;
   const show=(el,list)=>{ if(!el) return; el.textContent=''; const b=schemaIssuesBox(list); if(b) el.append(b); };
@@ -143,7 +147,7 @@ function commit(){
   if(commitHook) return commitHook();
   const n=curNode; if(!n) return;
   els.get(n.id).querySelector('b').textContent = n.name || TYPES[n.type].label;
-  save(); refreshJson(n); refreshScopes(); refreshSchemaIssues(n); refreshFilterIssues(n); refreshSwitchIssues(n);
+  save(); refreshJson(n); refreshScopes(); refreshSchemaIssues(n); refreshFilterIssues(n); refreshSwitchIssues(n); refreshFileIssues(n);
 }
 
 /* --- control builders --- */
@@ -547,6 +551,23 @@ function buildPanel(n){
           h('small',{class:'note'},'The next node reads by these names, so after renaming a branch change context.<name> there too; Validate lists the places that no longer fit.'),
           h('small',{class:'note'},'A branch that did not run gives null: context.<name> exists, but a path inside it such as context.<name>.id does not, and a node that reads a missing path fails.'),
           h('small',{class:'note'},'New node: the backend has to implement it first (docs/node-merge.md).')]));
+      break; }
+
+    case 'file': {
+      const issues=h('div',{id:'fileIssues'}), pdf=m.operation==='pdfPages'; refreshFileIssues(n,issues);
+      pbody.append(...[
+        h('p',{class:'note',style:'margin:12px 0 0'},'Works on one file and puts out a new file; the source file is not changed. Files move between nodes as a file object { fileId, fileName, mimeType, size }: the backend keeps the bytes in its own storage and finds them by fileId.'),
+        sec('File',[issues,
+          lbl('operation',sel(m,'operation',Object.keys(FILE_OPS),()=>buildPanel(n)),FILE_OPS[m.operation]||'This operation is not known to the builder; it is exported as it is.'),
+          lbl('filePath',tin(m,'filePath',{ph:`${NODES}.http-1.${FILE_OUT}`,ac:'path'}),`Path of the file object to read: ${NODES}.<nodeId>.<field>, context.<field> or global.<name>. Type ${NODES}. for suggestions.`)]),
+        pdf ? sec('Pages',[
+          h('div',{class:'grid2'},
+            lbl('skip',tin(m,'skip',{ph:'0'}),'Pages to leave out at the start. Empty = 0.'),
+            lbl('take',tin(m,'take',{ph:'empty = all the rest'}),'Pages to keep after that. Empty = every page that is left; the key is then left out of the JSON.')),
+          h('small',{class:'note'},'Example: a 10-page PDF with skip 2 and take 3 keeps pages 3, 4 and 5. A take larger than what is left keeps what is left. When skip leaves no page, or the file is not a PDF, the node fails.')]) : null,
+        sec('Output',[
+          h('small',{class:'note'},`The next node reads context.${FILE_OUT} (the new file object) and context.${FILE_PAGES} (how many pages it has). Later nodes read ${NODES}.${n.id}.${FILE_OUT}.`),
+          h('small',{class:'note'},'New node: the backend has to implement it first (docs/node-file.md).')])].filter(Boolean));      // no Pages section for another operation
       break; }
 
     case 'setvar':
