@@ -46,11 +46,6 @@ canvas.addEventListener('pointerdown', ev=>{
   // 4) handles of the selected edge / select an edge / drag the line to bend it
   const eh=t.closest('[data-eh]'), se=selEdge();
   if(eh || t.closest('[data-case-edge]') || t.closest('[data-edge]')) picked.clear();      // an edge is clicked: the picked nodes are let go
-  if(eh && eh.dataset.eid){      // an end handle of the edge under the mouse: select that edge and drag its end
-    const id=eh.dataset.eid; hoverEdge=null;
-    select({kind:'edge',id}); placeEdgeBar(ev.clientY);
-    edgeDragStart(ev,id,'end',eh.getAttribute('data-i')); ev.preventDefault(); return;
-  }
   if(eh && se){ const i=eh.getAttribute('data-i'); edgeDragStart(ev,se.id,eh.getAttribute('data-eh'), eh.getAttribute('data-eh')==='end' ? i : Number(i)); ev.preventDefault(); return; }
   const pill=t.closest('[data-case-edge]');
   if(pill){ edgeDragStart(ev,pill.getAttribute('data-case-edge'),'line',0,true); ev.preventDefault(); return; }
