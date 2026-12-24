@@ -412,3 +412,39 @@ function schemaFromText(text,fmt){
   if(errs.length) throw new Error(errs.slice(0,6).join('\n')+(errs.length>6?`\n… ${errs.length-6} more`:''));
   return {schema:schemaIn(o,newSchema('agent.output',false)), warnings:warns};
 }
+
+/* ---- Syntax colours for the outputSchema text view: HTML with <span class="t-…"> around keys, strings, numbers, true / false / null, punctuation and comments.
+   Only for display (a <pre> under the textarea), so it never has to be exact: what it cannot tell is left plain. */
+const hlEsc=x=>x.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const hlSpan=(c,x)=>x ? `<span class="t-${c}">${hlEsc(x)}</span>` : '';
+function highlightSchemaText(text,fmt){ return fmt==='yaml' ? text.split('\n').map(hlYamlLine).join('\n') : hlJson(text); }
+function hlJson(text){
+  const re=/("(?:[^"\\\n]|\\.)*"?)(\s*:)?|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|\b(true|false|null)\b|([{}\[\],:])/g;
+  let out='', at=0, m;
+  while((m=re.exec(text))){
+    out+=hlEsc(text.slice(at,m.index)); at=re.lastIndex;
+    if(m[1]!=null) out+= m[2] ? hlSpan('key',m[1])+hlSpan('punc',m[2]) : hlSpan('str',m[1]);
+    else if(m[3]!=null) out+=hlSpan('num',m[3]);
+    else if(m[4]!=null) out+=hlSpan('bool',m[4]);
+    else out+=hlSpan('punc',m[5]);
+  }
+  return out+hlEsc(text.slice(at));
+}
+function hlYamlScalar(v){
+  const m=/^(\s*)(.*?)(\s*)$/.exec(v); let [ ,lead,body,tail]=m, cmt='';
+  if(!/^["']/.test(body)){ const c=body.search(/(^|\s)#/); if(c>=0){ cmt=body.slice(c); body=body.slice(0,c); } }      // a # after a space starts a comment, outside quotes
+  const b=body.trimEnd(), sp=body.slice(b.length);
+  let cls='str';
+  if(/^(true|false|null|~|True|False|Null|TRUE|FALSE|NULL)$/.test(b)) cls='bool';
+  else if(/^[-+]?(\d+(\.\d*)?|\.\d+)([eE][-+]?\d+)?$/.test(b)) cls='num';
+  else if(/^[\[\]{}|>]+$/.test(b)) cls='punc';
+  return hlEsc(lead)+hlSpan(cls,b)+hlEsc(sp)+hlSpan('cmt',cmt)+hlEsc(tail);
+}
+function hlYamlLine(line){
+  if(/^\s*#/.test(line)) return hlSpan('cmt',line);
+  const m=/^(\s*)((?:-\s+)*)("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s"'#:-][^:#]*?|-[^\s:#][^:#]*?)?(\s*:)(?=\s|$)(.*)$/.exec(line);
+  if(m && m[3]!=null) return hlEsc(m[1])+hlSpan('punc',m[2])+hlSpan('key',m[3])+hlSpan('punc',m[4])+hlYamlScalar(m[5]);
+  const d=/^(\s*)((?:-\s*)+)(.*)$/.exec(line);      // a list item without a key: - value
+  if(d && /^-(\s|$)/.test(d[2])) return hlEsc(d[1])+hlSpan('punc',d[2])+hlYamlScalar(d[3]);
+  return hlYamlScalar(line);
+}

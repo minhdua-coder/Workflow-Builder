@@ -384,7 +384,13 @@ body.connecting .node.drop-ok .port.target, body.connecting .node.drop-ok .port{
 .schViews .btn + .btn{border-left:1px solid var(--line)}
 .schViews .btn.on{background:color-mix(in srgb, var(--c) 12%, #fff); color:var(--text); font-weight:600}
 .schViews .btn:disabled{opacity:.4; cursor:default}
-#panel textarea.schText{font:11.5px/1.5 ui-monospace,Consolas,monospace; min-height:200px; tab-size:2}
+/* the text sits in a transparent textarea over a <pre> with the same font, padding and border, which shows the colours */
+.schEd{position:relative}
+#panel textarea.schText, .schHl{font:11.5px/1.5 ui-monospace,Consolas,monospace; tab-size:2; letter-spacing:0; white-space:pre; padding:6px 8px; border-width:1px}
+#panel textarea.schText{position:relative; z-index:1; display:block; min-height:200px; background:transparent; color:transparent; caret-color:var(--text); -webkit-text-fill-color:transparent}
+#panel textarea.schText::selection{background:rgba(0,120,215,.22); color:transparent}
+.schHl{position:absolute; inset:0; margin:0; border-style:solid; border-color:transparent; border-radius:8px; background:#fff; color:var(--text); overflow:hidden; pointer-events:none; box-sizing:border-box}
+.schHl .t-key{color:#0451a5} .schHl .t-str{color:#a31515} .schHl .t-num{color:#098658} .schHl .t-bool{color:#0000ff} .schHl .t-punc{color:#7a828a} .schHl .t-cmt{color:#008000; font-style:italic}
 .schMsg{font-size:11px; line-height:1.45; margin-top:4px; white-space:pre-wrap; overflow-wrap:anywhere}
 .schMsg.ok{color:var(--ok)} .schMsg.warn{color:var(--warn)} .schMsg.err{color:var(--bad)}
 /* variable autocomplete (fields marked data-ac) */

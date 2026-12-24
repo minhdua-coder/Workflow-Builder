@@ -87,7 +87,11 @@ function schemaTextEditor(n,fmt,onApplied){
   t.rows=Math.min(28,Math.max(10,t.value.split('\n').length+1));
   const show=(kind,text)=>{ msg.className='schMsg '+kind; msg.textContent=text; };
   const ok=()=>show('ok',`✓ Valid ${fmt.toUpperCase()} — this is the outputSchema the export writes`);
+  const hl=h('pre',{class:'schHl','aria-hidden':'true'});
+  const paint=()=>{ hl.innerHTML=highlightSchemaText(t.value,fmt)+'\n '; hl.scrollTop=t.scrollTop; hl.scrollLeft=t.scrollLeft; };
+  t.addEventListener('scroll',()=>{ hl.scrollTop=t.scrollTop; hl.scrollLeft=t.scrollLeft; });
   const read=()=>{
+    paint();
     try{
       const r=schemaFromText(t.value,fmt);
       m.outputSchema=r.schema; t.classList.remove('invalid'); t.dataset.bad='';
@@ -101,8 +105,8 @@ function schemaTextEditor(n,fmt,onApplied){
     if(e.key==='Tab' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && t.dataset.esc!=='1'){ e.preventDefault(); t.setRangeText('  ',t.selectionStart,t.selectionEnd,'end'); read(); return; }
     t.dataset.esc='';
   });
-  ok();
-  return h('div',{class:'schTextBox'},t,msg);
+  ok(); paint();
+  return h('div',{class:'schTextBox'},h('div',{class:'schEd'},hl,t),msg);
 }
 function outputSchemaSec(n){
   const m=n.meta, box=h('div');
