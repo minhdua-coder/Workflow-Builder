@@ -7,23 +7,40 @@ for(const g of PALETTE_GROUPS){
   const list=document.createElement('div'); list.className='pal-list';
   for(const t of g.types){
     const c=TYPES[t], d=document.createElement('div');
+    // icon only, like draw.io's shape panel; the name shows in a tooltip on hover (long-press on touch)
     d.className='pal-item'; d.dataset.type=t; d.style.setProperty('--c',c.color);
-    d.innerHTML=`<div class="ic">${c.icon}</div><div><b>${c.label}</b><small>${c.sub}</small></div>`;
+    d.setAttribute('role','button'); d.setAttribute('aria-label',`${c.label}: ${c.sub}`);
+    d.innerHTML=`<div class="ic">${c.icon}</div>`;
     list.appendChild(d);
   }
   sec.appendChild(list); pal.appendChild(sec);
   sec.addEventListener('toggle',()=>{ palFolded[g.id]=!sec.open; try{ localStorage.setItem(PAL_KEY,JSON.stringify(palFolded)); }catch(e){} });
 }
 
+/* Name tooltip: hover with a mouse; on touch, press and hold an icon (holding does not add the node) */
+const palTip=document.createElement('div'); palTip.id='palTip'; palTip.setAttribute('role','tooltip'); document.body.appendChild(palTip);
+function showPalTip(item){
+  const c=TYPES[item.dataset.type], r=item.getBoundingClientRect();
+  palTip.innerHTML=`<b>${c.label}</b><small>${c.sub}</small>`; palTip.style.setProperty('--c',c.color);
+  palTip.style.left=(r.right+8)+'px'; palTip.style.top=(r.top+r.height/2)+'px'; palTip.classList.add('on');
+}
+const hidePalTip=()=>palTip.classList.remove('on');
+pal.addEventListener('pointerover', ev=>{ const it=ev.target.closest('.pal-item'); if(it && ev.pointerType!=='touch' && !pd) showPalTip(it); });
+pal.addEventListener('pointerout', ev=>{ const it=ev.target.closest('.pal-item'); if(it && !it.contains(ev.relatedTarget)) hidePalTip(); });
+pal.addEventListener('contextmenu', ev=>{ if(ev.target.closest('.pal-item')) ev.preventDefault(); });   // long-press menu on touch
+
 let pd=null;
 pal.addEventListener('pointerdown', ev=>{
   const item=ev.target.closest('.pal-item'); if(!item||ev.button!==0) return;
-  pd={type:item.dataset.type, sx:ev.clientX, sy:ev.clientY, ghost:null};
+  pd={type:item.dataset.type, sx:ev.clientX, sy:ev.clientY, ghost:null, long:false, timer:null};
+  hidePalTip();
+  if(ev.pointerType==='touch'){ const p=pd; p.timer=setTimeout(()=>{ if(pd===p && !p.ghost){ p.long=true; showPalTip(item); } },450); }
   ev.preventDefault();
 });
 window.addEventListener('pointermove', ev=>{
   if(!pd) return;
-  if(!pd.ghost && Math.hypot(ev.clientX-pd.sx,ev.clientY-pd.sy)>5){
+  if(!pd.ghost && !pd.long && Math.hypot(ev.clientX-pd.sx,ev.clientY-pd.sy)>5){
+    clearTimeout(pd.timer);
     const g=document.createElement('div'); g.className='node ghost'; g.style.setProperty('--c',TYPES[pd.type].color);
     g.style.position='fixed'; const c=TYPES[pd.type];
     g.innerHTML=`<div class="ic">${c.icon}</div><div class="lbl"><b>${c.label}</b><small>${c.sub}</small></div>`;
@@ -33,7 +50,8 @@ window.addEventListener('pointermove', ev=>{
 });
 window.addEventListener('pointerup', ev=>{
   if(!pd) return;
-  const {type,ghost}=pd; pd=null;
+  const {type,ghost,long,timer}=pd; pd=null; clearTimeout(timer);
+  if(long){ setTimeout(hidePalTip,1200); return; }     // the hold only showed the name
   if(ghost){
     ghost.remove();
     const r=canvas.getBoundingClientRect();
