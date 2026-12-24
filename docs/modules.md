@@ -22,12 +22,12 @@ docs/               specs for the backend and notes on behaviour
 | `util.js` | `byId`, `toast`, screen ↔ canvas coordinates, `applyView` |
 | `geometry.js` | Where ports sit and how every edge is drawn: `edgeGeom`, curves, steps, lanes, Loop return paths (`returnGeom`), which part of an edge is under the pointer |
 | `storage.js` | The workflow library in localStorage: `lib`, `persist`, `save`, the save status in the top bar |
-| `node.js` | Add, draw, place, duplicate and remove nodes; Loop bodies |
+| `node.js` | Add, draw, place, duplicate and remove nodes; Loop bodies; several nodes at once: delete, copy / cut / paste, duplicate (`placeClip`, docs/selection.md) |
 | `edges.js` | Connect rules (`canConnect`), output and input dots, `renderEdges`, the Motion switch, the edge toolbar, dragging edges, `select` |
 | `branches.js` | Disabled branches of a Switch / Conditional Split (debugging): which nodes and edges are off (`offParts`), greying them, `setCaseOff`, and what Export leaves out (`exportCut`, docs/disabled-branches.md) |
-| `canvas.js` | Mouse and touch on the canvas: pan, zoom, drag nodes, draw a new edge, keyboard shortcuts |
+| `canvas.js` | Mouse and touch on the canvas: selection box on empty canvas, pan (Space / middle / right drag, one finger), zoom, drag nodes, draw a new edge, keyboard shortcuts (docs/selection.md) |
 | `toolbar.js` | The component list, grouped by function (`PALETTE_GROUPS` in config.js, icons only with the name in a tooltip on hover or long-press, folded groups kept in localStorage; UI only, not in the JSON), drag or click to add, and Fit |
-| `groups.js` | Groups: named frames around nodes (display only), picking several nodes (Shift+click, Shift+drag box), Group / Ungroup, `Groups` in the JSON (docs/groups.md) |
+| `groups.js` | Groups: named frames around nodes (display only), picking several nodes (selection box, Shift+click; docs/selection.md), Group / Ungroup, `Groups` in the JSON (docs/groups.md) |
 | `arrange.js` | Arrange with ELK (`planLayout`, `runElk`, `setLanes`), Validate, Reset, the Export and Import dialogs |
 | `node-meta.js` | Node metadata: defaults, conditions, cases, aliases, mappings, schemas, the File node's operations (docs/node-file.md), the Aggregate checks (docs/node-aggregate.md), the Join checks (docs/node-join.md), and the checks Validate runs on them |
 | `scopes.js` | Data scopes: what each node receives and produces (`contextAt`, `outputOf`, `varsAt`), the Data scopes panel |

@@ -12,7 +12,7 @@ The code is in `js/history.js`. The exported JSON is not changed by any of this.
 ## What is one step
 
 Every change that the app saves is undoable: adding, moving, duplicating and deleting nodes, connecting and
-disconnecting, edge shape, line, width, colour, bends and moved ends, groups (make, rename, colour, move,
+disconnecting, moving / deleting / pasting / duplicating several selected nodes (docs/selection.md), edge shape, line, width, colour, bends and moved ends, groups (make, rename, colour, move,
 ungroup), Arrange, Reset, and every edit in the node
 panel (name, nodeId, cases, conditions, schemas, the per-node JSON editor's Apply, …).
 

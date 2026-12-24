@@ -2,10 +2,21 @@
 let drag=null, conn=null, pan=null;
 let pendingFocus=null;      // {id, idx}: after connecting from a Switch, the panel focuses the label of the new case
 
+let spaceDown=false;         // Space held: a left drag anywhere on the canvas pans (docs/selection.md)
+let touchBox=0;              // touch: timer of the long press that turns a one-finger pan into a selection box
+function startPan(ev){
+  pan={sx:ev.clientX, sy:ev.clientY, vx:state.view.x, vy:state.view.y, btn:ev.button, moved:false};
+  canvas.classList.add('panning'); ev.preventDefault();
+}
+
 canvas.addEventListener('pointerdown', ev=>{
-  if(ev.button!==0 || ed) return;             // ed: a second finger must not start anything while an edge is being dragged
+  if(ed || drag || conn || pan || mq) return;     // ed: a second finger must not start anything while an edge is being dragged
   const t=ev.target;
   if(t.closest('#edgeBar') || t.closest('#tools')) return;      // the buttons at the bottom right (Group, Fit, …) keep the selection
+  if(t.closest('input,textarea,select')) return;                // typing a group name
+  // 0) pan: middle or right button anywhere, or Space + left button (like draw.io). The selection stays.
+  if(ev.button===1 || ev.button===2 || (ev.button===0 && spaceDown)){ startPan(ev); return; }
+  if(ev.button!==0) return;
 
   // 1) start connecting from a dot
   const port=t.closest('.port');
@@ -60,14 +71,24 @@ canvas.addEventListener('pointerdown', ev=>{
   // 5) a group frame: select it and drag it with its nodes (groups.js) · Shift / Ctrl / Cmd + drag on the background or a frame: a box that picks nodes
   const gel=t.closest('.ngroup');
   if(gel && !ev.shiftKey && !ev.ctrlKey && !ev.metaKey && groupPointerDown(ev,gel)) return;
-  if(ev.shiftKey||ev.ctrlKey||ev.metaKey){ startMarquee(ev); return; }
+  const add=ev.shiftKey||ev.ctrlKey||ev.metaKey;
+  if(ev.pointerType!=='touch' || add){ startMarquee(ev,add); return; }    // 6) mouse / pen on the background: drag a box to select (Shift / Ctrl / Cmd: add to the selection)
 
-  // 6) background: deselect + drag to pan
+  // 7) touch on the background: deselect + one-finger pan; a long press (still finger) then drag draws a selection box instead
   picked.clear();
   select(null);
-  pan={sx:ev.clientX, sy:ev.clientY, vx:state.view.x, vy:state.view.y};
-  canvas.classList.add('panning');
+  startPan(ev);
+  clearTimeout(touchBox);
+  touchBox=setTimeout(()=>{
+    if(!pan || pan.moved) return;
+    const p={clientX:pan.sx, clientY:pan.sy, preventDefault(){}};
+    pan=null; canvas.classList.remove('panning');
+    if(navigator.vibrate) try{ navigator.vibrate(15); }catch(e){}
+    startMarquee(p,false);
+  },450);
 });
+canvas.addEventListener('mousedown', ev=>{ if(ev.button===1) ev.preventDefault(); });      // middle button: no autoscroll, it pans
+canvas.addEventListener('contextmenu', ev=>{ if(!ev.target.closest('input,textarea,select')) ev.preventDefault(); });   // right drag pans, so no browser menu on the canvas
 
 window.addEventListener('pointermove', ev=>{
   if(ed){ if(ev.pointerId===ed.pid) edgeDragMove(ev); return; }
@@ -85,6 +106,7 @@ window.addEventListener('pointermove', ev=>{
   } else if(conn){
     updatePreview(ev);
   } else if(pan){
+    if(!pan.moved && Math.hypot(ev.clientX-pan.sx,ev.clientY-pan.sy)>=6) pan.moved=true;
     state.view.x=pan.vx+(ev.clientX-pan.sx); state.view.y=pan.vy+(ev.clientY-pan.sy); applyView();
   } else hoverSeg(ev);
 });
@@ -101,7 +123,9 @@ window.addEventListener('pointerup', ev=>{
   if(mq) endMarquee();
   if(conn){ finishConnect(ev); }
   if(pan){ pan=null; canvas.classList.remove('panning'); save(true); }
+  clearTimeout(touchBox);
 });
+window.addEventListener('pointercancel', ev=>{ if(pan){ pan=null; canvas.classList.remove('panning'); } if(mq) endMarquee(); clearTimeout(touchBox); });
 
 function nodeUnder(ev){
   const el=document.elementFromPoint(ev.clientX,ev.clientY);
@@ -237,11 +261,14 @@ window.addEventListener('keydown', ev=>{
   }
   const typing = ev.target.closest && ev.target.closest('input,textarea,select,[contenteditable]');
   if(typing){ if(ev.key==='Escape') ev.target.blur(); return; }   // typing in the panel: do not delete the node
+  if(ev.key===' ' && $('#exp').hidden && $('#imp').hidden && $('#lib').hidden){      // hold Space: drag to pan
+    ev.preventDefault(); if(ev.target.closest && ev.target.closest('button')) ev.target.blur();
+    if(!spaceDown){ spaceDown=true; canvas.classList.add('space-pan'); }
+    return;
+  }
   if(groupKeys(ev)) return;                                       // Ctrl+G, Ctrl+Shift+G, Ctrl+A (groups.js)
-  if((ev.key==='Delete'||ev.key==='Backspace') && picked.size && !ed && !drag){      // several picked nodes: delete them all, as one undo step
-    const ids=[...picked], keepStart=ids.some(i=>byId(i)?.type==='start');
-    picked.clear(); ids.forEach(removeNode);
-    if(keepStart) toast('Start cannot be deleted');
+  if((ev.key==='Delete'||ev.key==='Backspace') && picked.size && !ed && !drag){      // several picked nodes: delete them all (and their edges), as one undo step
+    deleteNodes([...picked]);
     return;
   }
   if((ev.key==='Delete'||ev.key==='Backspace') && selected && !ed){      // not while an edge is being dragged
@@ -252,10 +279,24 @@ window.addEventListener('keydown', ev=>{
       removeNode(selected.id);
     } else removeEdge(selected.id);
   }
-  if((ev.ctrlKey||ev.metaKey) && !ev.altKey && ev.key.toLowerCase()==='d'){   // Ctrl/Cmd+D: duplicate the selected node
+  if((ev.ctrlKey||ev.metaKey) && !ev.altKey && ev.key.toLowerCase()==='d'){   // Ctrl/Cmd+D: duplicate the selected node, or the picked nodes with the edges between them
     ev.preventDefault();
-    if(selected && selected.kind==='node') duplicateNode(selected.id);
+    if(drag||conn||pan||ed||mq) return;
+    if(picked.size>1) duplicateMany([...picked]);
+    else if(selected && selected.kind==='node') duplicateNode(selected.id);
+    else if(picked.size) duplicateNode([...picked][0]);
+    return;
+  }
+  if((ev.ctrlKey||ev.metaKey) && !ev.altKey && !ev.shiftKey && ['c','x','v'].includes(ev.key.toLowerCase()) && !String(getSelection()||'') && $('#exp').hidden && $('#imp').hidden && $('#lib').hidden){   // Ctrl/Cmd+C / X / V: copy, cut, paste nodes (clipboard of this page)
+    if(drag||conn||pan||ed||mq) return;
+    const k=ev.key.toLowerCase();
+    if(k==='v'){ if(nodeClip){ ev.preventDefault(); pasteNodes(); } return; }
+    const ids=selIds(); if(!ids.length) return;
+    ev.preventDefault(); copyNodes(ids);
+    if(k==='x') deleteNodes(ids);
     return;
   }
   if(ev.key==='Escape'){ picked.clear(); select(null); }
 });
+window.addEventListener('keyup', ev=>{ if(ev.key===' ' && spaceDown){ spaceDown=false; canvas.classList.remove('space-pan'); } });
+window.addEventListener('blur', ()=>{ spaceDown=false; canvas.classList.remove('space-pan'); });

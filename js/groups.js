@@ -2,12 +2,12 @@
  * A named frame around some nodes, for display only: it has no effect on the run (docs/groups.md).
  * state.groups = [{id, name, nodeIds, color?}]; the key is left out when there are none. A node is in one group at most.
  * The frame is computed from its nodes each time the edges are drawn, so it always fits them; only the node list is kept.
- * Selecting several nodes: Shift / Ctrl / Cmd + click toggles a node, Shift + drag on the canvas draws a box, Ctrl / Cmd + A picks all. */
+ * Selecting several nodes: Shift / Ctrl / Cmd + click toggles a node, a drag on the empty canvas draws a box (docs/selection.md), Ctrl / Cmd + A picks all. */
 const GROUP_PAD=14, GROUP_HEAD=30, GROUP_SIDE=34+14;      // GROUP_SIDE: the name under a node is wider than the node (132 px)
 const GROUP_COLORS=['#666e75','#e00842','#2563eb','#16a34a','#d97706','#7c3aed'];   // the first is the default (no Color in the JSON)
 const picked=new Set();          // nodes picked for a group (besides the selected one)
 const groupEls=new Map();        // group id -> frame element
-let mq=null;                     // the box being drawn with Shift + drag: {sx, sy, keep}
+let mq=null;                     // the selection box being drawn: {sx, sy, keep, moved}
 
 const groups=()=>state.groups||[];
 const groupById=id=>groups().find(g=>g.id===id);
@@ -54,19 +54,19 @@ function renderGroups(){
   groupEls.forEach((el,id)=>{ if(!live.has(id)){ el.remove(); groupEls.delete(id); } });
   for(const id of picked) if(!byId(id)) picked.delete(id);
   els.forEach((el,id)=>el.classList.toggle('picked',picked.has(id)));
-  syncGroupBtn();
+  paintPickedEdges(); syncGroupBtn();
 }
 function syncGroupBtn(){
   const b=$('#btnGroup'), g=selGroup(), n=groupTargets().length; if(!b) return;
   if(g){ b.textContent='Ungroup'; b.disabled=false; b.title=`Remove the frame "${g.name}". The nodes stay (Ctrl+Shift+G)`; return; }
   b.textContent=n>1 ? `Group (${n})` : 'Group'; b.disabled=!n;
-  b.title=n ? `Put the ${n>1?n+' selected nodes':'selected node'} in a named frame (Ctrl+G)` : 'Select nodes first: Shift+click them, or Shift+drag a box around them. Then Group (Ctrl+G) puts them in a named frame';
+  b.title=n ? `Put the ${n>1?n+' selected nodes':'selected node'} in a named frame (Ctrl+G)` : 'Select nodes first: drag a box around them on the empty canvas, or Shift+click them. Then Group (Ctrl+G) puts them in a named frame';
 }
 
 /** Put nodes in a new group. A node that was in another group leaves it; a group left empty goes. */
 function groupNodes(ids){
   ids=state.nodes.filter(n=>ids.includes(n.id)).map(n=>n.id);
-  if(!ids.length){ toast('Select the nodes first: Shift+click them, or Shift+drag a box around them','err'); return null; }
+  if(!ids.length){ toast('Select the nodes first: drag a box around them on the empty canvas, or Shift+click them','err'); return null; }
   const gs=groups().map(g=>({...g,nodeIds:g.nodeIds.filter(i=>!ids.includes(i))})).filter(g=>g.nodeIds.length);
   let k=gs.length+1; while(gs.some(g=>g.id===`group-${k}` || g.name===`Group ${k}`)) k++;
   const g={id:`group-${k}`, name:`Group ${k}`, nodeIds:ids};
@@ -158,21 +158,36 @@ function dragMany(ev){
   renderEdges();
 }
 
-/* Shift + drag on the canvas: a box that picks every node it touches */
-function startMarquee(ev){
-  const keep=new Set(picked); if(selected && selected.kind==='node' && byId(selected.id)) keep.add(selected.id);
+/* Drag on the empty canvas: a box that picks every node fully inside it (Alt: every node it touches), like draw.io (docs/selection.md).
+ * add (Shift / Ctrl / Cmd held): the nodes already picked stay picked. */
+function startMarquee(ev,add){
+  const keep=new Set(add ? picked : []); if(add && selected && selected.kind==='node' && byId(selected.id)) keep.add(selected.id);
   mq={sx:ev.clientX, sy:ev.clientY, keep};
+  if(!add) picked.clear();
   select(null,'hide'); moveMarquee(ev); ev.preventDefault();
 }
 function moveMarquee(ev){
   const r=canvas.getBoundingClientRect(), m=$('#marquee');
   const x0=Math.min(mq.sx,ev.clientX), y0=Math.min(mq.sy,ev.clientY), x1=Math.max(mq.sx,ev.clientX), y1=Math.max(mq.sy,ev.clientY);
-  Object.assign(m.style,{left:x0-r.left+'px', top:y0-r.top+'px', width:x1-x0+'px', height:y1-y0+'px'}); m.hidden=false;
-  const a=toWorld(x0,y0), b=toWorld(x1,y1);
+  mq.moved=mq.moved || x1-x0>3 || y1-y0>3;
+  Object.assign(m.style,{left:x0-r.left+'px', top:y0-r.top+'px', width:x1-x0+'px', height:y1-y0+'px'}); m.hidden=!mq.moved;
+  const a=toWorld(x0,y0), b=toWorld(x1,y1), touch=!!ev.altKey;
+  m.classList.toggle('touch',touch);
   picked.clear(); mq.keep.forEach(i=>picked.add(i));
-  for(const n of state.nodes){ const s=sizeOf(n); if(n.x<b.x && n.x+s.w>a.x && n.y<b.y && n.y+s.h>a.y) picked.add(n.id); }
+  if(mq.moved) for(const n of state.nodes){
+    const s=sizeOf(n);
+    if(touch ? n.x<b.x && n.x+s.w>a.x && n.y<b.y && n.y+s.h>a.y : n.x>=a.x && n.x+s.w<=b.x && n.y>=a.y && n.y+s.h<=b.y) picked.add(n.id);
+  }
   els.forEach((el,id)=>el.classList.toggle('picked',picked.has(id)));
-  syncGroupBtn();
+  paintPickedEdges(); syncGroupBtn();
+}
+/** Edges whose two ends are both picked are shown as picked too (they are copied, duplicated and deleted with the nodes) */
+function paintPickedEdges(){
+  const on=picked.size>1;
+  gEdges.querySelectorAll('.edge-g').forEach(g=>{
+    const id=g.querySelector('[data-edge]')?.getAttribute('data-edge'), e=id && state.edges.find(x=>x.id===id);
+    g.classList.toggle('picked', on && !!e && picked.has(e.from) && picked.has(e.to));
+  });
 }
 function endMarquee(){ $('#marquee').hidden=true; mq=null; }
 

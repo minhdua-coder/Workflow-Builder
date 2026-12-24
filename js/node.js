@@ -94,3 +94,68 @@ function removeNode(id){
   if(selected && selected.id===id) selected=null;
   renderPanel(); renderEdges(); save();
 }
+
+/* ---------- several nodes at once: delete, copy / paste, duplicate (docs/selection.md) ---------- */
+/** The nodes Copy / Cut work on: the picked ones, or else the selected node */
+const selIds=()=>picked.size ? state.nodes.filter(n=>picked.has(n.id)).map(n=>n.id) : selected && selected.kind==='node' && byId(selected.id) ? [selected.id] : [];
+/** Delete nodes and their edges as one undo step. Start stays. */
+function deleteNodes(ids){
+  const keepStart=ids.some(i=>byId(i)?.type==='start');
+  picked.clear(); ids.forEach(removeNode);
+  if(keepStart) toast('Start cannot be deleted');
+  renderEdges();
+}
+let nodeClip=null, clipPastes=0;      // the nodes copied with Ctrl/Cmd+C, kept while the page is open (also for another workflow of the library)
+/** A copy of nodes + the edges between them. Start is left out (there is only one). */
+function clipOf(ids){
+  const set=new Set(ids.filter(i=>byId(i)?.type!=='start'));
+  return {
+    nodes: state.nodes.filter(n=>set.has(n.id)).map(n=>JSON.parse(JSON.stringify(n))),
+    edges: state.edges.filter(e=>set.has(e.from) && set.has(e.to)).map(e=>JSON.parse(JSON.stringify(e))),
+    hadStart: ids.some(i=>byId(i)?.type==='start')
+  };
+}
+function copyNodes(ids){
+  const c=clipOf(ids);
+  if(!c.nodes.length) return toast('Start cannot be copied — there is only one Start','err');
+  nodeClip=c; clipPastes=0;
+  toast(`Copied ${c.nodes.length} node${c.nodes.length>1?'s':''}${c.edges.length?` and ${c.edges.length} edge${c.edges.length>1?'s':''}`:''}${c.hadStart?' (not Start)':''}`,'ok');
+}
+function pasteNodes(){ if(nodeClip) placeClip(nodeClip, 40*++clipPastes); }
+/** Duplicate several nodes with the edges between them (Ctrl/Cmd+D with several picked) */
+function duplicateMany(ids){ const c=clipOf(ids); if(!c.nodes.length) return toast('There is only one Start — it cannot be duplicated','err'); placeClip(c,40); }
+/** Add copies of clip's nodes (moved by d px) and of the edges between them. The copies get new nodeIds; references between them
+ *  (nodes.<nodeId>), Loop bodies and Merge branches follow the new ids. The copies end up picked. One undo step. */
+function placeClip(clip,d){
+  const map=new Map(), made=[];
+  for(const o of clip.nodes){
+    if(!TYPES[o.type]) continue;
+    const c=addNode(o.type, o.x+d, o.y+d);
+    c.name=o.name+' (copy)'; c.meta=JSON.parse(JSON.stringify(o.meta));
+    els.get(c.id).querySelector('b').textContent=c.name;
+    map.set(o.id,c.id); made.push(c);
+  }
+  const edges=[];
+  for(const o of clip.edges){
+    if(!map.has(o.from) || !map.has(o.to)) continue;
+    const e=JSON.parse(JSON.stringify(o)); e.from=map.get(o.from); e.to=map.get(o.to);
+    let id=`edge-${e.from}-${e.to}`; while(state.edges.some(x=>x.id===id) || edges.some(x=>x.id===id)) id+='-2';
+    e.id=id; edges.push(e);
+  }
+  for(const c of made){
+    let j=JSON.stringify(c.meta);       // references to a copied node point at its copy
+    j=j.replace(NODE_REF_RE,(m,head,id,rest)=>map.has(id) ? head+map.get(id)+rest : m);
+    c.meta=JSON.parse(j);
+    if(c.type==='loop') c.meta.bodyNodeIds=(c.meta.bodyNodeIds||[]).filter(b=>map.has(b)).map(b=>map.get(b));
+    if(hasInputs(c)){                   // Merge: keep the branches whose edge was copied, in their order
+      const old=c.meta.inputs||[], ins=edges.filter(e=>e.to===c.id && Number.isInteger(e.inPort)).sort((a,b)=>a.inPort-b.inPort);
+      c.meta.inputs=ins.map((e,i)=>{ const x=old[e.inPort]; e.inPort=i; return x ? {...x} : null; });
+    }
+  }
+  state.edges.push(...edges);
+  for(const c of made){ if(hasInputs(c)) ensureInputs(c); if(hasCases(c)){ ensureCases(c); trimCases(c); } }
+  picked.clear(); made.forEach(c=>picked.add(c.id));
+  select(null,'hide'); save();
+  toast(`Pasted ${made.length} node${made.length>1?'s':''}${edges.length?` and ${edges.length} edge${edges.length>1?'s':''}`:''}${clip.hadStart?' (Start is not copied)':''}`,'ok');
+  return made;
+}

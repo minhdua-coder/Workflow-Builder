@@ -46,7 +46,7 @@ workflow without groups is exported exactly as before.
 
 | Do | How |
 |---|---|
-| Select several nodes | `Shift`+click (or `Ctrl`/`Cmd`+click) each node, or `Shift`+drag a box on the canvas (every node it touches is picked). `Ctrl`/`Cmd`+`A` picks every node. `Esc` or a click on the empty canvas lets go. |
+| Select several nodes | Drag a box on the empty canvas (every node fully inside is picked; `Alt`: every node it touches; `Shift`: add), or `Shift`+click (or `Ctrl`/`Cmd`+click) each node. `Ctrl`/`Cmd`+`A` picks every node. `Esc` or a click on the empty canvas lets go. See docs/selection.md. |
 | Make a group | **Group** button (bottom right, shows how many nodes) or `Ctrl`/`Cmd`+`G`. The selected node counts too, so one node can be a group. The name field opens at once: type, then `Enter` (`Esc` keeps `Group N`). |
 | Move a group | Drag the frame (its title or any empty part inside it). Every node in it moves, and so do the bends of the edges between them. |
 | Move one node | Drag the node as before. The frame grows or shrinks around it. |
@@ -62,4 +62,4 @@ workflow without groups is exported exactly as before.
 * **Arrange** places the nodes as before and does not look at groups; the frames then fit their nodes at the new
   places. Nodes of one group can end up far apart, and a frame can then cover nodes of another group.
 * **Fit** keeps the frames in view.
-* Touch: a frame can be dragged with a finger, but there is no way yet to pick several nodes without a keyboard.
+* Touch: a frame can be dragged with a finger. Press and hold on the empty canvas, then drag, to draw a selection box (docs/selection.md).
