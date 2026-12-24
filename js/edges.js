@@ -46,15 +46,16 @@ function fixPorts(){
 function syncInputs(n){
   const el=els.get(n.id); if(!el) return;
   const sl=inputSlots(n), nameOf=i=>n.meta.inputs[i] ? n.meta.inputs[i].alias.trim() : null;
-  const sig=JSON.stringify(sl.map(i=>[!!inEdge(n,i),nameOf(i)]));
+  const offIn=i=>!nodeOff(n) && edgeOff(inEdge(n,i));      // the branch into input i is disabled (js/branches.js)
+  const sig=JSON.stringify(sl.map(i=>[!!inEdge(n,i),nameOf(i),offIn(i)]));
   if(el._sig===sig) return; el._sig=sig;
   el.querySelectorAll('.port.in,.plabel').forEach(x=>x.remove());
   const hgt=sizeOf(n).h; el.style.height=hgt+'px';
   sl.forEach(i=>{
     const used=!!inEdge(n,i), nm=nameOf(i), top=hgt/2+(i-(sl.length-1)/2)*PORT_STEP;
-    el.append(h('div',{class:'port in '+(used?'used':'free'),'data-side':'in','data-port':i,style:`top:${top}px`,
+    el.append(h('div',{class:'port in '+(used?'used':'free')+(offIn(i)?' off':''),'data-side':'in','data-port':i,style:`top:${top}px`,
       title:nm==null ? 'Connect a node here to add a branch' : `Branch ${i+1}${nm?` "${nm}"`:''} — ${used?'connected':'not connected, drag from this dot to connect a node'}`}));
-    if(nm!=null) el.append(h('div',{class:'plabel pl-in'+(nm&&used?'':' empty'),style:`top:${top-14}px`},nm||'⚠ no name'));
+    if(nm!=null) el.append(h('div',{class:'plabel pl-in'+(nm&&used?'':' empty')+(offIn(i)?' off':''),style:`top:${top-14}px`},nm||'⚠ no name'));
   });
 }
 /** Rebuild the Switch output dots: one per edge + 1 empty dot; the node grows taller as dots are added. */
@@ -75,7 +76,7 @@ function syncSwitch(n){
     if(caseOff(n,p)) d.title=`${dflt ? 'default' : nameOf(p)||`Case ${p+1}`} — disabled: greyed and left out of the exported JSON. Enable it again in the panel or the edge toolbar`;
     d.style.top=top+'px';
     el.appendChild(d);
-    if(dflt){ const lb=document.createElement('div'); lb.className='plabel pl-dflt'; lb.textContent='default'; lb.style.top=(top-7)+'px'; el.appendChild(lb); }
+    if(dflt){ const lb=document.createElement('div'); lb.className='plabel pl-dflt'+(caseOff(n,p)?' off':''); lb.textContent='default'; lb.style.top=(top-7)+'px'; el.appendChild(lb); }
   });
 }
 
@@ -138,6 +139,7 @@ function renderEdges(){
     }
     let lab=ret ? null : edgeLabel(e);
     if(lab && caseOff(s,e.port)) lab={...lab, text:'off · '+lab.text, empty:false, off:true};
+    else if(lab && off) lab={...lab, empty:false, off:true};      // a case of a Switch / Conditional Split that lies inside a disabled branch: grey too
     if(lab){   // Switch / Conditional Split: the case label + value are shown on the edge (click to open the panel and edit)
       const pt=labelAt(e,geo,vis,len);
       const pill=svgEl('g',{class:'edge-pill'+(lab.empty?' empty':'')+(lab.off?' off':'')+(ed && ed.kind==='label' && ed.id===e.id && ed.moved?' dragging':''),'data-case-edge':e.id,transform:`translate(${pt.x},${pt.y})`});

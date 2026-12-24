@@ -16,7 +16,8 @@ away, that is, every node that can then no longer be reached from Start. It stop
 an enabled path also reaches (a Merge, a shared End, the Loop around the Switch) stays in the workflow.
 
 On the canvas the branch is grey: its nodes are faded, its edges grey and dashed, the case's dot and edge label
-read "off". Nodes of the branch can still be opened and edited.
+read "off". Case labels of other Switch / Conditional Split nodes inside the branch, the name of a Merge input fed
+by the branch, and a disabled `default` label are grey too. Nodes of the branch can still be opened and edited.
 
 ## What the export leaves out
 
