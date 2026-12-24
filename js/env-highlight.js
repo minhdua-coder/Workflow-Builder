@@ -1,6 +1,9 @@
 /* ===================== {{$key}} in node fields: colours and the value popover =====================
-   Every text field of the node panel that holds {{$key}} gets a tinted mark over each placeholder, drawn on a layer above
-   the field (pointer-events: none, so typing, the caret, autocomplete and undo are the field's own):
+   Like Postman: in every text field of the node panel that holds {{$key}}, the whole {{$key}} is drawn in colour on a soft
+   rounded background. How: the field's own glyphs are made transparent (-webkit-text-fill-color; the caret and the selection
+   stay visible) and a copy of its text is drawn on a layer exactly over it, with the same font, padding and scroll position.
+   The layer has pointer-events: none, so typing, the caret, autocomplete and undo are the field's own. Its place is measured
+   against the field after it is set and corrected, so it lines up whatever the page around it does.
      green = defined in the workflow's environment · amber = switched off there · red = not defined / no environment picked.
    Hovering a mark (or clicking it, also on touch) shows the environment, the value, and lets the value be changed or added
    right there. The change is saved to that environment at once (like an edit in the Environments tab: not an undo step).
@@ -13,7 +16,7 @@ function envHlLayer(){
   if(envHl.layer.parentNode!==pbody){ pbody.append(envHl.layer); envHl.boxes.clear(); envHl.layer.textContent=''; }
   return envHl.layer;
 }
-const envHlFields=()=>[...pbody.querySelectorAll('input[type=text], input:not([type]), textarea')];
+const envHlFields=()=>[...pbody.querySelectorAll('input[type=text], input:not([type]), textarea:not(.schText)')];      // the outputSchema editor draws its own colours
 const envState=k=>{ const env=curEnv(); if(!env) return 'miss'; if(envMap(env).has(k)) return 'ok'; return env.vars.some(v=>v.key.trim()===k) ? 'off' : 'miss'; };
 function envHlRefresh(){ if(!envHl.raf) envHl.raf=requestAnimationFrame(envHlPaint); }
 function envHlPaint(){
@@ -27,12 +30,19 @@ function envHlPaint(){
     live.add(f);
     let o=envHl.boxes.get(f);
     if(!o){ o={box:h('div',{class:'envhl'}), inner:h('div',{class:'envhl-in'}), sig:''}; o.box.append(o.inner); layer.append(o.box); envHl.boxes.set(f,o); if(f.tagName==='TEXTAREA' && window.ResizeObserver){ o.ro=new ResizeObserver(envHlRefresh); o.ro.observe(f); } }
-    const cs=getComputedStyle(f), area=f.tagName==='TEXTAREA';
-    Object.assign(o.box.style,{left:(r.left-base.left+pbody.scrollLeft+f.clientLeft)+'px', top:(r.top-base.top+pbody.scrollTop+f.clientTop)+'px', width:f.clientWidth+'px', height:f.clientHeight+'px', borderRadius:cs.borderRadius});
+    f.classList.add('envon');
+    const cs=getComputedStyle(f), area=f.tagName==='TEXTAREA', bs=o.box.style;
+    let x=r.left-base.left+pbody.scrollLeft+f.clientLeft, y=r.top-base.top+pbody.scrollTop+f.clientTop;
+    Object.assign(bs,{left:x+'px', top:y+'px', width:f.clientWidth+'px', height:f.clientHeight+'px'});
+    const b=o.box.getBoundingClientRect(), dx=r.left+f.clientLeft-b.left, dy=r.top+f.clientTop-b.top;      // measure and correct: the layer must sit exactly on the field's padding box
+    if(Math.abs(dx)>.25 || Math.abs(dy)>.25){ bs.left=(x+dx)+'px'; bs.top=(y+dy)+'px'; }
     const s=o.inner.style;
-    for(const p of ['fontFamily','fontSize','fontWeight','fontStyle','letterSpacing','tabSize','textTransform','paddingLeft','paddingRight','paddingTop','paddingBottom','textIndent','wordSpacing']) s[p]=cs[p];
+    for(const p of ['fontFamily','fontSize','fontWeight','fontStyle','fontStretch','fontVariant','fontKerning','fontFeatureSettings','fontVariationSettings','letterSpacing','wordSpacing','textTransform','textIndent','textRendering','tabSize','color','paddingLeft','paddingRight','paddingTop','paddingBottom']) s[p]=cs[p];
     if(area){ s.whiteSpace=cs.whiteSpace; s.overflowWrap=cs.overflowWrap; s.wordBreak=cs.wordBreak; s.lineHeight=cs.lineHeight; s.width=f.clientWidth+'px'; }
-    else { s.whiteSpace='pre'; s.width='max-content'; s.paddingTop=s.paddingBottom='0'; s.lineHeight=f.clientHeight+'px'; }      // an input centres its one line
+    else {      // an input centres its one line in its content box
+      const ch=f.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom);
+      s.whiteSpace='pre'; s.width='max-content'; s.minWidth=f.clientWidth+'px'; s.height=f.clientHeight+'px'; s.lineHeight=ch+'px';
+    }
     s.transform=`translate(${-f.scrollLeft}px,${-f.scrollTop}px)`;
     const sig=v+'\u0000'+envSig;
     if(o.sig!==sig){ o.sig=sig; o.inner.textContent='';
@@ -40,7 +50,7 @@ function envHlPaint(){
       o.inner.append(v.slice(at)+(area?'\n ':''));
     }
   }
-  for(const [f,o] of envHl.boxes) if(!live.has(f)){ o.box.remove(); if(o.ro) o.ro.disconnect(); envHl.boxes.delete(f); }
+  for(const [f,o] of envHl.boxes) if(!live.has(f)){ o.box.remove(); if(o.ro) o.ro.disconnect(); f.classList.remove('envon'); envHl.boxes.delete(f); }
 }
 /** the mark under a point: {mk, key, field} or null */
 function envHlAt(x,y){

@@ -39,7 +39,7 @@ environment when none is picked), with their values. After `{{` the list also of
 
 ## Colours and the value popover (node panel)
 
-In every text field of the node panel, each `{{$key}}` gets a coloured mark (UI only, nothing is saved in the workflow):
+In every text field of the node panel, each `{{$key}}` (braces included) is drawn in colour on a soft rounded background, like Postman (UI only, nothing is saved in the workflow):
 
 | Colour | Meaning |
 |---|---|

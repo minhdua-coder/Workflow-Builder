@@ -558,12 +558,15 @@ body.tab-envs .wf-only{display:none !important}
 #panelBody{position:relative}
 .envhl-layer{position:absolute; left:0; top:0; width:0; height:0; z-index:3; pointer-events:none}
 .envhl{position:absolute; overflow:hidden; pointer-events:none}
-.envhl-in{box-sizing:border-box; color:transparent; margin:0; border:0}
-.envmk{border-radius:4px; color:transparent; box-shadow:inset 0 -2px 0 var(--mk); background:color-mix(in srgb,var(--mk) 20%,transparent)}
-.envmk.ok{--mk:#0f9d58} .envmk.off{--mk:#d97706} .envmk.miss{--mk:#dc2626}
+.envhl-in{box-sizing:border-box; margin:0; border:0}
+/* the field's own glyphs are hidden while the layer draws its text (caret and selection stay) */
+#panelBody .envon{-webkit-text-fill-color:transparent; caret-color:var(--text)}
+#panelBody .envon::selection{-webkit-text-fill-color:transparent}
+.envmk{color:var(--mk); background:var(--mkbg); border-radius:4px; box-shadow:0 0 0 1.5px var(--mkbg)}      /* the shadow widens the pill without moving the text */
+.envmk.ok{--mk:#0b7a43; --mkbg:#dcf5e7} .envmk.off{--mk:#a15c00; --mkbg:#fdefd6} .envmk.miss{--mk:#c0262d; --mkbg:#fde2e2}
 .envpop{position:fixed; z-index:200; width:290px; max-width:calc(100vw - 16px); background:#fff; border:1px solid var(--line); border-radius:11px; box-shadow:0 10px 30px -8px rgba(20,25,45,.35); padding:10px 11px; font-size:12.5px; display:flex; flex-direction:column; gap:7px}
 .envpop-h{display:flex; align-items:center; gap:8px; justify-content:space-between}
-.envpop-h code{font:600 12.5px ui-monospace,Consolas,monospace; color:var(--text) !important; padding:1px 5px}
+.envpop-h code{font:600 12.5px ui-monospace,Consolas,monospace; padding:1px 4px}
 .envpop-h span{color:var(--muted); font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .envpop input{font:12.5px ui-monospace,Consolas,monospace; width:100%; box-sizing:border-box; padding:6px 8px; border:1px solid var(--line); border-radius:8px; user-select:text; -webkit-user-select:text}
 .envpop input:focus{outline:2px solid color-mix(in srgb,#0f766e 30%,transparent); border-color:#0f766e}
