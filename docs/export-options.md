@@ -7,6 +7,7 @@ The choice is remembered in this browser (localStorage key `wf-export-opts`).
 |---|---|---|
 | Wrap in workflowDefinition | off | off: `{ "version", "viewport", "nodes", "edges", "Groups"? }` · on: the same object inside `{ "workflowDefinition": … }` |
 | Minify JSON | on | on: one line, no spaces · off: indented with 2 spaces |
+| Fill {{$…}} from "<environment>" | on | on: every `{{$key}}` is replaced by its value from the workflow's environment · off: kept as text (docs/environments.md) |
 
 Switched-off branches are left out either way (docs/disabled-branches.md).
 

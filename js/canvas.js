@@ -230,7 +230,7 @@ window.addEventListener('keydown', ev=>{
   if(ev.key==='Escape' && !$('#exp').hidden){ closeExp(); return; }
   if(ev.key==='Escape' && !$('#imp').hidden){ $('#imp').hidden=true; return; }
   if(ev.key==='Escape' && !$('#lib').hidden){ closeLib(); return; }
-  if(document.body.classList.contains('tab-agents')) return;   // workflow shortcuts are off in the Agents tab
+  if(document.body.classList.contains('tab-agents') || document.body.classList.contains('tab-envs')) return;   // workflow shortcuts are off in the Agents and Environments tabs
   if((ev.ctrlKey||ev.metaKey) && !ev.altKey && !histTyping(ev.target) && $('#exp').hidden && $('#imp').hidden && $('#lib').hidden){   // Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z or Ctrl+Y redo (inside a text field the browser's own text undo runs)
     const k=ev.key.toLowerCase();
     if(k==='z' || (k==='y' && !ev.shiftKey)){ ev.preventDefault(); if(!histBusy()) (k==='y'||ev.shiftKey) ? redo() : undo(); return; }

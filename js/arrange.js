@@ -210,40 +210,60 @@ let expFile='workflow';
 /** Show the export dialog with arbitrary JSON text */
 function showExp(title,text,msg,file){
   expFile=file; $('#expHead b').textContent=title;
+  $('#expOpts').hidden=!expIsWf; expIsWf=false; $('#expMsg').classList.remove('warn');      // the options belong to the workflow export only
   $('#expText').value=text; $('#expMsg').textContent=msg;
   $('#exp').hidden=false; $('#expText').focus(); $('#expText').select();
 }
 /* Export options, shared by Copy JSON and Download .json, remembered in this browser:
    wrap = put the JSON inside { "workflowDefinition": … } (default off), min = minified, one line (default on). */
 const EXP_OPTS_KEY='wf-export-opts';
-let expOpts={wrap:false, min:true};
-try{ const o=JSON.parse(localStorage.getItem(EXP_OPTS_KEY)); if(o) expOpts={wrap:o.wrap===true, min:o.min!==false}; }catch(e){}
-/** The workflow JSON text as Export shows, copies and downloads it */
+let expOpts={wrap:false, min:true, env:true};
+try{ const o=JSON.parse(localStorage.getItem(EXP_OPTS_KEY)); if(o) expOpts={wrap:o.wrap===true, min:o.min!==false, env:o.env!==false}; }catch(e){}
+let expEnv=null;      // what the last exportText did with {{$…}}: {used, missing, kept} (js/environments.js)
+/** The workflow JSON text as Export shows, copies and downloads it. env on: {{$key}} filled in from the workflow's environment (docs/environments.md) */
 function exportText(data){
-  const out=expOpts.wrap ? data : data.workflowDefinition;
+  let out=expOpts.wrap ? data : data.workflowDefinition;
+  if(expOpts.env){ const r=resolveEnv(out,curEnv()); out=r.value; expEnv=r; }
+  else expEnv={used:new Set(), missing:envKeysIn(JSON.stringify(out)), kept:true};
   return expOpts.min ? JSON.stringify(out) : JSON.stringify(out,null,2);
+}
+/** One line about {{$…}} for the dialog: what was filled in, what was left */
+function expEnvNote(){
+  const r=expEnv, env=curEnv(); if(!r || (!r.used.size && !r.missing.size)) return '';
+  const miss=[...r.missing].map(k=>`{{$${k}}}`), few=miss.slice(0,4).join(', ')+(miss.length>4?` +${miss.length-4}`:'');
+  if(r.kept) return ` · ${miss.length} {{$…}} kept as they are (fill-in is off)`;
+  return (r.used.size ? ` · ${r.used.size} {{$…}} filled in from "${env.name}"` : '')
+    + (miss.length ? ` · ⚠ not filled: ${few} — ${!env ? (state.envId ? 'the picked environment was deleted' : 'no environment picked (top bar)') : `not defined in "${env.name}"`}` : '');
 }
 function openExp(){
   let data;
   try{ data=buildDefinition(); }catch(e){ return toast('Cannot export: '+e.message,'err'); }
   const bad=allIssues().filter(i=>!nodeOff(i.n)).length, d=data.workflowDefinition, off=offSummary();
-  $('#expWrap').checked=expOpts.wrap; $('#expMin').checked=expOpts.min; $('#expText').classList.toggle('min',expOpts.min);
-  showExp('Export workflow JSON',exportText(data),`${d.nodes.length} nodes · ${d.edges.length} edges`
-    +(off.outs?` · ${off.outs} disabled branch(es) left out${off.nodes?` (${off.nodes} node(s))`:''}`:'')+(bad?` · ⚠ ${bad} validation problem(s) — click Validate to see them`:''),fileSlug());
+  $('#expWrap').checked=expOpts.wrap; $('#expMin').checked=expOpts.min; $('#expEnv').checked=expOpts.env; $('#expText').classList.toggle('min',expOpts.min);
+  const text=exportText(data);
+  expIsWf=true; showExp('Export workflow JSON',text,expWfMsg(d,bad,off),fileSlug());
+  expShowEnv();
 }
+let expIsWf=false;      // the dialog shows the workflow (not an agent or an environment): the options apply
+const expWfMsg=(d,bad,off)=>`${d.nodes.length} nodes · ${d.edges.length} edges`
+    +(off.outs?` · ${off.outs} disabled branch(es) left out${off.nodes?` (${off.nodes} node(s))`:''}`:'')+expEnvNote()+(bad?` · ⚠ ${bad} validation problem(s) — click Validate to see them`:'');
+const expShowEnv=()=>{ const env=curEnv(); $('#expEnvName').textContent=env ? `"${env.name}"` : '(no environment picked)'; $('#expMsg').classList.toggle('warn',!!(expEnv && expEnv.missing.size)); };
 const setExpOpt=(k,v)=>{
   expOpts[k]=v; try{ localStorage.setItem(EXP_OPTS_KEY,JSON.stringify(expOpts)); }catch(e){}
-  try{ $('#expText').value=exportText(buildDefinition()); $('#expText').classList.toggle('min',expOpts.min); }catch(e){ toast('Cannot export: '+e.message,'err'); }
+  try{ const data=buildDefinition(); $('#expText').value=exportText(data); $('#expText').classList.toggle('min',expOpts.min);
+    $('#expMsg').textContent=expWfMsg(data.workflowDefinition,allIssues().filter(i=>!nodeOff(i.n)).length,offSummary()); expShowEnv(); }
+  catch(e){ toast('Cannot export: '+e.message,'err'); }
 };
 $('#expWrap').onchange=e=>setExpOpt('wrap',e.target.checked);
 $('#expMin').onchange=e=>setExpOpt('min',e.target.checked);
+$('#expEnv').onchange=e=>setExpOpt('env',e.target.checked);
 const closeExp=()=>{ $('#exp').hidden=true; };
 $('#expClose').onclick=closeExp; $('#expDone').onclick=closeExp;
 $('#exp').addEventListener('pointerdown',e=>{ if(e.target.id==='exp') closeExp(); });   // click the backdrop to close
 $('#expCopy').onclick=async()=>{
   const ok=await copyText($('#expText').value,$('#expText'));
   $('#expMsg').textContent = ok ? '✓ Copied to clipboard' : 'Copy failed — select the text and press Ctrl/Cmd+C';
-  if(ok) toast('✓ JSON copied to clipboard','ok');
+  if(ok) toast('✓ JSON copied to clipboard'+(!$('#expOpts').hidden && expEnv && expEnv.missing.size && !expEnv.kept ? `\n⚠ ${expEnv.missing.size} {{$…}} could not be filled in and stay as they are` : ''),'ok');
 };
 $('#expDownload').onclick=()=>{
   const a=document.createElement('a');
@@ -252,11 +272,13 @@ $('#expDownload').onclick=()=>{
 };
 
 function reset(){
+  const env=curItem()?.state?.envId;      // Reset keeps the workflow's environment (like its name); a new workflow has none
   state={nodes:[],edges:[],view:{x:0,y:0,k:1},seq:1,counters:{}};
+  if(env) state.envId=env;
   layer.textContent=''; els.clear(); selected=null;
   const r=canvas.getBoundingClientRect(), cy=Math.max(200,r.height/2-NODE_H/2);
   addNode('start',70,cy);      // a new workflow only needs Start; End is optional
-  renderPanel(); applyView(); renderEdges(); save(); fit();
+  renderPanel(); applyView(); renderEdges(); renderEnvPick(); save(); fit();
 }
 
 /** Import from a parsed JSON object — always creates a new workflow, never overwrites the open one */
@@ -268,10 +290,12 @@ function importFromObject(obj, name){
 }
 let impMode='workflow';
 const openImp=(mode)=>{
-  impMode = mode==='agent' ? 'agent' : 'workflow';
-  $('#impHead b').textContent = impMode==='agent' ? 'Import agents from JSON' : 'Import workflow from JSON';
+  impMode = mode==='agent' || mode==='env' ? mode : 'workflow';
+  $('#impHead b').textContent = impMode==='agent' ? 'Import agents from JSON' : impMode==='env' ? 'Import environments from JSON' : 'Import workflow from JSON';
   $('#impText').placeholder = impMode==='agent'
     ? 'Paste agent JSON here (Ctrl/Cmd+V) — one agent object or an array of agents. An "AgentId" GUID is optional; one is generated when it is missing.'
+    : impMode==='env'
+    ? 'Paste environment JSON here (Ctrl/Cmd+V) — a Postman environment export { "name", "values": [ { "key", "value", "enabled" } ] }, an array of them, or { "name", "values": { "key": "value" } }.'
     : 'Paste workflow JSON here (Ctrl/Cmd+V) — workflowDefinition or { nodes, edges } format…';
   $('#impErr').textContent=''; $('#imp').hidden=false; $('#impText').focus();
 };
@@ -280,7 +304,7 @@ function submitImp(){
   const txt=$('#impText').value.trim();
   if(!txt){ $('#impErr').textContent='Nothing to import — paste JSON or choose a file.'; return; }
   try{
-    if(impMode==='agent') importAgents(JSON.parse(txt)); else importFromObject(JSON.parse(txt));
+    if(impMode==='agent') importAgents(JSON.parse(txt)); else if(impMode==='env') importEnvs(JSON.parse(txt)); else importFromObject(JSON.parse(txt));
     $('#impText').value=''; closeImp();
   }catch(e){ $('#impErr').textContent='Could not import: '+e.message; }
 }
@@ -295,7 +319,7 @@ $('#fileImport').onchange=async ev=>{
   const f=ev.target.files[0]; ev.target.value=''; if(!f) return;
   try{
     const obj=JSON.parse(await f.text());
-    if(impMode==='agent') importAgents(obj); else importFromObject(obj, f.name.replace(/\.json$/i,'').trim());
+    if(impMode==='agent') importAgents(obj); else if(impMode==='env') importEnvs(obj); else importFromObject(obj, f.name.replace(/\.json$/i,'').trim());
     closeImp();
   }catch(e){ $('#impErr').textContent='Could not import: '+e.message; }
 };

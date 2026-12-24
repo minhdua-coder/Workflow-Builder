@@ -7,7 +7,14 @@
 const acPop=h('div',{id:'acPop',role:'listbox'}); acPop.hidden=true; document.body.append(acPop);
 let ac=null;            // open popup: {el, items, on, picked, from, to}
 let acMute=false;       // true while a picked value is being inserted
-const AC_COLOR={global:'#b45309', context:'#2563eb', nodes:'#7c3aed', secret:'#666e75', '':'#666e75'};
+const AC_COLOR={global:'#b45309', context:'#2563eb', nodes:'#7c3aed', secret:'#666e75', env:'#0f766e', '':'#666e75'};
+/** {{$… suggestions: the keys of the workflow's environment, or of every environment when none is picked */
+function envSuggest(typed){
+  const env=curEnv(), q=lc(typed), seen=new Map();
+  for(const e of env ? [env] : envList()) for(const [k,v] of envMap(e)) if(!seen.has(k)) seen.set(k, env ? `${e.name}: ${v.length>40 ? v.slice(0,40)+'…' : v||'(empty)'}` : `in ${envList().filter(x=>envMap(x).has(k)).map(x=>x.name).join(', ')} · no environment picked`);
+  return [...seen].filter(([k])=>!q || lc(k).includes(q)).sort(([a],[b])=>(lc(a).startsWith(q)?0:1)-(lc(b).startsWith(q)?0:1) || a.localeCompare(b))
+    .map(([k,from])=>({text:k+'}}', label:'$'+k, type:'env', from, color:AC_COLOR.env}));
+}
 function acClose(){
   if(ac) ac.el.removeAttribute('aria-activedescendant');
   ac=null; acPop.hidden=true;
@@ -31,6 +38,11 @@ function acMatch(vars,typed){
 function acAt(el,force){
   const n=curNode, mode=el.dataset.ac, val=el.value, caret=el.selectionStart;
   if(!n || caret==null || caret!==el.selectionEnd) return null;
+  const envOpen=(mode==='tpl'||mode==='path') && /\{\{\s*\$([\w.\-]*)$/.exec(val.slice(0,caret));      // {{$key}}: environment variables (js/environments.js)
+  if(envOpen){
+    const typed=envOpen[1], tail=/^[\w.\-]*\s*\}\}/.exec(val.slice(caret));
+    return {items:envSuggest(typed), from:caret-typed.length, to:caret+(tail?tail[0].length:0), auto:true};
+  }
   const open=(mode==='tpl'||mode==='path') && /\{\{(\s*)([\w.:\-]*(?:\s*[:.]\s*[\w.\-]*)?)$/.exec(val.slice(0,caret));
   if(open){
     const typed=open[2], sepM=/^(?:global|context|nodes)\s*([:.])/i.exec(typed), sep=sepM?sepM[1]:':';
@@ -40,6 +52,7 @@ function acAt(el,force){
       const s=scope==='global'||scope==='context'||scope==='nodes' ? sep : ':', more=v.more||!v.path;
       return {text:scope+s+v.path+(v.node?'.':'')+(more?'':'}}'), label:scope+s+(v.path||'…')+(v.path.endsWith('.')?'…':''), type:v.type, from:v.from, color:AC_COLOR[v.scope], more};
     });
+    if(!typed && envSuggest('').length) items.push({text:'$', label:'$…', type:'', from:'an environment variable (Environments tab), filled in on export', color:AC_COLOR.env, more:true});
     return {items, from:caret-typed.length, to:caret+(tail?tail[0].length:0), auto:true};
   }
   if(mode==='tpl') return null;

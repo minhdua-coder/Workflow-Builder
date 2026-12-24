@@ -324,12 +324,14 @@ function importAgents(obj){
 
 /* --- tabs --- */
 function setTab(t){
-  const ag=t==='agents';
+  const ag=t==='agents', en=t==='envs';      // Environments tab: js/environments.js
   flushAgentSync();
   document.body.classList.toggle('tab-agents',ag);
-  $('#agentsView').hidden=!ag; $('#app').hidden=ag;
+  document.body.classList.toggle('tab-envs',en);
+  $('#agentsView').hidden=!ag; $('#envsView').hidden=!en; $('#app').hidden=ag||en;
   document.querySelectorAll('#tabs .tab').forEach(b=>b.classList.toggle('active',b.dataset.tab===t));
   if(ag){ select(null); renderAgentsUI(); } else commitHook=null;
+  if(en){ select(null); renderEnvsUI(); } else renderEnvPick();
 }
 document.querySelectorAll('#tabs .tab').forEach(b=>b.onclick=()=>setTab(b.dataset.tab));
 
