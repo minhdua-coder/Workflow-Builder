@@ -71,6 +71,10 @@ function refreshFileIssues(n,box=$('#fileIssues')){
   if(!box || n.type!=='file') return;
   box.textContent=''; const b=schemaIssuesBox(fileIssues(n)); if(b) box.append(b);
 }
+function refreshAggIssues(n,box=$('#aggIssues')){
+  if(!box || n.type!=='aggregate') return;
+  box.textContent=''; const b=schemaIssuesBox(aggregateIssues(n)); if(b) box.append(b);
+}
 function refreshFilterIssues(n,box=$('#fltIssues'),outBox=$('#fltOutIssues')){
   if(n.type!=='filter' && n.type!=='split' && !hasInputs(n)) return;
   const show=(el,list)=>{ if(!el) return; el.textContent=''; const b=schemaIssuesBox(list); if(b) el.append(b); };
@@ -174,6 +178,7 @@ function applyNodeJson(n,text){
   if(full && j.nodeId && j.nodeId!==n.id && !NODE_ID_RE.test(j.nodeId)) throw new Error(`nodeId "${j.nodeId}" is not valid: use letters without accents, digits, _ and - (no spaces or dots)`);
   if((n.type==='filter' || n.type==='split') && aliasOf(md)!==aliasOf(n.meta))      // another itemAlias: conditions still written with the old one follow it
     for(const c of [md, ...(Array.isArray(md.cases)?md.cases:[])].flatMap(x=>Array.isArray(x?.conditions)?x.conditions:[])) if(typeof c?.path==='string') c.path=swapAlias(c.path,aliasOf(n.meta),aliasOf(md));
+  if(n.type==='aggregate' && aliasOf(md)!==aliasOf(n.meta) && typeof md.valuePath==='string') md.valuePath=swapAlias(md.valuePath,aliasOf(n.meta),aliasOf(md));      // valuePath follows the new itemAlias too
   const meta=metaFromJson(n.type,md,j);        // keys that are left out fall back to their defaults
   if(n.type==='agent' && !meta.outputSchemaOn) meta.outputSchema=n.meta.outputSchema;      // key removed = switched off; keep the fields for when it is switched on again
   const otherAgent=n.type==='agent' && lc(meta.agentId)!==lc(n.meta.agentId);
@@ -204,7 +209,7 @@ function commit(){
   if(commitHook) return commitHook();
   const n=curNode; if(!n) return;
   els.get(n.id).querySelector('b').textContent = n.name || TYPES[n.type].label;
-  save(); refreshJson(n); refreshScopes(); refreshSchemaIssues(n); refreshFilterIssues(n); refreshSwitchIssues(n); refreshFileIssues(n);
+  save(); refreshJson(n); refreshScopes(); refreshSchemaIssues(n); refreshFilterIssues(n); refreshSwitchIssues(n); refreshFileIssues(n); refreshAggIssues(n);
 }
 
 /* --- control builders --- */
@@ -371,13 +376,14 @@ function mappingsEditor(arr){
   };
   draw(); return box;
 }
-/** itemAlias of Filter / Conditional Split: the condition paths follow a new name while it is typed; redraw = show them again. An invalid name is undone on leaving the field. */
+/** itemAlias of Filter / Conditional Split / Aggregate: the condition paths (Aggregate: valuePath) follow a new name while it is typed; redraw = show them again. An invalid name is undone on leaving the field. */
 function aliasInput(m,redraw){
   let last=aliasOf(m);
   const i=tin(m,'itemAlias',{ph:'item'});
   const follow=()=>{
     const a=String(m.itemAlias).trim(); if(a===last || !ALIAS_RE.test(a) || ALIAS_TAKEN.includes(lc(a))) return;
     for(const c of conditionLists(m).flat()) c.path=swapAlias(c.path,last,a);
+    if(typeof m.valuePath==='string') m.valuePath=swapAlias(m.valuePath,last,a);      // Aggregate
     last=a; redraw(); commit();
   };
   i.addEventListener('input',follow);
@@ -618,6 +624,33 @@ function buildPanel(n){
           h('small',{class:'note'},'The next node reads by these names, so after renaming a branch change context.<name> there too; Validate lists the places that no longer fit.'),
           h('small',{class:'note'},'A branch that did not run gives null: context.<name> exists, but a path inside it such as context.<name>.id does not, and a node that reads a missing path fails.'),
           h('small',{class:'note'},'New node: the backend has to implement it first (docs/node-merge.md).')]));
+      break; }
+
+    case 'aggregate': {
+      const issues=h('div',{id:'aggIssues'}); refreshAggIssues(n,issues);
+      const vp=h('div'), drawVp=()=>{
+        const i=tin(m,'valuePath',{ph:aliasOf(m)+'.url',ac:'item'});
+        i.title=`${aliasOf(m)} = the item itself · ${aliasOf(m)}.field = a field of it`;
+        i.addEventListener('change',()=>{      // typed without the alias (url) → item.url; a data scope (global.x) is left as typed and reported
+          const t=plainPath(m.valuePath); if(!t || /^(global|input|context|secret|nodes)[.:]/i.test(t) || hasAlias(t,aliasOf(m))) return;
+          m.valuePath=i.value=toAliasPath(t,aliasOf(m)); commit();
+        });
+        vp.replaceChildren(lbl('valuePath',i,`What to take from each item: ${aliasOf(m)}.url, ${aliasOf(m)}.file.fileId, or ${aliasOf(m)} for the item itself. A name typed without the alias gets it when you leave the field.`));
+      }; drawVp();
+      const name=m.outputVariable.trim()||'values';
+      pbody.append(
+        h('p',{class:'note',style:'margin:12px 0 0'},'Collects one field of every item of a list into one list, like Aggregate in n8n. Use it when the number of items is only known at run time, e.g. to turn context.documents (each with a url) into a list of links for the filePaths of an Agent.'),
+        sec('Source list',[issues,
+          lbl('collectionPath',tin(m,'collectionPath',{ph:'context.documents',ac:'path'}),`Path of the input list: context.<field>, global.<name> or ${NODES}.<nodeId>.<field> — after a Loop: ${NODES}.<loopId>.results`),
+          lbl('itemAlias',aliasInput(m,drawVp),'Name of the current item in valuePath: item → item.url. Rename it and valuePath follows.')]),
+        sec('Field to collect',[vp,
+          chk(m,'skipEmpty','skipEmpty — leave out items where the value is missing, null or "" (off: a missing value is kept as null, so value i belongs to item i)'),
+          chk(m,'flatten','flatten — when the value is itself a list, add its elements one by one instead of the list (one level)'),
+          chk(m,'unique','unique — keep only the first of equal values')]),
+        sec('Output',[
+          lbl('outputVariable',tin(m,'outputVariable',{ph:'values'}),'Field of this node\'s output that holds the list — the next node reads it as context.<name>'),
+          h('small',{class:'note'},`The output also has ${AGG_COUNT}: how many values the list holds (0 when the list is empty; the node still succeeds). Later nodes read ${NODES}.${n.id}.${name}, for example as the path of an Agent filePaths entry.`),
+          h('small',{class:'note'},'New node: the backend has to implement it first (docs/node-aggregate.md).')]));
       break; }
 
     case 'file': {

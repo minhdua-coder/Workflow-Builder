@@ -29,7 +29,7 @@ docs/               specs for the backend and notes on behaviour
 | `toolbar.js` | The component list (drag or click to add) and Fit |
 | `groups.js` | Groups: named frames around nodes (display only), picking several nodes (Shift+click, Shift+drag box), Group / Ungroup, `Groups` in the JSON (docs/groups.md) |
 | `arrange.js` | Arrange with ELK (`planLayout`, `runElk`, `setLanes`), Validate, Reset, the Export and Import dialogs |
-| `node-meta.js` | Node metadata: defaults, conditions, cases, aliases, mappings, schemas, the File node's operations (docs/node-file.md), and the checks Validate runs on them |
+| `node-meta.js` | Node metadata: defaults, conditions, cases, aliases, mappings, schemas, the File node's operations (docs/node-file.md), the Aggregate checks (docs/node-aggregate.md), and the checks Validate runs on them |
 | `scopes.js` | Data scopes: what each node receives and produces (`contextAt`, `outputOf`, `varsAt`), the Data scopes panel |
 | `node-refs.js` | Node references `nodes.<nodeId>.<field>`: what each node's output is for a later node (`nodeOutputFor`), Validate, suggestions, rename, the nodes section of the Data scopes panel, and the way back from the short-lived `previous` format (docs/node-references.md) |
 | `workflow-json.js` | The exported format: `nodeToJson`, `buildDefinition`, `importWorkflow`, edge `Appearance` |

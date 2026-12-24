@@ -54,6 +54,7 @@ function outKeys(q,n,seen=[]){
   if(q.type==='agent') return {from:q, keys:['text'], closed:true};      // no outputSchema: the output is only { text }
   if(q.type==='filter') return {from:q, keys:[...new Set([q.meta.outputVariable.trim(), FIRST_ITEM])].filter(Boolean), closed:false};
   if(q.type==='file') return {from:q, keys:[FILE_OUT, FILE_PAGES], closed:true};      // exactly these two keys (docs/node-file.md)
+  if(q.type==='aggregate') return {from:q, keys:[...new Set([q.meta.outputVariable.trim(), AGG_COUNT])].filter(Boolean), closed:!!q.meta.outputVariable.trim()};      // exactly these two keys (docs/node-aggregate.md)
   if(q.type==='split') return {from:q, keys:[...new Set([q.meta.outputVariable.trim(), FIRST_ITEM])].filter(Boolean), closed:!!q.meta.outputVariable.trim()};      // exactly these two keys
   if(hasInputs(q)){ const ins=q.meta.inputs.filter((x,i)=>nodeOff(q) || !edgeOff(inEdge(q,i)));      // a disabled branch is left out
     return {from:q, keys:ins.map(x=>x.alias.trim()).filter(Boolean), closed:ins.every(x=>x.alias.trim())}; }      // exactly the branch names
@@ -74,7 +75,7 @@ function refSlots(n){
     case 'agent' : return of([...m.promptPaths, ...m.filePaths],'path');
     case 'tool'  : return of(m.argumentBindings,'value');
     case 'setvar': return of(m.mappings.filter(v=>v.source!=='literal'),'sourcePath');
-    case 'loop'  : case 'filter': case 'split': return [[m,'collectionPath']];
+    case 'loop'  : case 'filter': case 'split': case 'aggregate': return [[m,'collectionPath']];
     case 'switch': return [[m,'expressionPath']];
     case 'file'  : return [[m,'filePath']];
     default      : return [];
@@ -111,13 +112,14 @@ function scopeIssues(){
   }
   return out;
 }
-/** all problems that Validate reports (File operation / filePath / skip / take + Set Variable rows + Filter limit / outputVariable + Conditional Split cases + Merge branches + Agent promptPaths, filePaths and outputSchema + references + globalOutputs) */
+/** all problems that Validate reports (Aggregate collectionPath / valuePath / outputVariable + File operation / filePath / skip / take + Set Variable rows + Filter limit / outputVariable + Conditional Split cases + Merge branches + Agent promptPaths, filePaths and outputSchema + references + globalOutputs) */
 const allIssues=()=>[...state.nodes.filter(n=>n.type==='setvar').flatMap(n=>mappingIssues(n).map(msg=>({n,msg}))),
   ...state.nodes.filter(n=>n.type==='filter').flatMap(n=>filterIssues(n).map(msg=>({n,msg}))),
   ...state.nodes.filter(n=>n.type==='split').flatMap(n=>splitIssues(n).map(msg=>({n,msg}))),
   ...state.nodes.filter(hasInputs).flatMap(n=>mergeIssues(n).map(msg=>({n,msg}))),
   ...state.nodes.filter(n=>n.type==='switch').flatMap(n=>switchIssues(n).map(msg=>({n,msg}))),
   ...state.nodes.filter(n=>n.type==='file').flatMap(n=>fileIssues(n).map(msg=>({n,msg}))),
+  ...state.nodes.filter(n=>n.type==='aggregate').flatMap(n=>aggregateIssues(n).map(msg=>({n,msg}))),
   ...state.nodes.filter(n=>n.type==='agent').flatMap(n=>[...pathRowIssues(n,'promptPaths'), ...filePathIssues(n), ...(n.meta.outputSchemaOn?schemaIssues(n.meta.outputSchema):[])].map(msg=>({n,msg}))), ...scopeIssues()];
 /* ---------- Scope visualisation (UI only — never part of the exported / imported JSON) ---------- */
 const litType=v=>{ const t=typedConstant(v); return t===null ? 'null' : Array.isArray(t) ? 'array' : typeof t==='object' ? 'object' : typeof t==='number' ? (Number.isInteger(t)?'integer':'number') : typeof t; };
@@ -161,6 +163,23 @@ function filterOutput(q,seen){
       {name:FIRST_ITEM, type:[...new Set([...(item||'item').split(' | '),'null'])].join(' | '), children}],
     note:`filtered list + ${FIRST_ITEM} (null when nothing matches)`};
 }
+/** Aggregate: the list of collected values + count. The element type is the type of valuePath in one item of the input list, when it is known
+ *  (flatten: the element type of that field when it is a list). */
+function aggregateOutput(q,seen){
+  const m=q.meta, src=seen.includes(q) ? null : sourceList(q,[...seen,q]), a=aliasOf(m), t=plainPath(m.valuePath), name=m.outputVariable.trim()||'(outputVariable)';
+  let type=src?.item||'', item='', children=src?.children||[];
+  if(src && hasAlias(t,a) && t!==a){
+    const rest=t.slice(a.length);
+    if(!/^(\.[A-Za-z_$][\w$-]*)+$/.test(rest)) { type=''; children=[]; }      // an index or another form: the type is not worked out
+    else { let fs=src.children, f=null;
+      for(const nm of rest.slice(1).split('.')){ f=(fs||[]).find(x=>lc(x.name)===lc(nm)); if(!f) break; fs=f.children; }
+      type=f ? f.type : ''; item=f ? f.item||'' : ''; children=f ? f.children||[] : []; }
+  }
+  const elem=m.flatten ? (type==='array' ? item : type && !type.split(' | ').includes('array') ? type : '') : type;
+  return {fields:[...(lc(name)===lc(AGG_COUNT) ? [] : [{name, type:'array', item:elem, children, hideChildren:true}]),
+      {name:AGG_COUNT, type:'integer', required:true, children:[]}],
+    note:`${String(m.valuePath).trim()||'(valuePath)'} of every item of ${String(m.collectionPath).trim()||'(collectionPath)'}${m.skipEmpty ? ', empty values left out' : ''}${m.flatten ? ', lists flattened' : ''}${m.unique ? ', duplicates removed' : ''} + ${AGG_COUNT}`};
+}
 /** Conditional Split: the same two keys as a Filter, holding only the items of the branch that leads to n. A branch without items is skipped, so firstItem always holds an item. */
 function splitOutput(q,n,seen){
   const branch=state.edges.filter(e=>e.from===q.id && e.to===n.id).map(e=>edgeLabel(e)?.text).filter(Boolean);
@@ -187,6 +206,7 @@ function outputOf(q,n,seen=[]){
     case 'setvar': return {fields:q.meta.mappings.filter(r=>r.targetField.trim()).map(r=>({name:r.targetField.trim(), type:r.source==='literal'?litType(r.literal):'from '+(r.sourcePath.trim()||'?'), children:[]})), note:'result of the mappings'};
     case 'filter': return filterOutput(q,seen);
     case 'split' : return splitOutput(q,n,seen);
+    case 'aggregate': return aggregateOutput(q,seen);
     case 'merge' : return mergeOutput(q,seen);
     case 'file'  : return {fields:[{name:FILE_OUT, type:'object', required:true, children:FILE_FIELDS}, {name:FILE_PAGES, type:'integer', required:true, children:[]}],
                            note:`the new file object + ${FILE_PAGES}, the number of pages it has`};

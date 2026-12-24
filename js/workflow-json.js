@@ -46,6 +46,10 @@ function nodeToJson(n){
     case 'merge':
       md={inputs:m.inputs.map(x=>({alias:x.alias}))};
       break;
+    case 'aggregate':
+      md={collectionPath:m.collectionPath, itemAlias:m.itemAlias, valuePath:m.valuePath,
+          skipEmpty:!!m.skipEmpty, flatten:!!m.flatten, unique:!!m.unique, outputVariable:m.outputVariable};
+      break;
     case 'file':
       md={operation:m.operation, filePath:m.filePath};
       if(m.operation==='pdfPages'){
@@ -101,6 +105,11 @@ function metaFromJson(type,md,node){
     case 'split':
       Object.assign(d,{collectionPath:md.collectionPath??d.collectionPath, itemAlias:md.itemAlias||d.itemAlias, outputVariable:md.outputVariable??d.outputVariable,
         cases:(Array.isArray(md.cases)?md.cases:[]).map(c=>({label:String(c?.label??''), matchMode:matchModeIn(c?.matchMode), conditions:conditionsIn(c?.conditions,aliasOf(md))}))}); break;
+    case 'aggregate': {
+      const a=aliasOf(md), on=(v,dflt)=>v==null ? dflt : v===true || String(v).toLowerCase()==='true';
+      Object.assign(d,{collectionPath:String(md.collectionPath??''), itemAlias:md.itemAlias||d.itemAlias,
+        valuePath:String(md.valuePath??'').trim()==='' ? '' : toAliasPath(md.valuePath,a),      // written without the alias (url) → item.url, as for conditions
+        skipEmpty:on(md.skipEmpty,true), flatten:on(md.flatten,false), unique:on(md.unique,false), outputVariable:String(md.outputVariable??d.outputVariable)}); break; }
     case 'file':
       Object.assign(d,{operation:String(md.operation??d.operation), filePath:String(md.filePath??''), skip:limitIn(md.skip), take:limitIn(md.take)}); break;
     case 'merge':

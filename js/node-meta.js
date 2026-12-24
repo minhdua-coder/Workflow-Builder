@@ -20,7 +20,7 @@ const plainPath=p=>{ const t=String(p??'').trim(); return t==='$' ? '' : t.repla
 const hasAlias=(p,a)=>p===a || p.startsWith(a+'.') || p.startsWith(a+'[');
 const toAliasPath=(p,a)=>{ const t=plainPath(p); return !t ? a : hasAlias(t,a) ? t : t[0]==='[' ? a+t : `${a}.${t}`; };
 const swapAlias=(p,from,to)=>{ const t=plainPath(p); return hasAlias(t,from) ? to+t.slice(from.length) : p; };
-const conditionLists=m=>m.cases ? m.cases.map(c=>c.conditions) : [m.conditions];      // Conditional Split: one list per case · Filter: one list
+const conditionLists=m=>m.cases ? m.cases.map(c=>c.conditions) : m.conditions ? [m.conditions] : [];      // Conditional Split: one list per case · Filter: one list · Aggregate: none (its valuePath follows the alias on its own)
 /** Filter / Conditional Split saved before the alias was used in the paths */
 function aliasPathsIn(m){
   m.itemAlias=aliasOf(m); m.aliasPaths=true;
@@ -207,6 +207,23 @@ function fileIssues(n){
   }
   return out;
 }
+/* Aggregate node: reads one field of every item of a list and puts out the values as one list (like n8n's Aggregate), e.g. the links of
+ * context.documents[].url for Agent filePaths when the number of files is only known at run time (docs/node-aggregate.md).
+ * valuePath is written with the itemAlias, like a Filter condition: item.url = the field url of each item, item = the item itself. */
+const AGG_COUNT='count';      // key of the Aggregate output beside outputVariable: the number of values in the list
+const OUT_NAME_RE=/^[A-Za-z_][\w-]*$/;      // a name that context.<name> / nodes.<id>.<name> can read
+/** Aggregate: messages for collectionPath, itemAlias, valuePath and outputVariable */
+function aggregateIssues(n){
+  const m=n.meta, out=[...aliasIssues(m)], a=aliasOf(m), t=plainPath(m.valuePath), name=String(m.outputVariable??'').trim();
+  if(!String(m.collectionPath??'').trim()) out.push('collectionPath is empty — choose the list to read, e.g. context.documents or nodes.loop-1.results');
+  if(!t) out.push(`valuePath is empty — write ${a}.field to collect that field of every item, or ${a} to collect the items themselves`);
+  else if(!hasAlias(t,a)) out.push(`valuePath "${String(m.valuePath).trim()}" does not start with the itemAlias — it can only read the item: ${a}.field`);
+  else if(/[.[]$/.test(t)) out.push(`valuePath "${String(m.valuePath).trim()}" is not complete`);
+  if(!name) out.push('outputVariable is empty — the list needs a name, e.g. fileUrls');
+  else if(!OUT_NAME_RE.test(name)) out.push(`outputVariable "${name}" is not a valid name (letters without accents, digits, _ - ; must not start with a digit; no dot)`);
+  else if(lc(name)===lc(AGG_COUNT)) out.push(`outputVariable "${name}" collides with ${AGG_COUNT}, the key that holds the number of values — choose another name for the list`);
+  return out;
+}
 function uniqueId(base){ let id=base,i=1; while(byId(id)) id=`${base}-${++i}`; return id; }
 
 function defaultMeta(type){
@@ -222,6 +239,7 @@ function defaultMeta(type){
     case 'split' : return {collectionPath:'$.data', itemAlias:'item', aliasPaths:true, cases:[], outputVariable:'items'};
     case 'merge' : return {inputs:[]};       // [{alias}] ↔ the edge into input dot i
     case 'filter': return {collectionPath:'$.data', itemAlias:'item', aliasPaths:true, matchMode:'all', conditions:[], limit:'', outputVariable:'filteredItems'};
+    case 'aggregate': return {collectionPath:'', itemAlias:'item', valuePath:'item.url', skipEmpty:true, flatten:false, unique:false, outputVariable:'values'};
     case 'file'  : return {operation:'pdfPages', filePath:'', skip:'', take:''};      // skip / take kept as typed text, like the Filter limit
     default      : return {};
   }
