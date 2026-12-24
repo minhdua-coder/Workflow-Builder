@@ -171,16 +171,17 @@ async function autoLayout(){
 }
 
 function validate(){
-  const ns=state.nodes, start=ns.find(n=>n.type==='start'), ends=ns.filter(n=>n.type==='end');
+  // a switched-off branch does not count: Validate checks the workflow as it is exported (js/branches.js)
+  const ns=state.nodes.filter(n=>!nodeOff(n)), start=ns.find(n=>n.type==='start'), ends=ns.filter(n=>n.type==='end');
   // real edges + implicit Loop ↔ node links from bodyNodeIds (body nodes count as lying on the Loop's path)
-  const pairs=state.edges.map(e=>[e.from,e.to]);
-  ns.filter(n=>n.type==='loop').forEach(l=>l.meta.bodyNodeIds.forEach(b=>{ if(byId(b)) pairs.push([l.id,b],[b,l.id]); }));
+  const pairs=state.edges.filter(e=>!edgeOff(e)).map(e=>[e.from,e.to]);
+  ns.filter(n=>n.type==='loop').forEach(l=>l.meta.bodyNodeIds.forEach(b=>{ if(byId(b) && !nodeOff(byId(b))) pairs.push([l.id,b],[b,l.id]); }));
   const walk=(from,rev)=>{const seen=new Set([from]),q=[from];while(q.length){const c=q.shift();for(const [p,r] of pairs){const [a,b]=rev?[r,p]:[p,r];if(a===c&&!seen.has(b)){seen.add(b);q.push(b)}}}return seen};
   const fromStart=walk(start.id,false), toEnd=new Set(ends.flatMap(e=>[...walk(e.id,true)]));   // path to ANY End node
   // End is optional: without an End, every node only needs to be reachable from Start
   const bad=ns.filter(n=>!fromStart.has(n.id)||(ends.length>0&&!toEnd.has(n.id)));
   els.forEach(el=>el.classList.remove('warn'));
-  const issues=allIssues();
+  const issues=allIssues().filter(i=>!nodeOff(i.n)), off=offSummary(), offTxt=off.outs ? `\n${off.outs} disabled branch(es) not checked${off.nodes ? ` (${off.nodes} node(s))` : ''} — left out of the export` : '';
   if(ends.length && !ends.some(e=>fromStart.has(e.id))){
     bad.forEach(n=>els.get(n.id).classList.add('warn'));
     toast('✗ There is no path from Start to any End node','err');
@@ -190,7 +191,7 @@ function validate(){
   } else if(issues.length){
     issues.forEach(i=>els.get(i.n.id).classList.add('warn'));
     toast(`✗ ${issues.length} problem(s) in node settings (orange outline)\n${issues.slice(0,3).map(i=>`• "${i.n.name}": ${i.msg}`).join('\n')}`+(issues.length>3?'\n…':''),'err');
-  } else toast(`✓ Workflow is valid — ${ns.length} nodes, ${state.edges.length} edges`,'ok');
+  } else toast(`✓ Workflow is valid — ${ns.length} nodes, ${state.edges.filter(e=>!edgeOff(e)).length} edges`+offTxt,'ok');
   setTimeout(()=>els.forEach(el=>el.classList.remove('warn')),3500);
 }
 
@@ -215,8 +216,9 @@ function showExp(title,text,msg,file){
 function openExp(){
   let data;
   try{ data=buildDefinition(); }catch(e){ return toast('Cannot export: '+e.message,'err'); }
-  const bad=allIssues().length;
-  showExp('Export workflow JSON',JSON.stringify(data,null,2),`${state.nodes.length} nodes · ${state.edges.length} edges`+(bad?` · ⚠ ${bad} validation problem(s) — click Validate to see them`:''),fileSlug());
+  const bad=allIssues().filter(i=>!nodeOff(i.n)).length, d=data.workflowDefinition, off=offSummary();
+  showExp('Export workflow JSON',JSON.stringify(data,null,2),`${d.nodes.length} nodes · ${d.edges.length} edges`
+    +(off.outs?` · ${off.outs} disabled branch(es) left out${off.nodes?` (${off.nodes} node(s))`:''}`:'')+(bad?` · ⚠ ${bad} validation problem(s) — click Validate to see them`:''),fileSlug());
 }
 const closeExp=()=>{ $('#exp').hidden=true; };
 $('#expClose').onclick=closeExp; $('#expDone').onclick=closeExp;

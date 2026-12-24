@@ -62,16 +62,17 @@ function syncSwitch(n){
   const el=els.get(n.id); if(!el) return;
   const sl=switchSlots(n), used=new Set(state.edges.filter(e=>e.from===n.id).map(e=>e.port));
   const split=n.type==='split', nameOf=p=>split && n.meta.cases[p] ? `Case ${p+1}${n.meta.cases[p].label.trim() ? ` "${n.meta.cases[p].label.trim()}"` : ''}` : '';
-  const sig=sl.map(p=>p+(used.has(p)?'u':'f')+nameOf(p)).join(',');
+  const sig=sl.map(p=>p+(used.has(p)?'u':'f')+(caseOff(n,p)?'x':'')+nameOf(p)).join(',');
   if(el._sig===sig) return; el._sig=sig;
   el.querySelectorAll('.port.out,.plabel').forEach(x=>x.remove());
   const h=sizeOf(n).h; el.style.height=h+'px';
   sl.forEach((p,i)=>{
     const d=document.createElement('div');
     const dflt=p==='default', top=h/2+(i-(sl.length-1)/2)*PORT_STEP;
-    d.className='port out '+(used.has(p)?'used':'free')+(dflt?' dflt':''); d.dataset.side='out'; d.dataset.port=p;
+    d.className='port out '+(used.has(p)?'used':'free')+(dflt?' dflt':'')+(caseOff(n,p)?' off':''); d.dataset.side='out'; d.dataset.port=p;
     d.title=dflt ? (used.has(p)?'Default output already connected':split ? 'Default output — gets the items that match no case. Drag from this dot to connect a node' : 'Default output — taken when no case matches. Drag from this dot to connect a node')
                  : (nameOf(p) ? nameOf(p)+' — ' : '')+(used.has(p)?'Output already connected':nameOf(p) ? 'drag from this dot to connect a node' : 'Drag from this dot to connect another node');
+    if(caseOff(n,p)) d.title=`${dflt ? 'default' : nameOf(p)||`Case ${p+1}`} — disabled: greyed and left out of the exported JSON. Enable it again in the panel or the edge toolbar`;
     d.style.top=top+'px';
     el.appendChild(d);
     if(dflt){ const lb=document.createElement('div'); lb.className='plabel pl-dflt'; lb.textContent='default'; lb.style.top=(top-7)+'px'; el.appendChild(lb); }
@@ -108,6 +109,8 @@ function renderEdges(){
   gEdges.textContent=''; showSeg(null);
   queueMicrotask(()=>{ try{ refreshScopes(); }catch(e){} });
   state.nodes.forEach(n=>{ if(hasCases(n)) syncSwitch(n); else if(hasInputs(n)) syncInputs(n); });
+  paintOff();      // nodes of a switched-off branch are grey (js/branches.js)
+  const offE=offParts().edges;
   handles=null;
   const runs=new Set();      // return paths that share one run get one label
   const isSel=e=>!!selected && selected.kind==='edge' && selected.id===e.id;
@@ -115,7 +118,7 @@ function renderEdges(){
     const s=byId(e.from), d=byId(e.to); if(!s||!d) continue;
     const geo=edgeGeom(e,s,d), {ret,rg}=geo, dPath=geo.path, sel=isSel(e);
     const st=e.style||{}, w=st.width||EDGE_W, dashed=st.line==='dashed';
-    const g=svgEl('g',{class:'edge-g'+(conn && conn.re===e?' moving':'')});
+    const off=offE.has(e.id), g=svgEl('g',{class:'edge-g'+(conn && conn.re===e?' moving':'')+(off?' off':'')});
     if(sel){ const halo=svgEl('path',{d:dPath,class:'edge-halo'}); halo.style.strokeWidth=w+9; g.append(halo); }
     const hit=svgEl('path',{d:dPath,class:'edge-hit','data-edge':e.id});
     const vis=svgEl('path',{d:dPath,class:'edge','marker-end': st.color||dashed||st.width ? markerFor(st.color||(dashed&&edgeMotion?'#e00842':'#adb1b5'),w) : 'url(#ar)'});
@@ -133,10 +136,11 @@ function renderEdges(){
     if(ret && !runs.has(e.to+rg.yb) && runs.add(e.to+rg.yb)){   // label for the Loop return path (TargetHandle = continue)
       const lt=svgEl('text',{class:'edge-lbl',x:(rg.xl+rg.xr)/2,y:rg.yb-(sel?14:6)}); lt.textContent='continue'; g.append(lt);
     }
-    const lab=ret ? null : edgeLabel(e);
+    let lab=ret ? null : edgeLabel(e);
+    if(lab && caseOff(s,e.port)) lab={...lab, text:'off · '+lab.text, empty:false, off:true};
     if(lab){   // Switch / Conditional Split: the case label + value are shown on the edge (click to open the panel and edit)
       const pt=vis.getPointAtLength(geo.lane ? Math.min(len*.4,GAP_X+40) : len*.4);      // a long edge: near its start, where it is told apart from its neighbours
-      const pill=svgEl('g',{class:'edge-pill'+(lab.empty?' empty':''),'data-case-edge':e.id,transform:`translate(${pt.x},${pt.y})`});
+      const pill=svgEl('g',{class:'edge-pill'+(lab.empty?' empty':'')+(lab.off?' off':''),'data-case-edge':e.id,transform:`translate(${pt.x},${pt.y})`});
       const tx=svgEl('text',{y:0}); tx.textContent=lab.text; pill.append(tx);
       g.append(pill);
       const bb=tx.getBBox();
@@ -231,11 +235,13 @@ function leaveStepped(e,shape){
     grp(btn('line','','Solid line',ic('<path d="M2,8 H20"/>')), btn('line','dashed','Dashed line',ic('<path d="M2,8 H20" stroke-dasharray="3.4 4.4"/>'))),
     grp(btn('width','1.2','Thin line',ic('<path d="M3,8 H19" stroke-width="1.2"/>')), btn('width','','Normal line',ic('<path d="M3,8 H19" stroke-width="2.4"/>')), btn('width','4','Thick line',ic('<path d="M3,8 H19" stroke-width="5"/>'))),
     grp(...EDGE_COLORS.map(([n,c])=>{ const b=btn('color',c,n+' color','<i></i>','sw'); b.style.setProperty('--sw',c||'linear-gradient(135deg,#adb1b5 50%,#e00842 50%)'); return b; })),
+    grp(btn('off','','Disable this branch for debugging: it turns grey and is left out of the exported JSON','Disable branch','act')),
     grp(btn('reset','','Put the path back to automatic','Reset path','act'), btn('delete','','Delete this edge (Delete key)','Delete','act danger')));
   edgeBar.addEventListener('click',ev=>{
     const b=ev.target.closest('button'), e=selEdge(); if(!b || !e) return;
     const k=b.dataset.k, v=b.dataset.v;
     if(k==='delete') return removeEdge(e.id);
+    if(k==='off'){ const s=byId(e.from); setCaseOff(s,e.port,!caseOff(s,e.port)); if(selected && selected.kind==='node') renderPanel(true); return; }
     if(k==='reset'){ if(!hasOwnPath(e)) delete e.lane; delete e.points; delete e.route; delete e.run; renderEdges(); save(); return; }
     if(k==='shape') return setEdgeStyle('shape', v===(isRet(e)?'step':'curved') ? undefined : v);
     setEdgeStyle(k, v==='' ? undefined : k==='width' ? Number(v) : v);
@@ -249,6 +255,11 @@ function syncEdgeBar(){
     if(k in cur) b.setAttribute('aria-pressed', cur[k]===b.dataset.v);
     if(k==='shape' && b.dataset.v==='straight') b.hidden=ret;                       // a straight return path would run through the nodes
     if(k==='reset') b.disabled = !hasOwnPath(e) && !e.lane;
+    if(k==='off'){      // only for an edge that leaves a case or the default output of a Switch / Conditional Split
+      const s=byId(e.from), can=hasCases(s) && (e.port==='default' || Number.isInteger(e.port)), on=can && caseOff(s,e.port);
+      b.parentElement.hidden=!can; b.textContent=on ? 'Enable branch' : 'Disable branch'; b.setAttribute('aria-pressed',on);
+      b.title=on ? 'This branch is disabled (grey, left out of the exported JSON) — click to enable it again' : 'Disable this branch for debugging: it turns grey and is left out of the exported JSON';
+    }
   });
 }
 /** Keep the toolbar away from the spot that was just clicked, so a second click never lands on one of its buttons. */

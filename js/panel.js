@@ -173,6 +173,10 @@ function applyNodeJson(n,text){
   const meta=metaFromJson(n.type,md,j);        // keys that are left out fall back to their defaults
   if(n.type==='agent' && !meta.outputSchemaOn) meta.outputSchema=n.meta.outputSchema;      // key removed = switched off; keep the fields for when it is switched on again
   const otherAgent=n.type==='agent' && lc(meta.agentId)!==lc(n.meta.agentId);
+  if(hasCases(n)){      // a switched-off case is not part of the JSON: keep it off (by position) when the node JSON is applied
+    meta.cases.forEach((c,i)=>{ if(n.meta.cases[i]?.off) c.off=true; });
+    if(n.meta.defaultOff) meta.defaultOff=true;
+  }
   n.meta=meta;
   if(otherAgent) applyAgentSchema(n.meta);      // pointed at another agent: its OutputSchema applies, as when the agent is picked
   if(full){
@@ -247,6 +251,14 @@ function listEditor(arr,cols,make,addText){
 }
 /** Selects an edge from the Switch panel (its label can cover a short edge completely, and clicking the label opens the panel). */
 const edgeLink=e=>h('button',{class:'linkbtn',type:'button',title:'Select this edge on the canvas to change its style or path',onclick:()=>{ edgeBar.classList.remove('top'); select({kind:'edge',id:e.id}); }},'Edit edge');
+/** Button that switches output p (case index or 'default') of a Switch / Conditional Split off or on again (js/branches.js). */
+function offBtn(n,p,redraw){
+  const on=caseOff(n,p);
+  return h('button',{class:'xbtn offbtn'+(on?' on':''),type:'button','aria-pressed':String(on),
+    title:on ? 'Disabled — greyed on the canvas and left out of the exported JSON. Click to enable it again' : 'Disable this branch for debugging: it turns grey and is left out of the exported JSON (kept in this browser)',
+    onclick:()=>{ setCaseOff(n,p,!on); redraw(); }},on ? '▶' : '⊘');
+}
+const offNote=(n,p)=>caseOff(n,p) ? [h('b',{class:'offtag'},'disabled'),' · left out of the export · '] : [];
 /** Switch: each row = one case ↔ one outgoing edge (same index). Editing the label / value updates the edge right away. */
 function casesEditor(n){
   const m=n.meta, box=h('div');
@@ -254,22 +266,22 @@ function casesEditor(n){
     box.textContent='';
     m.cases.forEach((c,i)=>{
       const edge=state.edges.find(e=>e.from===n.id && e.port===i), tgt=edge && byId(edge.to);
-      const r=h('div',{class:'lrow'}); r.style.gridTemplateColumns='minmax(0,1fr) 78px minmax(0,1fr) 26px';
+      const r=h('div',{class:'lrow'+(c.off?' case-off':'')}); r.style.gridTemplateColumns='minmax(0,1fr) 78px minmax(0,1fr) 26px 26px';
       const li=tin(c,'label',{ph:'label'}), vi=tin(c,'value',{ph:'match value'}), cur=caseOp(c);
       const op=h('select',{title:'equals: the value is this text · is null: the value exists and is null',style:'padding-left:6px;padding-right:2px'},
         [['equals','equals'],[IS_NULL,'is null'],...(['equals',IS_NULL].includes(cur) ? [] : [[cur,cur]])].map(([v,t])=>h('option',{value:v},t))); op.value=cur;
       const showVal=()=>{ const no=isNullCase(c); vi.disabled=no; vi.value=no ? '' : c.value; vi.placeholder=no ? '—' : 'match value'; }; showVal();
       op.addEventListener('change',()=>{ if(op.value==='equals') delete c.operator; else c.operator=op.value; showVal(); renderEdges(); commit(); });
       [li,vi].forEach(x=>x.addEventListener('input',renderEdges));
-      r.append(li,op,vi,h('button',{class:'xbtn',title:'Remove case (and its edge)',onclick:()=>{ removeCase(n,i); draw(); commit(); }},'×'));
-      box.append(r,h('small',{class:'note',style:'display:block;margin:-2px 0 8px 2px'},tgt ? [`output-${i} → ${tgt.name} · `,edgeLink(edge)] : `output-${i} · not connected to any node`));
+      r.append(li,op,vi,offBtn(n,i,draw),h('button',{class:'xbtn',title:'Remove case (and its edge)',onclick:()=>{ removeCase(n,i); draw(); commit(); }},'×'));
+      box.append(r,h('small',{class:'note',style:'display:block;margin:-2px 0 8px 2px'},...offNote(n,i),...(tgt ? [`output-${i} → ${tgt.name} · `,edgeLink(edge)] : [`output-${i} · not connected to any node`])));
       if(pendingFocus && pendingFocus.id===n.id && pendingFocus.idx===i){ pendingFocus=null; setTimeout(()=>li.focus(),0); }
     });
     box.append(h('button',{class:'addbtn',onclick:()=>{ m.cases.push({label:'',value:''}); draw(); commit(); }},'+ Add case'));
     const de=state.edges.find(e=>e.from===n.id && e.port==='default'), dt=de && byId(de.to);
-    box.append(h('div',{style:'margin-top:10px;padding:7px 9px;border:1px solid var(--warn);border-radius:8px;background:#fffaf0;font-size:12px'},
-      h('b',{},'default'),' — fixed output (SourceHandle "default"), used when no case matches',
-      h('div',{class:'note'},dt ? [`default → ${dt.name} · `,edgeLink(de)] : 'Not connected — drag from the orange "default" dot at the bottom of the node')));
+    box.append(h('div',{class:'dfltbox'+(m.defaultOff?' case-off':''),style:'margin-top:10px;padding:7px 9px;border:1px solid var(--warn);border-radius:8px;background:#fffaf0;font-size:12px'},
+      offBtn(n,'default',draw),h('b',{},'default'),' — fixed output (SourceHandle "default"), used when no case matches',
+      h('div',{class:'note'},...offNote(n,'default'),...(dt ? [`default → ${dt.name} · `,edgeLink(de)] : ['Not connected — drag from the orange "default" dot at the bottom of the node']))));
   };
   draw(); return box;
 }
@@ -284,20 +296,21 @@ function splitCasesEditor(n){
       const top=h('div',{class:'top'},li,
         h('button',{class:'xbtn mv',title:'Move up — checked earlier',disabled:i===0,onclick:()=>move(i,i-1)},'↑'),
         h('button',{class:'xbtn mv',title:'Move down — checked later',disabled:i===m.cases.length-1,onclick:()=>move(i,i+1)},'↓'),
+        offBtn(n,i,draw),
         h('button',{class:'xbtn',title:'Remove case (and its edge)',onclick:()=>{ removeCase(n,i); draw(); commit(); }},'×'));
-      top.style.gridTemplateColumns='minmax(0,1fr) 26px 26px 26px';
+      top.style.gridTemplateColumns='minmax(0,1fr) 26px 26px 26px 26px';
       const body=h('div',{}, lbl('matchMode',sel(c,'matchMode',['all','any'])), conditionsEditor(c.conditions,m));
       for(const ev of ['input','change','click']) body.addEventListener(ev,renderEdges);      // the edge can show the conditions
       li.addEventListener('input',renderEdges);
-      box.append(h('div',{class:'fcard'},top,body,h('small',{class:'note',style:'display:block;margin-top:6px'},
-        tgt ? [`output-${i} → ${tgt.name} · `,edgeLink(edge)] : `output-${i} · not connected: items of this case go nowhere`)));
+      box.append(h('div',{class:'fcard'+(c.off?' case-off':'')},top,body,h('small',{class:'note',style:'display:block;margin-top:6px'},
+        ...offNote(n,i),...(tgt ? [`output-${i} → ${tgt.name} · `,edgeLink(edge)] : [`output-${i} · not connected: items of this case go nowhere`]))));
       if(pendingFocus && pendingFocus.id===n.id && pendingFocus.idx===i){ pendingFocus=null; setTimeout(()=>li.focus(),0); }
     });
     box.append(h('button',{class:'addbtn',onclick:()=>{ m.cases.push(newCase(n)); draw(); renderEdges(); commit(); }},'+ Add case'));
     const de=state.edges.find(e=>e.from===n.id && e.port==='default'), dt=de && byId(de.to);
-    box.append(h('div',{style:'margin-top:10px;padding:7px 9px;border:1px solid var(--warn);border-radius:8px;background:#fffaf0;font-size:12px'},
-      h('b',{},'default'),' — fixed output (SourceHandle "default"), gets the items that match no case',
-      h('div',{class:'note'},dt ? [`default → ${dt.name} · `,edgeLink(de)] : 'Not connected: those items go nowhere. To use them, drag from the orange "default" dot at the bottom of the node')));
+    box.append(h('div',{class:'dfltbox'+(m.defaultOff?' case-off':''),style:'margin-top:10px;padding:7px 9px;border:1px solid var(--warn);border-radius:8px;background:#fffaf0;font-size:12px'},
+      offBtn(n,'default',draw),h('b',{},'default'),' — fixed output (SourceHandle "default"), gets the items that match no case',
+      h('div',{class:'note'},...offNote(n,'default'),...(dt ? [`default → ${dt.name} · `,edgeLink(de)] : ['Not connected: those items go nowhere. To use them, drag from the orange "default" dot at the bottom of the node']))));
   };
   draw(); return box;
 }
@@ -454,6 +467,7 @@ function buildPanel(n){
   $('#panelIc').innerHTML=cfg.icon;
   panel.style.setProperty('--c',cfg.color);
   pbody.textContent='';
+  if(nodeOff(n)) pbody.append(h('p',{class:'note offnote'},'This node is on a disabled branch: it is greyed and left out of the exported JSON. Enable the branch again on the Switch / Conditional Split it comes from.'));
 
   const idIn=h('input',{type:'text',value:n.id,spellcheck:'false'});
   idIn.addEventListener('change',()=>{
@@ -648,7 +662,8 @@ function buildPanel(n){
   }
   const jsonEd=h('textarea',{id:'jsonEdit',spellcheck:'false',...acAttr(n.type==='http'?'tpl':null)}), jsonErr=h('div',{id:'jsonErr',class:'note'});
   pbody.append(sec('Node JSON',[
-    h('small',{class:'note'},'Edit configs / properties as JSON, then click Apply. Paste a full node object (displayName, metadata, position, nodeId) or just the metadata object. Keys left out fall back to their defaults.'+(n.type==='agent' ? ' Without the outputSchema key, outputSchema is switched off.' : '')),
+    h('small',{class:'note'},'Edit configs / properties as JSON, then click Apply. Paste a full node object (displayName, metadata, position, nodeId) or just the metadata object. Keys left out fall back to their defaults.'+(n.type==='agent' ? ' Without the outputSchema key, outputSchema is switched off.' : '')
+      +(hasCases(n) ? ' This view lists every case, disabled ones too; Export leaves the disabled ones out and numbers the rest again.' : '')),
     jsonEd,
     h('div',{class:'jsonbar'},
       h('button',{class:'btn sm',onclick:async()=>{ const ok=await copyText(jsonEd.value,jsonEd); jsonErr.textContent=ok?'✓ Copied':'Copy failed'; jsonErr.className='note '+(ok?'ok':'err'); }},'Copy'),

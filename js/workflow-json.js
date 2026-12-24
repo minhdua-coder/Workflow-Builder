@@ -158,15 +158,16 @@ function appearanceIn(e,ap,withPoints){
 }
 
 function buildDefinition(){
-  const v=state.view;
+  const v=state.view, cut=exportCut();      // switched-off branches are left out (js/branches.js, docs/disabled-branches.md); null = none
+  const gs=groupsOut().map(g=>cut ? {...g, NodeIds:g.NodeIds.filter(i=>!cut.dropped.has(i))} : g).filter(g=>g.NodeIds.length);
   return {workflowDefinition:{
     version:'2.0',
     viewport:{x:Math.round(v.x), y:Math.round(v.y), zoom:+v.k.toFixed(2)},
-    nodes:state.nodes.map(nodeToJson),
-    edges:state.edges.map(e=>{ const h=edgeHandles(e);   // Switch: output-0, output-1… · Loop: body / completed / continue
+    nodes:(cut ? cut.nodes : state.nodes).map(nodeToJson),
+    edges:(cut ? cut.edges : state.edges).map(e=>{ const h=edgeHandles(e);   // Switch: output-0, output-1… · Loop: body / completed / continue
       const ap=appearanceOut(e);
-      return {EdgeId:e.id, EdgeType:'balanced', SourceNodeId:e.from, TargetNodeId:e.to, SourceHandle:h.src, TargetHandle:h.tgt, ...(ap?{Appearance:ap}:{})}; }),
-    ...(groupsOut().length ? {Groups:groupsOut()} : {})      // display only, left out when there are none (docs/groups.md)
+      return {EdgeId:e.id, EdgeType:'balanced', SourceNodeId:e.from, TargetNodeId:e.to, SourceHandle:cut ? cut.src(e,h.src) : h.src, TargetHandle:cut ? cut.tgt(e,h.tgt) : h.tgt, ...(ap?{Appearance:ap}:{})}; }),
+    ...(gs.length ? {Groups:gs} : {})      // display only, left out when there are none (docs/groups.md)
   }};
 }
 

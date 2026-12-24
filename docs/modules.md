@@ -24,6 +24,7 @@ docs/               specs for the backend and notes on behaviour
 | `storage.js` | The workflow library in localStorage: `lib`, `persist`, `save`, the save status in the top bar |
 | `node.js` | Add, draw, place, duplicate and remove nodes; Loop bodies |
 | `edges.js` | Connect rules (`canConnect`), output and input dots, `renderEdges`, the Motion switch, the edge toolbar, dragging edges, `select` |
+| `branches.js` | Disabled branches of a Switch / Conditional Split (debugging): which nodes and edges are off (`offParts`), greying them, `setCaseOff`, and what Export leaves out (`exportCut`, docs/disabled-branches.md) |
 | `canvas.js` | Mouse and touch on the canvas: pan, zoom, drag nodes, draw a new edge, keyboard shortcuts |
 | `toolbar.js` | The component list (drag or click to add) and Fit |
 | `groups.js` | Groups: named frames around nodes (display only), picking several nodes (Shift+click, Shift+drag box), Group / Ungroup, `Groups` in the JSON (docs/groups.md) |

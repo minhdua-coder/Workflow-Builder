@@ -14,7 +14,9 @@ const MATCHED_CASE='matchedCase';             // the one key a Switch adds to th
 const lc=x=>String(x??'').trim().toLowerCase();
 const isMatchedCase=name=>lc(String(name??'').split('.')[0])===lc(MATCHED_CASE);
 /** nodes with an edge into n (each node once) */
-const prevOf=n=>[...new Set(state.edges.filter(e=>e.to===n.id).map(e=>e.from))].map(byId).filter(Boolean);
+const prevOf=n=>{ const use=liveFor(n); return [...new Set(state.edges.filter(e=>e.to===n.id && use(e)).map(e=>e.from))].map(byId).filter(Boolean); };
+/** Edges that count for node r: all of them inside a disabled branch, otherwise only the enabled ones (js/branches.js) */
+const liveFor=r=>{ const off=offParts(); return !off.any || off.nodes.has(r.id) ? ()=>true : e=>!off.edges.has(e.id); };
 /** names the Start node declares: inputSchema fields + inputDefaults keys */
 function startFieldNames(){
   const st=state.nodes.find(x=>x.type==='start'); if(!st) return [];
@@ -22,8 +24,8 @@ function startFieldNames(){
 }
 /** every node that can run before n (reverse walk over the edges) */
 function ancestorsOf(n){
-  const seen=new Set(), q=[n.id];
-  while(q.length){ const c=q.shift(); for(const e of state.edges) if(e.to===c && !seen.has(e.from)){ seen.add(e.from); q.push(e.from); } }
+  const seen=new Set(), q=[n.id], use=liveFor(n);
+  while(q.length){ const c=q.shift(); for(const e of state.edges) if(e.to===c && use(e) && !seen.has(e.from)){ seen.add(e.from); q.push(e.from); } }
   seen.delete(n.id);
   return [...seen].map(byId).filter(Boolean);
 }
@@ -53,7 +55,8 @@ function outKeys(q,n,seen=[]){
   if(q.type==='filter') return {from:q, keys:[...new Set([q.meta.outputVariable.trim(), FIRST_ITEM])].filter(Boolean), closed:false};
   if(q.type==='file') return {from:q, keys:[FILE_OUT, FILE_PAGES], closed:true};      // exactly these two keys (docs/node-file.md)
   if(q.type==='split') return {from:q, keys:[...new Set([q.meta.outputVariable.trim(), FIRST_ITEM])].filter(Boolean), closed:!!q.meta.outputVariable.trim()};      // exactly these two keys
-  if(hasInputs(q)) return {from:q, keys:q.meta.inputs.map(x=>x.alias.trim()).filter(Boolean), closed:q.meta.inputs.every(x=>x.alias.trim())};      // exactly the branch names
+  if(hasInputs(q)){ const ins=q.meta.inputs.filter((x,i)=>nodeOff(q) || !edgeOff(inEdge(q,i)));      // a disabled branch is left out
+    return {from:q, keys:ins.map(x=>x.alias.trim()).filter(Boolean), closed:ins.every(x=>x.alias.trim())}; }      // exactly the branch names
   return {from:q, keys:[], closed:false};
 }
 /** global./input./context. references in a text: path form (global.x) and placeholder form ({{global:x}}) */
@@ -168,7 +171,7 @@ function splitOutput(q,n,seen){
 /** Merge: one field per branch, holding what the last node of that branch put out */
 function mergeOutput(q,seen){
   const fields=q.meta.inputs.flatMap((x,i)=>{
-    const e=inEdge(q,i), s=e && byId(e.from); if(!s || !x.alias.trim()) return [];
+    const e=inEdge(q,i), s=e && byId(e.from); if(!s || !x.alias.trim() || (edgeOff(e) && !nodeOff(q))) return [];      // a disabled branch is left out
     const o=seen.includes(q) ? {fields:[]} : outputOf(s,q,[...seen,q]), skip=maySkip(q,e), known=!unknownIn({from:s,...o}) && s.type!=='start', lab=edgeLabel(e)?.text;
     return [{name:x.alias.trim(), type:(known ? 'object' : 'any')+(skip ? ' | null' : ''), children:o.fields,
       note:`output of "${s.name}"${lab && lab!==x.alias.trim() ? ` (${lab})` : ''}${known ? '' : ' — fields are not known'}${skip ? ' · null when this branch did not run' : ''}`}];

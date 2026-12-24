@@ -16,16 +16,16 @@ function nodeRefsIn(text){
 }
 /** Nodes that run before r, nearest first: a path leads from them to r (the edge that closes a Loop does not count). r itself is not in the list. */
 function upstreamOf(r){
-  const seen=new Set([r.id]), order=[], q=[r.id];
-  while(q.length){ const c=q.shift(); for(const e of state.edges) if(e.to===c && !isReturn(e) && !seen.has(e.from)){ seen.add(e.from); order.push(e.from); q.push(e.from); } }
+  const seen=new Set([r.id]), order=[], q=[r.id], use=liveFor(r);      // a node on a disabled branch is not there for the others
+  while(q.length){ const c=q.shift(); for(const e of state.edges) if(e.to===c && !isReturn(e) && use(e) && !seen.has(e.from)){ seen.add(e.from); order.push(e.from); q.push(e.from); } }
   return order.map(byId).filter(Boolean);
 }
 /** Does q run in every run in which r runs? (every path from Start to r passes q). No → nodes.<q> can be null at r. */
 function alwaysBefore(q,r){
   const st=state.nodes.find(x=>x.type==='start'); if(!st || st===q) return true;
-  const seen=new Set([st.id]), stack=[st.id];
+  const seen=new Set([st.id]), stack=[st.id], use=liveFor(r);
   while(stack.length){ const c=stack.pop(); if(c===r.id) return false;
-    for(const e of state.edges) if(e.from===c && !isReturn(e) && e.to!==q.id && !seen.has(e.to)){ seen.add(e.to); stack.push(e.to); } }
+    for(const e of state.edges) if(e.from===c && !isReturn(e) && use(e) && e.to!==q.id && !seen.has(e.to)){ seen.add(e.to); stack.push(e.to); } }
   return true;
 }
 /** Output of the Start node: the trigger input (inputSchema fields + inputDefaults keys) */
@@ -66,6 +66,7 @@ function nodeRefIssues(r){
     const q=byId(x.id), ref=`${NODES}.${x.id}${x.path.length ? '.'+x.path.join('.') : ''}`;
     if(!q){ const like=state.nodes.find(n=>lc(n.id)===lc(x.id)); out.push(`reads ${ref}, but no node has nodeId "${x.id}"`+(like ? ` — did you mean "${like.id}"? (nodeId is case-sensitive)` : '')); continue; }
     if(q===r){ out.push(`reads its own output (${ref}) — a node can only read nodes that run before it`); continue; }
+    if(nodeOff(q) && !nodeOff(r)){ out.push(`reads ${ref}, but "${q.name}" is on a disabled branch — it is left out of the exported JSON, so this reference points to a node that does not exist there`); continue; }
     if(!up.has(q.id)){
       const l=loopOf(q);
       out.push(l && loopOf(r)!==l ? `reads ${ref}, but "${q.name}" is inside the body of Loop "${l.name}" — read it only inside that body; after the loop read ${NODES}.${l.id}.results`
