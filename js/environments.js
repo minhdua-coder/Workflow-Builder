@@ -98,6 +98,7 @@ function renderEnvPick(){
   s.append(h('option',{value:ENV_MANAGE},'Manage environments…'));
   s.value=id;
   s.classList.toggle('on',!!curEnv()); s.classList.toggle('bad',!!id && !envs.items[id]);
+  if(typeof envHlRefresh==='function') envHlRefresh();      // colours of {{$key}} in the node panel (js/env-highlight.js)
   s.title=curEnv() ? `Environment "${curEnv().name}": its values fill {{$…}} when this workflow is exported` : 'Pick the environment whose values fill {{$…}} when this workflow is exported';
 }
 $('#envPick').addEventListener('change',e=>{

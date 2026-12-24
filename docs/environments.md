@@ -37,6 +37,20 @@ It is not the same as the other placeholders:
 Autocomplete: type `{{$` in a field that offers suggestions to see the keys of the picked environment (or of every
 environment when none is picked), with their values. After `{{` the list also offers `$…`.
 
+## Colours and the value popover (node panel)
+
+In every text field of the node panel, each `{{$key}}` gets a coloured mark (UI only, nothing is saved in the workflow):
+
+| Colour | Meaning |
+|---|---|
+| green | defined in the workflow's environment, filled in on export |
+| amber | in the environment but switched off, not filled in |
+| red | not defined, or the workflow has no environment (or a deleted one) |
+
+Hover a mark (or click / tap it) to see the environment and the value. The value can be changed there and is saved in
+that environment as you type; a missing key can be added (**Add to "…"**) and a switched-off one turned on. These are
+edits of the environment, like the Environments tab: they are not undo steps of the workflow. Esc closes the popover.
+
 ## What Export does
 
 The Export JSON dialog has the option **Fill {{$…}} from "<environment>"** (on by default, remembered with the other
