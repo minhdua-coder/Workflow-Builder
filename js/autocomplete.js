@@ -3,7 +3,7 @@
  *   tpl  — text with placeholders (HTTP url, header values, body): suggests inside {{ … }} and inserts {{scope:name}}
  *   path — the field itself is one variable: suggests right away and inserts scope.name ({{ … }} works in it too)
  *   Both also suggest nodes.<nodeId>. (every node that runs before this one) and then the fields of that node's output (js/node-refs.js)
- *   own  — a path in this node's own output (globalOutputs.sourcePath) · item — the current item by its alias, or a field of it (conditions of Filter / Conditional Split) */
+ *   own  — a path in this node's own output (globalOutputs.sourcePath) · item — the current item by its alias, or a field of it (conditions of Filter / Conditional Split, Aggregate valuePath, Join keys: data-side = left / right) */
 const acPop=h('div',{id:'acPop',role:'listbox'}); acPop.hidden=true; document.body.append(acPop);
 let ac=null;            // open popup: {el, items, on, picked, from, to}
 let acMute=false;       // true while a picked value is being inserted
@@ -47,7 +47,7 @@ function acAt(el,force){
   if(/[{}]/.test(val)) return null;
   let vars;
   if(mode==='own') vars=n.type==='setvar' ? n.meta.mappings.filter(r=>r.targetField.trim()).map(r=>({scope:'',path:r.targetField.trim(),type:'',from:'mapping of this node'})) : [];
-  else if(mode==='item') vars=acItemFields(n);
+  else if(mode==='item') vars=acItemFields(n,el.dataset.side);      // Join: data-side picks the left or right list
   else vars=acVars(n);
   if(mode==='path' && n.type==='tool') vars.push({scope:'context',path:'',whole:true,type:'',from:'the whole output of the previous node'});
   const q=force ? '' : typed.trim();

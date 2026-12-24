@@ -50,6 +50,11 @@ function nodeToJson(n){
       md={collectionPath:m.collectionPath, itemAlias:m.itemAlias, valuePath:m.valuePath,
           skipEmpty:!!m.skipEmpty, flatten:!!m.flatten, unique:!!m.unique, outputVariable:m.outputVariable};
       break;
+    case 'join':
+      md={mode:m.mode, leftCollectionPath:m.leftCollectionPath, leftAlias:m.leftAlias, rightCollectionPath:m.rightCollectionPath, rightAlias:m.rightAlias,
+          keys:m.keys.filter(k=>String(k.leftKey).trim() || String(k.rightKey).trim()).map(k=>({leftKey:String(k.leftKey).trim(), rightKey:String(k.rightKey).trim()})),      // a blank row is not exported
+          joinType:m.joinType, multipleMatches:m.multipleMatches, outputVariable:m.outputVariable};
+      break;
     case 'file':
       md={operation:m.operation, filePath:m.filePath};
       if(m.operation==='pdfPages'){
@@ -110,6 +115,12 @@ function metaFromJson(type,md,node){
       Object.assign(d,{collectionPath:String(md.collectionPath??''), itemAlias:md.itemAlias||d.itemAlias,
         valuePath:String(md.valuePath??'').trim()==='' ? '' : toAliasPath(md.valuePath,a),      // written without the alias (url) → item.url, as for conditions
         skipEmpty:on(md.skipEmpty,true), flatten:on(md.flatten,false), unique:on(md.unique,false), outputVariable:String(md.outputVariable??d.outputVariable)}); break; }
+    case 'join': {
+      const la=String(md.leftAlias??'').trim()||d.leftAlias, ra=String(md.rightAlias??'').trim()||d.rightAlias;
+      const key=(v,a)=>String(v??'').trim()==='' ? '' : toAliasPath(v,a);      // written without the alias (customerId) → left.customerId, as for conditions
+      Object.assign(d,{mode:String(md.mode??d.mode), leftCollectionPath:String(md.leftCollectionPath??''), leftAlias:la, rightCollectionPath:String(md.rightCollectionPath??''), rightAlias:ra,
+        keys:Array.isArray(md.keys) ? md.keys.filter(k=>k && typeof k==='object').map(k=>({leftKey:key(k.leftKey,la), rightKey:key(k.rightKey,ra)})) : d.keys.map(k=>({leftKey:swapAlias(k.leftKey,'left',la), rightKey:swapAlias(k.rightKey,'right',ra)})),
+        joinType:String(md.joinType??d.joinType), multipleMatches:String(md.multipleMatches??d.multipleMatches), outputVariable:String(md.outputVariable??d.outputVariable)}); break; }
     case 'file':
       Object.assign(d,{operation:String(md.operation??d.operation), filePath:String(md.filePath??''), skip:limitIn(md.skip), take:limitIn(md.take)}); break;
     case 'merge':

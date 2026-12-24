@@ -120,6 +120,7 @@ const ICONS = {
   filter: svgIcon('<path d="M3.5 5h17l-6.5 8v6.5l-4-2V13z"/>'),
   file  : svgIcon('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/>'),
   aggregate: svgIcon('<path d="M8 3.5H5.5v17H8M16 3.5h2.5v17H16"/><path d="M9.5 8h5M9.5 12h5M9.5 16h5"/>'),
+  join  : svgIcon('<circle cx="9" cy="12" r="5.5"/><circle cx="15" cy="12" r="5.5"/><path d="M12 7.4a5.5 5.5 0 0 1 0 9.2a5.5 5.5 0 0 1 0-9.2z" fill="currentColor" fill-opacity=".35" stroke="none"/>'),
   tool  : svgIcon('<path d="M14.7 6.3a4 4 0 0 0-5.3 5.1l-5.9 5.9a2 2 0 0 0 2.8 2.8l5.9-5.9a4 4 0 0 0 5.1-5.3l-2.5 2.5-2.4-.6-.6-2.4z"/>'),
 };
 const TYPES = {
@@ -136,9 +137,10 @@ const TYPES = {
   filter:{label:'Filter',       sub:'Filter a list',  icon:ICONS.filter, color:'#7a5195'},
   file  :{label:'File',         sub:'Work on a file', icon:ICONS.file,   color:'#3d6b99'},
   aggregate:{label:'Aggregate', sub:'Collect a field', icon:ICONS.aggregate, color:'#8a6a1f'},
+  join  :{label:'Join',         sub:'Pair two lists', icon:ICONS.join,   color:'#2f6f4f'},
   tool  :{label:'Tool',         sub:'MCP tool',       icon:ICONS.tool,   color:'#666e75'},
 };
-const PALETTE = ['http','agent','file','setvar','filter','aggregate','loop','switch','split','merge','tool','end'];   // a workflow can contain several End nodes
+const PALETTE = ['http','agent','file','setvar','filter','aggregate','join','loop','switch','split','merge','tool','end'];   // a workflow can contain several End nodes
 // nodeType trong JSON (nodeCode = "workflow." + nodeType)
-const NODE_TYPE = {start:'start', end:'end', http:'http', agent:'agent', setvar:'set_variable', loop:'loop', switch:'switch', split:'conditional_split', merge:'merge', filter:'filter', aggregate:'aggregate', file:'file', tool:'mcp_tool'};
+const NODE_TYPE = {start:'start', end:'end', http:'http', agent:'agent', setvar:'set_variable', loop:'loop', switch:'switch', split:'conditional_split', merge:'merge', filter:'filter', aggregate:'aggregate', join:'join', file:'file', tool:'mcp_tool'};
 for(const k in TYPES) TYPES[k].nt = NODE_TYPE[k];

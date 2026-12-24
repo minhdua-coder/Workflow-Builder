@@ -224,6 +224,50 @@ function aggregateIssues(n){
   else if(lc(name)===lc(AGG_COUNT)) out.push(`outputVariable "${name}" collides with ${AGG_COUNT}, the key that holds the number of values — choose another name for the list`);
   return out;
 }
+/* Join node: pairs the items of two lists whose keys are equal, like a SQL JOIN (docs/node-join.md). mode = byKey for now; append and
+ * byPosition can be added later on the same node. Each list has its own alias; key paths are written with it (selfie.customerId), and the
+ * same alias is the key of that list's item in every pair of the output: { selfie: {...}, idCard: {...} }. */
+const JOIN_MODES=['byKey'];                               // later: append, byPosition
+const JOIN_TYPES=['inner','left','right','full'];
+const JOIN_MULTI=['all','first'];
+const JOIN_COUNT='count', JOIN_UNMATCHED_LEFT='unmatchedLeft', JOIN_UNMATCHED_RIGHT='unmatchedRight';      // output keys beside outputVariable
+const JOIN_RESERVED=[JOIN_COUNT, JOIN_UNMATCHED_LEFT, JOIN_UNMATCHED_RIGHT];
+const newJoinKey=(m)=>({leftKey:(String(m?.leftAlias??'').trim()||'left')+'.', rightKey:(String(m?.rightAlias??'').trim()||'right')+'.'});
+const joinAlias=(m,side)=>String(m[side+'Alias']??'').trim() || side;
+/** Join: one alias, checked like an itemAlias */
+function joinAliasIssues(m,side){
+  const a=String(m[side+'Alias']??'').trim(), k=side+'Alias';
+  if(!a) return [`${k} is empty — the ${side} list needs a name, used in the key paths and as the key of its item in each pair`];
+  if(!ALIAS_RE.test(a)) return [`${k} "${a}" is not valid (letters, digits, _ - ; must not start with a digit)`];
+  if(ALIAS_TAKEN.includes(lc(a)) || lc(a)===NODES) return [`${k} "${a}" is the name of a data scope — choose another name`];
+  return [];
+}
+/** Join: messages for mode, both lists, the aliases, the key pairs, joinType, multipleMatches and outputVariable */
+function joinIssues(n){
+  const m=n.meta, out=[], la=joinAlias(m,'left'), ra=joinAlias(m,'right'), name=String(m.outputVariable??'').trim();
+  if(!JOIN_MODES.includes(m.mode)) out.push(`mode "${m.mode}" is not supported yet — only byKey`);
+  for(const side of ['left','right']) if(!String(m[side+'CollectionPath']??'').trim()) out.push(`${side}CollectionPath is empty — choose the ${side} list, e.g. context.items or nodes.aggregate-1.values`);
+  out.push(...joinAliasIssues(m,'left'), ...joinAliasIssues(m,'right'));
+  if(la===ra) out.push(`leftAlias and rightAlias are both "${la}" — each list needs its own name`);
+  if(m.mode==='byKey'){
+    const keys=m.keys.filter(k=>String(k.leftKey).trim() || String(k.rightKey).trim());
+    if(!keys.length) out.push(`keys is empty — add a pair, e.g. ${la}.customerId = ${ra}.customerId`);
+    keys.forEach((k,i)=>{
+      for(const [side,a] of [['left',la],['right',ra]]){
+        const raw=String(k[side+'Key']??'').trim(), t=plainPath(raw), who=`key ${i+1} ${side}Key`;
+        if(!t) out.push(`${who} is empty — write ${a}.field`);
+        else if(!hasAlias(t,a)) out.push(`${who} "${raw}" does not start with ${side}Alias "${a}" — it can only read the ${side} item: ${a}.field`);
+        else if(/[.[]$/.test(t)) out.push(`${who} "${raw}" is not complete`);
+      }
+    });
+  }
+  if(!JOIN_TYPES.includes(m.joinType)) out.push(`joinType "${m.joinType}" is not known — use ${JOIN_TYPES.join(', ')}`);
+  if(!JOIN_MULTI.includes(m.multipleMatches)) out.push(`multipleMatches "${m.multipleMatches}" is not known — use all or first`);
+  if(!name) out.push('outputVariable is empty — the list of pairs needs a name, e.g. pairs');
+  else if(!OUT_NAME_RE.test(name)) out.push(`outputVariable "${name}" is not a valid name (letters without accents, digits, _ - ; must not start with a digit; no dot)`);
+  else if(JOIN_RESERVED.some(r=>lc(r)===lc(name))) out.push(`outputVariable "${name}" collides with ${JOIN_RESERVED.find(r=>lc(r)===lc(name))}, a key the node already puts out — choose another name for the list`);
+  return out;
+}
 function uniqueId(base){ let id=base,i=1; while(byId(id)) id=`${base}-${++i}`; return id; }
 
 function defaultMeta(type){
@@ -240,6 +284,7 @@ function defaultMeta(type){
     case 'merge' : return {inputs:[]};       // [{alias}] ↔ the edge into input dot i
     case 'filter': return {collectionPath:'$.data', itemAlias:'item', aliasPaths:true, matchMode:'all', conditions:[], limit:'', outputVariable:'filteredItems'};
     case 'aggregate': return {collectionPath:'', itemAlias:'item', valuePath:'item.url', skipEmpty:true, flatten:false, unique:false, outputVariable:'values'};
+    case 'join'  : return {mode:'byKey', leftCollectionPath:'', leftAlias:'left', rightCollectionPath:'', rightAlias:'right', keys:[{leftKey:'left.id', rightKey:'right.id'}], joinType:'inner', multipleMatches:'all', outputVariable:'items'};
     case 'file'  : return {operation:'pdfPages', filePath:'', skip:'', take:''};      // skip / take kept as typed text, like the Filter limit
     default      : return {};
   }

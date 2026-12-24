@@ -71,6 +71,10 @@ function refreshFileIssues(n,box=$('#fileIssues')){
   if(!box || n.type!=='file') return;
   box.textContent=''; const b=schemaIssuesBox(fileIssues(n)); if(b) box.append(b);
 }
+function refreshJoinIssues(n,box=$('#joinIssues')){
+  if(!box || n.type!=='join') return;
+  box.textContent=''; const b=schemaIssuesBox(joinIssues(n)); if(b) box.append(b);
+}
 function refreshAggIssues(n,box=$('#aggIssues')){
   if(!box || n.type!=='aggregate') return;
   box.textContent=''; const b=schemaIssuesBox(aggregateIssues(n)); if(b) box.append(b);
@@ -179,6 +183,10 @@ function applyNodeJson(n,text){
   if((n.type==='filter' || n.type==='split') && aliasOf(md)!==aliasOf(n.meta))      // another itemAlias: conditions still written with the old one follow it
     for(const c of [md, ...(Array.isArray(md.cases)?md.cases:[])].flatMap(x=>Array.isArray(x?.conditions)?x.conditions:[])) if(typeof c?.path==='string') c.path=swapAlias(c.path,aliasOf(n.meta),aliasOf(md));
   if(n.type==='aggregate' && aliasOf(md)!==aliasOf(n.meta) && typeof md.valuePath==='string') md.valuePath=swapAlias(md.valuePath,aliasOf(n.meta),aliasOf(md));      // valuePath follows the new itemAlias too
+  if(n.type==='join' && Array.isArray(md.keys)) for(const side of ['left','right']){      // another leftAlias / rightAlias: key paths still written with the old one follow it
+    const from=joinAlias(n.meta,side), to=String(md[side+'Alias']??'').trim()||from;
+    if(to!==from) md.keys.forEach(k=>{ if(k && typeof k[side+'Key']==='string') k[side+'Key']=swapAlias(k[side+'Key'],from,to); });
+  }
   const meta=metaFromJson(n.type,md,j);        // keys that are left out fall back to their defaults
   if(n.type==='agent' && !meta.outputSchemaOn) meta.outputSchema=n.meta.outputSchema;      // key removed = switched off; keep the fields for when it is switched on again
   const otherAgent=n.type==='agent' && lc(meta.agentId)!==lc(n.meta.agentId);
@@ -209,7 +217,7 @@ function commit(){
   if(commitHook) return commitHook();
   const n=curNode; if(!n) return;
   els.get(n.id).querySelector('b').textContent = n.name || TYPES[n.type].label;
-  save(); refreshJson(n); refreshScopes(); refreshSchemaIssues(n); refreshFilterIssues(n); refreshSwitchIssues(n); refreshFileIssues(n); refreshAggIssues(n);
+  save(); refreshJson(n); refreshScopes(); refreshSchemaIssues(n); refreshFilterIssues(n); refreshSwitchIssues(n); refreshFileIssues(n); refreshAggIssues(n); refreshJoinIssues(n);
 }
 
 /* --- control builders --- */
@@ -389,6 +397,44 @@ function aliasInput(m,redraw){
   i.addEventListener('input',follow);
   i.addEventListener('change',()=>{ const a=i.value.trim(); m.itemAlias=i.value=ALIAS_RE.test(a) && !ALIAS_TAKEN.includes(lc(a)) ? a : last; follow(); commit(); });
   return i;
+}
+/** Join leftAlias / rightAlias: the key paths of that side follow a new name while it is typed; redraw = show them again. An invalid name is undone on leaving the field. */
+function joinAliasInput(m,side,redraw){
+  const k=side+'Alias'; let last=joinAlias(m,side);
+  const ok=a=>ALIAS_RE.test(a) && !ALIAS_TAKEN.includes(lc(a)) && lc(a)!==NODES;
+  const i=tin(m,k,{ph:side});
+  const follow=()=>{
+    const a=String(m[k]).trim(); if(a===last || !ok(a)) return;
+    m.keys.forEach(x=>{ x[side+'Key']=swapAlias(x[side+'Key'],last,a); });
+    last=a; redraw(); commit();
+  };
+  i.addEventListener('input',follow);
+  i.addEventListener('change',()=>{ const a=i.value.trim(); m[k]=i.value=ok(a) ? a : last; follow(); commit(); });
+  return i;
+}
+/** Join keys: leftKey = rightKey per row; every row must be equal for a pair. A name typed without the alias gets it when the field is left. */
+function joinKeysEditor(m){
+  const box=h('div');
+  const draw=()=>{
+    box.textContent='';
+    m.keys.forEach((row,i)=>{
+      const r=h('div',{class:'lrow'}); r.style.gridTemplateColumns='minmax(0,1fr) 14px minmax(0,1fr) 26px';
+      const field=side=>{
+        const a=joinAlias(m,side), inp=tin(row,side+'Key',{ph:a+'.customerId',ac:'item'}); inp.dataset.side=side;
+        inp.title=`${a} = the ${side} item itself · ${a}.field = a field of it`;
+        inp.addEventListener('change',()=>{      // typed without the alias (customerId) → left.customerId; a data scope (global.x) is left as typed and reported
+          const t=plainPath(row[side+'Key']); if(!t || /^(global|input|context|secret|nodes)[.:]/i.test(t) || hasAlias(t,a)) return;
+          row[side+'Key']=inp.value=toAliasPath(t,a); commit();
+        });
+        return inp;
+      };
+      r.append(field('left'),h('span',{style:'align-self:center;text-align:center;color:var(--muted)'},'='),field('right'),
+        h('button',{class:'xbtn',title:'Remove key',onclick:()=>{ m.keys.splice(i,1); draw(); commit(); }},'×'));
+      box.append(r);
+    });
+    box.append(h('button',{class:'addbtn',onclick:()=>{ m.keys.push(newJoinKey(m)); draw(); commit(); }},'+ Add key'));
+  };
+  draw(); return {box, draw};
 }
 /** Filter conditions: path · operator · value (value is disabled for operators that need none) */
 function conditionsEditor(arr,m){
@@ -624,6 +670,29 @@ function buildPanel(n){
           h('small',{class:'note'},'The next node reads by these names, so after renaming a branch change context.<name> there too; Validate lists the places that no longer fit.'),
           h('small',{class:'note'},'A branch that did not run gives null: context.<name> exists, but a path inside it such as context.<name>.id does not, and a node that reads a missing path fails.'),
           h('small',{class:'note'},'New node: the backend has to implement it first (docs/node-merge.md).')]));
+      break; }
+
+    case 'join': {
+      const issues=h('div',{id:'joinIssues'}); refreshJoinIssues(n,issues);
+      const keys=joinKeysEditor(m), la=joinAlias(m,'left'), ra=joinAlias(m,'right'), name=m.outputVariable.trim()||'items';
+      const list=side=>[
+        lbl(side+'CollectionPath',tin(m,side+'CollectionPath',{ph:side==='left'?'context.selfies':`${NODES}.aggregate-1.values`,ac:'path'}),`Path of the ${side} list: context.<field>, global.<name> or ${NODES}.<nodeId>.<field>`),
+        lbl(side+'Alias',joinAliasInput(m,side,keys.draw),`Name of the ${side} item: used in the key paths (${joinAlias(m,side)}.customerId) and as its key in each pair of the output. Rename it and the keys follow.`)];
+      pbody.append(
+        h('p',{class:'note',style:'margin:12px 0 0'},'Pairs the items of two lists whose keys are equal, like JOIN in SQL. Example: each selfie with the ID card of the same customerId → { selfie, idCard }. The two lists are read by path, so they can come from any earlier node.'),
+        sec('Mode',[issues,
+          lbl('mode',sel(m,'mode',JOIN_MODES),'byKey: pair items whose keys are equal. Appending two lists and pairing by position will be added here later.')]),
+        sec('Left list',list('left')),
+        sec('Right list',list('right')),
+        sec('Keys — every pair must be equal',[keys.box,
+          h('small',{class:'note'},'An item whose key is missing, null or "" is never paired. 1 and "1" are equal; text is compared exactly (upper and lower case differ).')]),
+        sec('Matching',[
+          lbl('joinType',sel(m,'joinType',JOIN_TYPES),'inner: only items that found a partner · left: also every left item without one (right = null) · right: the other way round · full: both'),
+          lbl('multipleMatches',sel(m,'multipleMatches',JOIN_MULTI),'When a left item matches several right items — all: one pair per match (as in SQL) · first: only the first right item in list order')]),
+        sec('Output',[
+          lbl('outputVariable',tin(m,'outputVariable',{ph:'items'}),'Field of this node\'s output that holds the list of pairs — the next node reads it as context.<name>'),
+          h('small',{class:'note'},`Each pair is { ${la}: …, ${ra}: … }. The output also has ${JOIN_COUNT} (number of pairs), ${JOIN_UNMATCHED_LEFT} and ${JOIN_UNMATCHED_RIGHT} (the items of each list that found no partner, whatever the joinType). Later nodes read ${NODES}.${n.id}.${name}.`),
+          h('small',{class:'note'},'New node: the backend has to implement it first (docs/node-join.md).')]));
       break; }
 
     case 'aggregate': {

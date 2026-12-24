@@ -55,6 +55,7 @@ function outKeys(q,n,seen=[]){
   if(q.type==='filter') return {from:q, keys:[...new Set([q.meta.outputVariable.trim(), FIRST_ITEM])].filter(Boolean), closed:false};
   if(q.type==='file') return {from:q, keys:[FILE_OUT, FILE_PAGES], closed:true};      // exactly these two keys (docs/node-file.md)
   if(q.type==='aggregate') return {from:q, keys:[...new Set([q.meta.outputVariable.trim(), AGG_COUNT])].filter(Boolean), closed:!!q.meta.outputVariable.trim()};      // exactly these two keys (docs/node-aggregate.md)
+  if(q.type==='join') return {from:q, keys:[...new Set([q.meta.outputVariable.trim(), ...JOIN_RESERVED])].filter(Boolean), closed:!!q.meta.outputVariable.trim()};      // exactly these four keys (docs/node-join.md)
   if(q.type==='split') return {from:q, keys:[...new Set([q.meta.outputVariable.trim(), FIRST_ITEM])].filter(Boolean), closed:!!q.meta.outputVariable.trim()};      // exactly these two keys
   if(hasInputs(q)){ const ins=q.meta.inputs.filter((x,i)=>nodeOff(q) || !edgeOff(inEdge(q,i)));      // a disabled branch is left out
     return {from:q, keys:ins.map(x=>x.alias.trim()).filter(Boolean), closed:ins.every(x=>x.alias.trim())}; }      // exactly the branch names
@@ -76,6 +77,7 @@ function refSlots(n){
     case 'tool'  : return of(m.argumentBindings,'value');
     case 'setvar': return of(m.mappings.filter(v=>v.source!=='literal'),'sourcePath');
     case 'loop'  : case 'filter': case 'split': case 'aggregate': return [[m,'collectionPath']];
+    case 'join'  : return [[m,'leftCollectionPath'], [m,'rightCollectionPath']];
     case 'switch': return [[m,'expressionPath']];
     case 'file'  : return [[m,'filePath']];
     default      : return [];
@@ -112,7 +114,7 @@ function scopeIssues(){
   }
   return out;
 }
-/** all problems that Validate reports (Aggregate collectionPath / valuePath / outputVariable + File operation / filePath / skip / take + Set Variable rows + Filter limit / outputVariable + Conditional Split cases + Merge branches + Agent promptPaths, filePaths and outputSchema + references + globalOutputs) */
+/** all problems that Validate reports (Join lists / aliases / keys / outputVariable + Aggregate collectionPath / valuePath / outputVariable + File operation / filePath / skip / take + Set Variable rows + Filter limit / outputVariable + Conditional Split cases + Merge branches + Agent promptPaths, filePaths and outputSchema + references + globalOutputs) */
 const allIssues=()=>[...state.nodes.filter(n=>n.type==='setvar').flatMap(n=>mappingIssues(n).map(msg=>({n,msg}))),
   ...state.nodes.filter(n=>n.type==='filter').flatMap(n=>filterIssues(n).map(msg=>({n,msg}))),
   ...state.nodes.filter(n=>n.type==='split').flatMap(n=>splitIssues(n).map(msg=>({n,msg}))),
@@ -120,6 +122,7 @@ const allIssues=()=>[...state.nodes.filter(n=>n.type==='setvar').flatMap(n=>mapp
   ...state.nodes.filter(n=>n.type==='switch').flatMap(n=>switchIssues(n).map(msg=>({n,msg}))),
   ...state.nodes.filter(n=>n.type==='file').flatMap(n=>fileIssues(n).map(msg=>({n,msg}))),
   ...state.nodes.filter(n=>n.type==='aggregate').flatMap(n=>aggregateIssues(n).map(msg=>({n,msg}))),
+  ...state.nodes.filter(n=>n.type==='join').flatMap(n=>joinIssues(n).map(msg=>({n,msg}))),
   ...state.nodes.filter(n=>n.type==='agent').flatMap(n=>[...pathRowIssues(n,'promptPaths'), ...filePathIssues(n), ...(n.meta.outputSchemaOn?schemaIssues(n.meta.outputSchema):[])].map(msg=>({n,msg}))), ...scopeIssues()];
 /* ---------- Scope visualisation (UI only — never part of the exported / imported JSON) ---------- */
 const litType=v=>{ const t=typedConstant(v); return t===null ? 'null' : Array.isArray(t) ? 'array' : typeof t==='object' ? 'object' : typeof t==='number' ? (Number.isInteger(t)?'integer':'number') : typeof t; };
@@ -180,6 +183,20 @@ function aggregateOutput(q,seen){
       {name:AGG_COUNT, type:'integer', required:true, children:[]}],
     note:`${String(m.valuePath).trim()||'(valuePath)'} of every item of ${String(m.collectionPath).trim()||'(collectionPath)'}${m.skipEmpty ? ', empty values left out' : ''}${m.flatten ? ', lists flattened' : ''}${m.unique ? ', duplicates removed' : ''} + ${AGG_COUNT}`};
 }
+/** Join: the list of pairs {<leftAlias>, <rightAlias>} + count + the items of each list that found no partner.
+ *  An item of a pair is null on the side that can miss: left for joinType right / full, right for left / full. */
+function joinOutput(q,seen){
+  const m=q.meta, la=joinAlias(m,'left'), ra=joinAlias(m,'right'), name=m.outputVariable.trim()||'(outputVariable)';
+  const L=seen.includes(q) ? null : sourceList(q,[...seen,q],m.leftCollectionPath), R=seen.includes(q) ? null : sourceList(q,[...seen,q],m.rightCollectionPath);
+  const t=(src,nullable)=>[...new Set([...(src?.item||'item').split(' | '), ...(nullable ? ['null'] : [])])].join(' | ');
+  const jt=m.joinType, lNull=jt==='right'||jt==='full', rNull=jt==='left'||jt==='full';
+  const pair=[{name:la, type:t(L,lNull), required:true, children:L?.children||[]}, ...(la===ra ? [] : [{name:ra, type:t(R,rNull), required:true, children:R?.children||[]}])];
+  return {fields:[...(JOIN_RESERVED.some(r=>lc(r)===lc(name)) ? [] : [{name, type:'array', item:'object', children:pair, hideChildren:true}]),
+      {name:JOIN_COUNT, type:'integer', required:true, children:[]},
+      {name:JOIN_UNMATCHED_LEFT, type:'array', item:L?.item||'', children:L?.children||[], hideChildren:true},
+      {name:JOIN_UNMATCHED_RIGHT, type:'array', item:R?.item||'', children:R?.children||[], hideChildren:true}],
+    note:`${jt} join of ${String(m.leftCollectionPath).trim()||'(left list)'} and ${String(m.rightCollectionPath).trim()||'(right list)'} on ${m.keys.filter(k=>String(k.leftKey).trim()).map(k=>`${String(k.leftKey).trim()} = ${String(k.rightKey).trim()||'?'}`).join(' and ')||'(no key)'} — one { ${la}, ${ra} } per pair + ${JOIN_COUNT} + the items without a partner`};
+}
 /** Conditional Split: the same two keys as a Filter, holding only the items of the branch that leads to n. A branch without items is skipped, so firstItem always holds an item. */
 function splitOutput(q,n,seen){
   const branch=state.edges.filter(e=>e.from===q.id && e.to===n.id).map(e=>edgeLabel(e)?.text).filter(Boolean);
@@ -207,6 +224,7 @@ function outputOf(q,n,seen=[]){
     case 'filter': return filterOutput(q,seen);
     case 'split' : return splitOutput(q,n,seen);
     case 'aggregate': return aggregateOutput(q,seen);
+    case 'join'  : return joinOutput(q,seen);
     case 'merge' : return mergeOutput(q,seen);
     case 'file'  : return {fields:[{name:FILE_OUT, type:'object', required:true, children:FILE_FIELDS}, {name:FILE_PAGES, type:'integer', required:true, children:[]}],
                            note:`the new file object + ${FILE_PAGES}, the number of pages it has`};
@@ -251,19 +269,19 @@ function varsAt(n,seen=[]){
   if(unknown) out.push({scope:'context',path:'',type:'',from:`fields of "${unknown.name}" are not known — type the name`});
   return out;
 }
-/** The list that collectionPath leads to: {item: element type or '', children: fields of one element}; null when it is not known to be a list */
-function sourceList(n,seen=[]){
-  const nm=/^(?:\$\.)?nodes\.([A-Za-z0-9_][\w-]*)\.(.+)$/i.exec(n.meta.collectionPath.trim());
+/** The list that collectionPath leads to (path: another field holding a list path, e.g. the two lists of a Join): {item: element type or '', children: fields of one element}; null when it is not known to be a list */
+function sourceList(n,seen=[],path=n.meta.collectionPath){
+  const p=String(path??'').trim(), nm=/^(?:\$\.)?nodes\.([A-Za-z0-9_][\w-]*)\.(.+)$/i.exec(p);
   if(nm) return nodeListAt(n,nm[1],nm[2].split('.'),[...seen,n]);
-  const m=/^(?:\$\.)?(global|input|context)\.(.+)$/i.exec(n.meta.collectionPath.trim()); if(!m) return null;
+  const m=/^(?:\$\.)?(global|input|context)\.(.+)$/i.exec(p); if(!m) return null;
   const scope=lc(m[1])==='context'?'context':'global', at=varsAt(n,seen).filter(v=>v.scope===scope), hits=at.filter(v=>v.path && lc(v.path)===lc(m[2]));
   if(!hits.length || !hits.every(v=>v.type==='array')) return null;
   const sure=at.every(v=>v.path) && hits.every(v=>v.item);           // a node with unknown fields may bring another kind of list
   return {item: sure ? [...new Set(hits.flatMap(v=>v.item.split(' | ')))].join(' | ') : '', children: mergeFields(hits.map(v=>v.children||[]))};
 }
-/** Filter / Conditional Split: the item itself (its alias) + its fields, when the list's schema is known */
-function acItemFields(n){
-  const list=sourceList(n), a=aliasOf(n.meta);
+/** Filter / Conditional Split / Aggregate: the item itself (its alias) + its fields, when the list's schema is known. Join: side = left / right picks the list and its alias. */
+function acItemFields(n,side){
+  const join=n.type==='join' && (side==='left' || side==='right'), list=join ? sourceList(n,[],n.meta[side+'CollectionPath']) : sourceList(n), a=join ? joinAlias(n.meta,side) : aliasOf(n.meta);
   const flat=(fs,pre)=>fs.flatMap(f=>[{scope:'',path:pre+f.name,type:f.type,from:'field of each element'}, ...(f.type==='array' ? [] : flat(f.children||[],pre+f.name+'.'))]);
   return [{scope:'',path:a,type:list?.item||'',from:'the item itself'}, ...(list ? flat(list.children,a+'.') : [])];
 }

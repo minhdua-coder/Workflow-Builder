@@ -51,6 +51,7 @@ for the rest of the run (for every node that ran, also after later nodes replace
 | Conditional Split | for a node inside a branch: `{ <outputVariable>: [items of that branch], firstItem }` of **that** branch | `nodes.conditional-split-1.items` |
 | Merge | `{ <alias>: output of that branch or null }` | `nodes.merge-1.approved.status` |
 | Aggregate | `{ <outputVariable>: [values], count }`: the collected values ([node-aggregate.md](node-aggregate.md)) | `nodes.aggregate-1.fileUrls` |
+| Join | `{ <outputVariable>: [{ <leftAlias>, <rightAlias> }], count, unmatchedLeft, unmatchedRight }`: the pairs and the items without a partner ([node-join.md](node-join.md)) | `nodes.join-1.pairs` |
 | File | `{ file: { fileId, fileName, mimeType, size }, pageCount }`: the new file ([node-file.md](node-file.md)) | `nodes.file-1.file` |
 | Loop, read inside its body | the current iteration: `{ <itemAlias>, <indexAlias>, accumulator? }` | `nodes.loop-1.currentItem.code` |
 | Loop, read after the loop | `{ results: [...], accumulator? }` | `nodes.loop-1.results` |
