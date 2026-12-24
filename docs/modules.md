@@ -9,6 +9,7 @@ index.html          page markup, the <link> to the stylesheet and the <script> l
 css/app.css         all styles
 js/*.js             the app, one file per part (below)
 vendor/elkjs/       the layout engine used by Arrange, loaded on first use (docs/arrange.md)
+vendor/js-yaml/     YAML reader / writer for the Agent outputSchema text view, loaded first by index.html (window.jsyaml)
 docs/               specs for the backend and notes on behaviour
 ```
 
@@ -31,7 +32,7 @@ docs/               specs for the backend and notes on behaviour
 | `scopes.js` | Data scopes: what each node receives and produces (`contextAt`, `outputOf`, `varsAt`), the Data scopes panel |
 | `node-refs.js` | Node references `nodes.<nodeId>.<field>`: what each node's output is for a later node (`nodeOutputFor`), Validate, suggestions, rename, the nodes section of the Data scopes panel, and the way back from the short-lived `previous` format (docs/node-references.md) |
 | `workflow-json.js` | The exported format: `nodeToJson`, `buildDefinition`, `importWorkflow`, edge `Appearance` |
-| `panel.js` | The config panel of a node, its editors and the per-node JSON editor |
+| `panel.js` | The config panel of a node, its editors (the Agent outputSchema as JSON / YAML text or Form) and the per-node JSON editor |
 | `autocomplete.js` | Variable suggestions in `{{ }}` and in variable fields |
 | `library.js` | The Workflows dialog: create, open, rename, duplicate, delete |
 | `agents.js` | The Agents tab, agent JSON, and keeping Agent nodes in step with their agent |

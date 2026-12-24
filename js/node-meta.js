@@ -362,3 +362,53 @@ function schemaIssues(sc){
   };
   list(sc.fields,''); return out;
 }
+
+/* ---- Agent outputSchema as text (JSON / YAML view in the panel) ----
+   The text is exactly what the export writes (schemaOut(…, true)); reading it back goes through schemaIn, as an import does. */
+const SCHEMA_FMTS=['json','yaml'];
+const SCHEMA_TOP_KEYS=['schemaId','version','description','allowAdditionalFields','fields'];
+const SCHEMA_FIELD_KEYS=['name','type','required','sensitive','description','fields','allowAdditionalFields','items'];
+const hasYaml=()=>!!(window.jsyaml && jsyaml.dump && jsyaml.load);
+function schemaToText(sc,fmt){
+  const o=schemaOut(sc,true);
+  return fmt==='yaml' ? jsyaml.dump(o,{lineWidth:-1,noRefs:true,schema:jsyaml.CORE_SCHEMA}) : JSON.stringify(o,null,2);
+}
+/** Text → {schema, warnings}; throws with a message when the text cannot be used (bad syntax or a value of the wrong kind) */
+function schemaFromText(text,fmt){
+  let o;
+  if(fmt==='yaml'){ try{ o=jsyaml.load(text,{schema:jsyaml.CORE_SCHEMA}); }catch(e){ throw new Error('YAML: '+(e.reason||e.message)+(e.mark?` (line ${e.mark.line+1}, column ${e.mark.column+1})`:'')); } }
+  else{ try{ o=JSON.parse(text); }catch(e){ throw new Error('JSON: '+e.message); } }
+  const isO=v=>v!==null && typeof v==='object' && !Array.isArray(v), errs=[], warns=[];
+  if(!isO(o)) throw new Error('The outputSchema must be an object with schemaId, version, allowAdditionalFields and fields');
+  const kind=(v,want)=>want==='string'?typeof v==='string':want==='boolean'?typeof v==='boolean':want==='number'?typeof v==='number'&&isFinite(v):true;
+  const want=(obj,key,t,where)=>{ if(key in obj && obj[key]!==null && !kind(obj[key],t)) errs.push(`${where}${key} must be a ${t}`); };
+  const extra=(obj,keys,where)=>Object.keys(obj).filter(k=>!keys.includes(k)).forEach(k=>warns.push(`${where}key "${k}" is not part of the outputSchema format and is dropped`));
+  want(o,'schemaId','string',''); want(o,'version','number',''); want(o,'description','string',''); want(o,'allowAdditionalFields','boolean','');
+  extra(o,SCHEMA_TOP_KEYS,'');
+  const nm=(f,i)=>f && typeof f.name==='string' && f.name ? f.name : `#${i+1}`;
+  const field=(f,path)=>{      // path: a.b, a[] for the items of a
+    const at=`field "${path}" `;
+    if(!isO(f)){ errs.push(at+'must be an object'); return; }
+    if(!path.endsWith('[]') && typeof f.name!=='string') errs.push(at+'needs a "name" (text)');
+    want(f,'name','string',at); want(f,'description','string',at);
+    ['required','sensitive','allowAdditionalFields'].forEach(k=>want(f,k,'boolean',at));
+    if(typeof f.type!=='string') errs.push(`${at}needs a "type": ${FIELD_TYPES.join(', ')}`);
+    else if(!FIELD_TYPES.includes(f.type)) errs.push(`${at}type "${f.type}" is not one of ${FIELD_TYPES.join(', ')}`);
+    extra(f,SCHEMA_FIELD_KEYS,at);
+    if('fields' in f && f.fields!=null){
+      if(!Array.isArray(f.fields)) errs.push(at+'fields must be a list');
+      else if(f.type!=='object' && f.type!=='array') warns.push(at+'has fields but is not of type object — they are dropped');
+      else f.fields.forEach((x,i)=>field(x,path+'.'+nm(x,i)));
+    }
+    if('items' in f && f.items!=null){
+      if(f.type!=='array') warns.push(at+'has items but is not of type array — they are dropped');
+      else field(f.items,path+'[]');
+    }
+  };
+  if('fields' in o && o.fields!=null){
+    if(!Array.isArray(o.fields)) errs.push('fields must be a list');
+    else o.fields.forEach((f,i)=>field(f,nm(f,i)));
+  }
+  if(errs.length) throw new Error(errs.slice(0,6).join('\n')+(errs.length>6?`\n… ${errs.length-6} more`:''));
+  return {schema:schemaIn(o,newSchema('agent.output',false)), warnings:warns};
+}

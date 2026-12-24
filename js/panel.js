@@ -77,13 +77,62 @@ function refreshFilterIssues(n,box=$('#fltIssues'),outBox=$('#fltOutIssues')){
   show(box, hasInputs(n) ? mergeIssues(n) : n.type==='split' ? splitIssues(n) : conditionIssues(n));
   if(n.type==='filter') show(outBox, filterOutIssues(n));
 }
+/** How the Agent outputSchema is shown in the panel: json / yaml (text, the default) or form (the field list). Kept per browser. */
+const SCHEMA_VIEW_KEY='workflow-builder-schema-view';
+let schemaView='json'; try{ const v=localStorage.getItem(SCHEMA_VIEW_KEY); if(['json','yaml','form'].includes(v)) schemaView=v; }catch(e){}
+/** outputSchema as JSON or YAML text: what is shown is exactly what the export writes. Valid text is applied while typing; invalid text is kept on screen and nothing changes. */
+function schemaTextEditor(n,fmt,onApplied){
+  const m=n.meta, t=h('textarea',{spellcheck:'false',class:'schText'}), msg=h('div',{class:'schMsg'});
+  t.value=schemaToText(m.outputSchema,fmt);
+  t.rows=Math.min(28,Math.max(10,t.value.split('\n').length+1));
+  const show=(kind,text)=>{ msg.className='schMsg '+kind; msg.textContent=text; };
+  const ok=()=>show('ok',`✓ Valid ${fmt.toUpperCase()} — this is the outputSchema the export writes`);
+  const read=()=>{
+    try{
+      const r=schemaFromText(t.value,fmt);
+      m.outputSchema=r.schema; t.classList.remove('invalid'); t.dataset.bad='';
+      if(r.warnings.length) show('warn','⚠ '+r.warnings.join('\n⚠ ')); else ok();
+      commit(); onApplied&&onApplied();
+    }catch(e){ t.classList.add('invalid'); t.dataset.bad='1'; show('err',e.message+'\nNot applied yet — the node keeps its last valid outputSchema.'); }
+  };
+  t.addEventListener('input',read);
+  t.addEventListener('keydown',e=>{      // Tab indents by two spaces (Esc first, then Tab, to leave the box)
+    if(e.key==='Escape'){ t.dataset.esc='1'; return; }
+    if(e.key==='Tab' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && t.dataset.esc!=='1'){ e.preventDefault(); t.setRangeText('  ',t.selectionStart,t.selectionEnd,'end'); read(); return; }
+    t.dataset.esc='';
+  });
+  ok();
+  return h('div',{class:'schTextBox'},t,msg);
+}
 function outputSchemaSec(n){
   const m=n.meta, box=h('div');
   const draw=()=>{
     box.textContent='';
-    if(m.outputSchemaOn) { box.append(...[agentSchemaNote(n),h('div',{id:'schIssues'}),schemaEditor(m.outputSchema,true)].filter(Boolean)); refreshSchemaIssues(n,box.querySelector('#schIssues')); }
-    else box.append(h('small',{class:'note'},'Off — the outputSchema key is left out of the JSON and the output is only { "text": "…" }, read as context.text by the next node.'
-      +(m.outputSchema.fields.length ? ' The fields you had are kept and come back when you switch it on.' : '')));
+    if(!m.outputSchemaOn){
+      box.append(h('small',{class:'note'},'Off — the outputSchema key is left out of the JSON and the output is only { "text": "…" }, read as context.text by the next node.'
+        +(m.outputSchema.fields.length ? ' The fields you had are kept and come back when you switch it on.' : '')));
+      return;
+    }
+    if(schemaView==='yaml' && !hasYaml()) schemaView='json';
+    const noteBox=h('div'), issues=h('div',{id:'schIssues'});
+    const drawNote=()=>{ noteBox.textContent=''; const x=agentSchemaNote(n); if(x) noteBox.append(x); };
+    let body;
+    const views=h('div',{class:'segbtns schViews'}, [['json','JSON'],['yaml','YAML'],['form','Form']].map(([v,label])=>{
+      const b=h('button',{type:'button',class:'btn sm'+(schemaView===v?' on':''),disabled:v==='yaml'&&!hasYaml(),
+        title:v==='form'?'The field list editor':v==='yaml'&&!hasYaml()?'YAML needs vendor/js-yaml next to index.html':'Show and edit the outputSchema as '+label},label);
+      b.onclick=()=>{
+        if(v===schemaView) return;
+        const bad=body && body.querySelector('textarea.schText[data-bad="1"]');
+        if(bad){ toast('Fix the error in the text first — switching now would drop what you typed','err'); return; }
+        schemaView=v; try{ localStorage.setItem(SCHEMA_VIEW_KEY,v); }catch(e){}
+        draw();
+      };
+      return b;
+    }));
+    body = schemaView==='form' ? schemaEditor(m.outputSchema,true) : schemaTextEditor(n,schemaView,drawNote);
+    drawNote();
+    box.append(noteBox, views, issues, body);
+    refreshSchemaIssues(n,issues);
   };
   const i=h('input',{type:'checkbox',id:'outSchemaOn',checked:!!m.outputSchemaOn});
   i.addEventListener('change',()=>{
