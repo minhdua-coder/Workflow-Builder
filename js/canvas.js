@@ -48,7 +48,7 @@ canvas.addEventListener('pointerdown', ev=>{
   if(eh || t.closest('[data-case-edge]') || t.closest('[data-edge]')) picked.clear();      // an edge is clicked: the picked nodes are let go
   if(eh && se){ const i=eh.getAttribute('data-i'); edgeDragStart(ev,se.id,eh.getAttribute('data-eh'), eh.getAttribute('data-eh')==='end' ? i : Number(i)); ev.preventDefault(); return; }
   const pill=t.closest('[data-case-edge]');
-  if(pill){ edgeDragStart(ev,pill.getAttribute('data-case-edge'),'line',0,true); ev.preventDefault(); return; }
+  if(pill){ edgeDragStart(ev,pill.getAttribute('data-case-edge'),'label',0,true); ev.preventDefault(); return; }
   const hit=t.closest('[data-edge]');
   if(hit){
     const id=hit.getAttribute('data-edge'), was=!!se && se.id===id;
@@ -186,7 +186,7 @@ function finishConnect(ev){
     if(hasInputs(dn)) edge.inPort=drop.inPort;
     if(re){
       if(re.style) edge.style=re.style;
-      if(re.from===s && re.to===d) for(const k of ['points','route','lane']) if(re[k]) edge[k]=re[k];      // only the output dot changed: keep the bends; a new node gets the automatic path
+      if(re.from===s && re.to===d) for(const k of ['points','route','lane','lbl']) if(re[k]) edge[k]=re[k];      // only the output dot changed: keep the bends; a new node gets the automatic path
     }
     state.edges.splice(at,0,edge);
     if(hasCases(sn)) ensureCases(sn);      // dragged to a new node → a new case is added automatically (the user fills in label + value)

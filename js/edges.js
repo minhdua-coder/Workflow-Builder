@@ -139,9 +139,10 @@ function renderEdges(){
     let lab=ret ? null : edgeLabel(e);
     if(lab && caseOff(s,e.port)) lab={...lab, text:'off · '+lab.text, empty:false, off:true};
     if(lab){   // Switch / Conditional Split: the case label + value are shown on the edge (click to open the panel and edit)
-      const pt=vis.getPointAtLength(geo.lane ? Math.min(len*.4,GAP_X+40) : len*.4);      // a long edge: near its start, where it is told apart from its neighbours
-      const pill=svgEl('g',{class:'edge-pill'+(lab.empty?' empty':'')+(lab.off?' off':''),'data-case-edge':e.id,transform:`translate(${pt.x},${pt.y})`});
-      const tx=svgEl('text',{y:0}); tx.textContent=lab.text; pill.append(tx);
+      const pt=labelAt(e,geo,vis,len);
+      const pill=svgEl('g',{class:'edge-pill'+(lab.empty?' empty':'')+(lab.off?' off':'')+(ed && ed.kind==='label' && ed.id===e.id && ed.moved?' dragging':''),'data-case-edge':e.id,transform:`translate(${pt.x},${pt.y})`});
+      const tip=svgEl('title'); tip.textContent='Click to edit this case · drag to move the label'+(e.lbl?' · double-click to put it back':'');
+      const tx=svgEl('text',{y:0}); tx.textContent=lab.text; pill.append(tip,tx);
       g.append(pill);
       const bb=tx.getBBox();
       const rc=svgEl('rect',{x:bb.x-6,y:bb.y-3,width:bb.width+12,height:bb.height+6,rx:(bb.height+6)/2});
@@ -149,6 +150,32 @@ function renderEdges(){
     }
   }
   drawHandles(); syncEdgeBar(); renderGroups();      // group frames follow their nodes
+}
+
+/* ---------- Label of a Switch / Conditional Split edge: where it sits, dragging it ----------
+   e.lbl = {t, dx, dy} (only when moved by hand): t = how far along the path (0 = start, 1 = end), dx / dy = offset from that point in canvas px.
+   Because t is a share of the path, the label follows when nodes move, the path is bent or Arrange runs. Display only (docs/edge-appearance.md). */
+const LBL_SNAP=8, LBL_MAX=240;      // closer than LBL_SNAP px to the line: sits on it · never further than LBL_MAX px from it
+function labelAt(e,geo,vis,len){
+  const L=e.lbl ? len*e.lbl.t : geo.lane ? Math.min(len*.4,GAP_X+40) : len*.4;      // default: a long edge near its start, where it is told apart from its neighbours
+  const p=vis.getPointAtLength(L);
+  return e.lbl ? {x:p.x+(e.lbl.dx||0), y:p.y+(e.lbl.dy||0)} : {x:p.x, y:p.y};
+}
+/** Nearest point of the path to q: {L, len, p}. */
+function nearestOnPath(vis,q){
+  const len=vis.getTotalLength(), n=Math.min(600,Math.max(60,Math.ceil(len/3)));
+  let bl=0, bd=Infinity;
+  for(let i=0;i<=n;i++){ const r=vis.getPointAtLength(len*i/n), d=(r.x-q.x)**2+(r.y-q.y)**2; if(d<bd){ bd=d; bl=len*i/n; } }
+  for(let st=len/n/2; st>.25; st/=2) for(const L of [bl-st,bl+st]) if(L>=0 && L<=len){ const r=vis.getPointAtLength(L), d=(r.x-q.x)**2+(r.y-q.y)**2; if(d<bd){ bd=d; bl=L; } }
+  return {L:bl, len, p:vis.getPointAtLength(bl)};
+}
+function labelDragMove(e,w){
+  const vis=handles && handles.e===e ? handles.vis : null; if(!vis) return;
+  const q={x:w.x+ed.gx, y:w.y+ed.gy}, {L,len,p}=nearestOnPath(vis,q);
+  let dx=q.x-p.x, dy=q.y-p.y; const d=Math.hypot(dx,dy);
+  if(d<LBL_SNAP/state.view.k){ dx=0; dy=0; } else if(d>LBL_MAX){ dx*=LBL_MAX/d; dy*=LBL_MAX/d; }
+  e.lbl={t:len ? +(L/len).toFixed(4) : .4, dx:Math.round(dx), dy:Math.round(dy)};
+  renderEdges();
 }
 
 /* ---------- Selected edge: handles + toolbar ---------- */
@@ -197,7 +224,8 @@ function drawHandles(){
   } else if(geo.ret){
     put('run',0,geo.runAt,'Drag up / down to move the return path · double-click to reset',ARROWS);
   } else {
-    for(let i=0;i<stops.length-1;i++) if(!geo.pts.length || (stops[i+1]-stops[i])*k>=76){ const m=(stops[i]+stops[i+1])/2; put('add',i,vis.getPointAtLength(m),'Drag to bend the edge','M-3,0 H3 M0,-3 V3'); }
+    const lp=edgeLabel(e) ? labelAt(e,geo,vis,len) : null;      // no plus on top of the case label, so the label can still be grabbed
+    for(let i=0;i<stops.length-1;i++) if(!geo.pts.length || (stops[i+1]-stops[i])*k>=76){ const m=(stops[i]+stops[i+1])/2, q=vis.getPointAtLength(m); if(!lp || Math.hypot(q.x-lp.x,q.y-lp.y)>34) put('add',i,q,'Drag to bend the edge','M-3,0 H3 M0,-3 V3'); }
   }
   putEnds(geo,put);
   dots.forEach((p,i)=>put('pt',i,p,'Drag to move this bend · double-click to remove it'));
@@ -236,12 +264,13 @@ function leaveStepped(e,shape){
     grp(btn('width','1.2','Thin line',ic('<path d="M3,8 H19" stroke-width="1.2"/>')), btn('width','','Normal line',ic('<path d="M3,8 H19" stroke-width="2.4"/>')), btn('width','4','Thick line',ic('<path d="M3,8 H19" stroke-width="5"/>'))),
     grp(...EDGE_COLORS.map(([n,c])=>{ const b=btn('color',c,n+' color','<i></i>','sw'); b.style.setProperty('--sw',c||'linear-gradient(135deg,#adb1b5 50%,#e00842 50%)'); return b; })),
     grp(btn('off','','Disable this branch for debugging: it turns grey and is left out of the exported JSON','Disable branch','act')),
-    grp(btn('reset','','Put the path back to automatic','Reset path','act'), btn('delete','','Delete this edge (Delete key)','Delete','act danger')));
+    grp(btn('reset','','Put the path back to automatic','Reset path','act'), btn('lreset','','Put the label back in its usual place','Reset label','act'), btn('delete','','Delete this edge (Delete key)','Delete','act danger')));
   edgeBar.addEventListener('click',ev=>{
     const b=ev.target.closest('button'), e=selEdge(); if(!b || !e) return;
     const k=b.dataset.k, v=b.dataset.v;
     if(k==='delete') return removeEdge(e.id);
     if(k==='off'){ const s=byId(e.from); setCaseOff(s,e.port,!caseOff(s,e.port)); if(selected && selected.kind==='node') renderPanel(true); return; }
+    if(k==='lreset'){ delete e.lbl; renderEdges(); save(); return; }
     if(k==='reset'){ if(!hasOwnPath(e)) delete e.lane; delete e.points; delete e.route; delete e.run; renderEdges(); save(); return; }
     if(k==='shape') return setEdgeStyle('shape', v===(isRet(e)?'step':'curved') ? undefined : v);
     setEdgeStyle(k, v==='' ? undefined : k==='width' ? Number(v) : v);
@@ -255,6 +284,7 @@ function syncEdgeBar(){
     if(k in cur) b.setAttribute('aria-pressed', cur[k]===b.dataset.v);
     if(k==='shape' && b.dataset.v==='straight') b.hidden=ret;                       // a straight return path would run through the nodes
     if(k==='reset') b.disabled = !hasOwnPath(e) && !e.lane;
+    if(k==='lreset') b.hidden = !e.lbl;
     if(k==='off'){      // only for an edge that leaves a case or the default output of a Switch / Conditional Split
       const s=byId(e.from), can=hasCases(s) && (e.port==='default' || Number.isInteger(e.port)), on=can && caseOff(s,e.port);
       b.parentElement.hidden=!can; b.textContent=on ? 'Enable branch' : 'Disable branch'; b.setAttribute('aria-pressed',on);
@@ -274,6 +304,15 @@ function edgeDragStart(ev,id,kind,i,pill){
 function edgeDragMove(ev){
   const e=state.edges.find(x=>x.id===ed.id), s=e&&byId(e.from), d=e&&byId(e.to); if(!e||!s||!d){ ed=null; document.body.classList.remove('segdrag'); return; }
   const w=toWorld(ev.clientX,ev.clientY);
+  if(ed.kind==='label'){      // the label of a Switch / Conditional Split edge: moved along the edge and off it
+    if(!ed.moved){
+      if(Math.hypot(ev.clientX-ed.sx,ev.clientY-ed.sy)<(ed.touch?8:4)) return;
+      ed.moved=true; select({kind:'edge',id:e.id}); placeEdgeBar(ed.sy);
+      const pg=handles && handles.e===e ? labelAt(e,handles.geo,handles.vis,handles.vis.getTotalLength()) : ed.w0;
+      ed.gx=pg.x-ed.w0.x; ed.gy=pg.y-ed.w0.y;      // keep the spot where the label was grabbed under the pointer
+    }
+    labelDragMove(e,w); return;
+  }
   if(!ed.moved){
     if(Math.hypot(ev.clientX-ed.sx,ev.clientY-ed.sy)<(ed.touch?8:4)) return;      // a small hand tremor is still a click
     ed.moved=true;
@@ -307,7 +346,10 @@ function edgeDragEnd(ev,cancelled){
   if(g.kind==='seg') segDragEnd(e);
   if(g.moved){ save(); return; }
   if(cancelled || !e) return;
-  if(g.pill){      // click a label on a Switch edge → open the Switch panel at the matching case
+  if(g.pill){      // click a label on a Switch edge → open the Switch panel at the matching case · double-click a moved label → back to its usual place
+    const now=performance.now(), key=g.id+'label';
+    if(e.lbl && lastTap && lastTap.key===key && now-lastTap.at<450){ lastTap=null; delete e.lbl; renderEdges(); save(); return; }
+    lastTap={key,at:now};
     pendingFocus={id:e.from, idx:e.port}; select({kind:'node',id:e.from},'keep'); renderPanel(true); return;
   }
   if(g.kind==='pt' || g.kind==='run'){

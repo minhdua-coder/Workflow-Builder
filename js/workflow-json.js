@@ -152,6 +152,7 @@ function appearanceOut(e){
     const g=edgeGeom(e,s,d), pts=g.lane ? [] : g.corners ? g.corners.slice(1,-1).map(([x,y])=>({x,y})) : g.ret ? (Number.isFinite(e.run) ? [g.runAt] : []) : g.pts;
     if(pts.length) o.Points=pts.map(p=>({X:Math.round(p.x), Y:Math.round(p.y)}));
   }
+  if(e.lbl){ const l={Position:e.lbl.t}; if(e.lbl.dx) l.OffsetX=e.lbl.dx; if(e.lbl.dy) l.OffsetY=e.lbl.dy; o.Label=l; }      // the case label was moved by hand
   return Object.keys(o).length ? o : null;
 }
 /** Points that are exactly the corners of a stepped route (across, down, across, …) → its coordinates; null for any other list of points. */
@@ -170,6 +171,14 @@ function appearanceIn(e,ap,withPoints){
   if(w>0 && w!==EDGE_W) st.width=Math.min(8,Math.max(1,w));
   if(Object.keys(st).length) e.style=st;
   const num=x=>x==null||x==='' ? NaN : Number(x);
+  const lb=v('Label');
+  if(lb && typeof lb==='object'){      // where the case label sits: Position along the path 0–1, OffsetX / OffsetY in px
+    const t=num(lb.Position??lb.position), ox=num(lb.OffsetX??lb.offsetX??0), oy=num(lb.OffsetY??lb.offsetY??0);
+    if(Number.isFinite(t) && t>=0 && t<=1 && Number.isFinite(ox) && Number.isFinite(oy)){
+      let dx=Math.round(ox), dy=Math.round(oy); const d=Math.hypot(dx,dy); if(d>LBL_MAX){ dx=Math.round(dx*LBL_MAX/d); dy=Math.round(dy*LBL_MAX/d); }
+      e.lbl={t:+t.toFixed(4), dx, dy};
+    }
+  }
   const pts=withPoints && Array.isArray(v('Points')) ? v('Points').map(p=>({x:num(p?.X??p?.x), y:num(p?.Y??p?.y)})).filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)).slice(0,50) : [];
   if(!pts.length) return;
   const {a,b}=edgeEnds(byId(e.from),byId(e.to),e), co=edgeShape(e,ret)==='step' ? routeIn(a,b,pts) : null;
