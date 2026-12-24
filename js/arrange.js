@@ -213,13 +213,30 @@ function showExp(title,text,msg,file){
   $('#expText').value=text; $('#expMsg').textContent=msg;
   $('#exp').hidden=false; $('#expText').focus(); $('#expText').select();
 }
+/* Export options, shared by Copy JSON and Download .json, remembered in this browser:
+   wrap = put the JSON inside { "workflowDefinition": … } (default off), min = minified, one line (default on). */
+const EXP_OPTS_KEY='wf-export-opts';
+let expOpts={wrap:false, min:true};
+try{ const o=JSON.parse(localStorage.getItem(EXP_OPTS_KEY)); if(o) expOpts={wrap:o.wrap===true, min:o.min!==false}; }catch(e){}
+/** The workflow JSON text as Export shows, copies and downloads it */
+function exportText(data){
+  const out=expOpts.wrap ? data : data.workflowDefinition;
+  return expOpts.min ? JSON.stringify(out) : JSON.stringify(out,null,2);
+}
 function openExp(){
   let data;
   try{ data=buildDefinition(); }catch(e){ return toast('Cannot export: '+e.message,'err'); }
   const bad=allIssues().filter(i=>!nodeOff(i.n)).length, d=data.workflowDefinition, off=offSummary();
-  showExp('Export workflow JSON',JSON.stringify(data,null,2),`${d.nodes.length} nodes · ${d.edges.length} edges`
+  $('#expWrap').checked=expOpts.wrap; $('#expMin').checked=expOpts.min; $('#expText').classList.toggle('min',expOpts.min);
+  showExp('Export workflow JSON',exportText(data),`${d.nodes.length} nodes · ${d.edges.length} edges`
     +(off.outs?` · ${off.outs} disabled branch(es) left out${off.nodes?` (${off.nodes} node(s))`:''}`:'')+(bad?` · ⚠ ${bad} validation problem(s) — click Validate to see them`:''),fileSlug());
 }
+const setExpOpt=(k,v)=>{
+  expOpts[k]=v; try{ localStorage.setItem(EXP_OPTS_KEY,JSON.stringify(expOpts)); }catch(e){}
+  try{ $('#expText').value=exportText(buildDefinition()); $('#expText').classList.toggle('min',expOpts.min); }catch(e){ toast('Cannot export: '+e.message,'err'); }
+};
+$('#expWrap').onchange=e=>setExpOpt('wrap',e.target.checked);
+$('#expMin').onchange=e=>setExpOpt('min',e.target.checked);
 const closeExp=()=>{ $('#exp').hidden=true; };
 $('#expClose').onclick=closeExp; $('#expDone').onclick=closeExp;
 $('#exp').addEventListener('pointerdown',e=>{ if(e.target.id==='exp') closeExp(); });   // click the backdrop to close

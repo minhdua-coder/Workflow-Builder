@@ -317,6 +317,9 @@ body.connecting .node.drop-ok .port.target, body.connecting .node.drop-ok .port{
   user-select:text; -webkit-user-select:text; background:#fff; color:var(--text)}
 #expText:focus{outline:2px solid color-mix(in srgb,var(--accent) 30%,transparent); border-color:var(--accent)}
 #expMsg{color:var(--muted); font-size:12px; min-height:16px; white-space:pre-wrap}
+#expOpts{display:flex; flex-wrap:wrap; gap:6px 18px; font-size:13px}
+#expOpts label{display:flex; align-items:center; gap:6px; cursor:pointer; user-select:none}
+#expText.min{white-space:pre-wrap; word-break:break-all}
 #expFoot{display:flex; gap:8px; align-items:center; padding:12px 16px; border-top:1px solid var(--line)}
 #expFoot .sp{flex:1}
 #toast{
