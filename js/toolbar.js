@@ -1,10 +1,18 @@
 /* ===================== Palette (drag & drop / click) ===================== */
-const pal=$('#palette'); pal.style.display='grid'; pal.style.gap='8px';
-for(const t of PALETTE){
-  const c=TYPES[t], d=document.createElement('div');
-  d.className='pal-item'; d.dataset.type=t; d.style.setProperty('--c',c.color);
-  d.innerHTML=`<div class="ic">${c.icon}</div><div><b>${c.label}</b><small>${c.sub}</small></div>`;
-  pal.appendChild(d);
+const pal=$('#palette');
+let palFolded={}; try{ palFolded=JSON.parse(localStorage.getItem(PAL_KEY))||{}; }catch(e){}
+for(const g of PALETTE_GROUPS){
+  const sec=document.createElement('details'); sec.className='pal-group'; sec.dataset.group=g.id; sec.open=!palFolded[g.id];
+  const sum=document.createElement('summary'); sum.innerHTML=`<span>${g.label}</span><em>${g.types.length}</em>`; sec.appendChild(sum);
+  const list=document.createElement('div'); list.className='pal-list';
+  for(const t of g.types){
+    const c=TYPES[t], d=document.createElement('div');
+    d.className='pal-item'; d.dataset.type=t; d.style.setProperty('--c',c.color);
+    d.innerHTML=`<div class="ic">${c.icon}</div><div><b>${c.label}</b><small>${c.sub}</small></div>`;
+    list.appendChild(d);
+  }
+  sec.appendChild(list); pal.appendChild(sec);
+  sec.addEventListener('toggle',()=>{ palFolded[g.id]=!sec.open; try{ localStorage.setItem(PAL_KEY,JSON.stringify(palFolded)); }catch(e){} });
 }
 
 let pd=null;

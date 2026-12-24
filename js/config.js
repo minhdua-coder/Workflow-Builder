@@ -140,7 +140,16 @@ const TYPES = {
   join  :{label:'Join',         sub:'Pair two lists', icon:ICONS.join,   color:'#2f6f4f'},
   tool  :{label:'Tool',         sub:'MCP tool',       icon:ICONS.tool,   color:'#666e75'},
 };
-const PALETTE = ['http','agent','file','setvar','filter','aggregate','join','loop','switch','split','merge','tool','end'];   // a workflow can contain several End nodes
+/** The Components list, grouped by what the nodes do (UI only: the exported JSON does not know about these groups).
+ *  Start is not listed: every workflow has exactly one. A workflow can contain several End nodes. */
+const PALETTE_GROUPS = [
+  {id:'ai',    label:'AI',            types:['agent']},
+  {id:'integ', label:'Integrations',  types:['http','tool']},
+  {id:'data',  label:'Data & files',  types:['setvar','filter','aggregate','join','file']},
+  {id:'flow',  label:'Flow control',  types:['loop','switch','split','merge','end']},
+];
+const PALETTE = PALETTE_GROUPS.flatMap(g=>g.types);
+const PAL_KEY = 'workflow-builder-palette-v1';   // which palette groups are folded
 // nodeType trong JSON (nodeCode = "workflow." + nodeType)
 const NODE_TYPE = {start:'start', end:'end', http:'http', agent:'agent', setvar:'set_variable', loop:'loop', switch:'switch', split:'conditional_split', merge:'merge', filter:'filter', aggregate:'aggregate', join:'join', file:'file', tool:'mcp_tool'};
 for(const k in TYPES) TYPES[k].nt = NODE_TYPE[k];

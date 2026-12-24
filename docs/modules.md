@@ -26,7 +26,7 @@ docs/               specs for the backend and notes on behaviour
 | `edges.js` | Connect rules (`canConnect`), output and input dots, `renderEdges`, the Motion switch, the edge toolbar, dragging edges, `select` |
 | `branches.js` | Disabled branches of a Switch / Conditional Split (debugging): which nodes and edges are off (`offParts`), greying them, `setCaseOff`, and what Export leaves out (`exportCut`, docs/disabled-branches.md) |
 | `canvas.js` | Mouse and touch on the canvas: pan, zoom, drag nodes, draw a new edge, keyboard shortcuts |
-| `toolbar.js` | The component list (drag or click to add) and Fit |
+| `toolbar.js` | The component list, grouped by function (`PALETTE_GROUPS` in config.js, folded groups kept in localStorage; UI only, not in the JSON), drag or click to add, and Fit |
 | `groups.js` | Groups: named frames around nodes (display only), picking several nodes (Shift+click, Shift+drag box), Group / Ungroup, `Groups` in the JSON (docs/groups.md) |
 | `arrange.js` | Arrange with ELK (`planLayout`, `runElk`, `setLanes`), Validate, Reset, the Export and Import dialogs |
 | `node-meta.js` | Node metadata: defaults, conditions, cases, aliases, mappings, schemas, the File node's operations (docs/node-file.md), the Aggregate checks (docs/node-aggregate.md), the Join checks (docs/node-join.md), and the checks Validate runs on them |
