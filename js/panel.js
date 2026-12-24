@@ -77,9 +77,9 @@ function refreshFilterIssues(n,box=$('#fltIssues'),outBox=$('#fltOutIssues')){
   show(box, hasInputs(n) ? mergeIssues(n) : n.type==='split' ? splitIssues(n) : conditionIssues(n));
   if(n.type==='filter') show(outBox, filterOutIssues(n));
 }
-/** How the Agent outputSchema is shown in the panel: json / yaml (text, the default) or form (the field list). Kept per browser. */
+/** How the Agent outputSchema is shown in the panel: json (the default) or yaml text. Kept per browser. */
 const SCHEMA_VIEW_KEY='workflow-builder-schema-view';
-let schemaView='json'; try{ const v=localStorage.getItem(SCHEMA_VIEW_KEY); if(['json','yaml','form'].includes(v)) schemaView=v; }catch(e){}
+let schemaView='json'; try{ const v=localStorage.getItem(SCHEMA_VIEW_KEY); if(['json','yaml'].includes(v)) schemaView=v; }catch(e){}
 /** outputSchema as JSON or YAML text: what is shown is exactly what the export writes. Valid text is applied while typing; invalid text is kept on screen and nothing changes. */
 function schemaTextEditor(n,fmt,onApplied){
   const m=n.meta, t=h('textarea',{spellcheck:'false',class:'schText'}), msg=h('div',{class:'schMsg'});
@@ -121,9 +121,9 @@ function outputSchemaSec(n){
     const noteBox=h('div'), issues=h('div',{id:'schIssues'});
     const drawNote=()=>{ noteBox.textContent=''; const x=agentSchemaNote(n); if(x) noteBox.append(x); };
     let body;
-    const views=h('div',{class:'segbtns schViews'}, [['json','JSON'],['yaml','YAML'],['form','Form']].map(([v,label])=>{
+    const views=h('div',{class:'segbtns schViews'}, [['json','JSON'],['yaml','YAML']].map(([v,label])=>{
       const b=h('button',{type:'button',class:'btn sm'+(schemaView===v?' on':''),disabled:v==='yaml'&&!hasYaml(),
-        title:v==='form'?'The field list editor':v==='yaml'&&!hasYaml()?'YAML needs vendor/js-yaml next to index.html':'Show and edit the outputSchema as '+label},label);
+        title:v==='yaml'&&!hasYaml()?'YAML needs vendor/js-yaml next to index.html':'Show and edit the outputSchema as '+label},label);
       b.onclick=()=>{
         if(v===schemaView) return;
         const bad=body && body.querySelector('textarea.schText[data-bad="1"]');
@@ -133,7 +133,7 @@ function outputSchemaSec(n){
       };
       return b;
     }));
-    body = schemaView==='form' ? schemaEditor(m.outputSchema,true) : schemaTextEditor(n,schemaView,drawNote);
+    body = schemaTextEditor(n,schemaView,drawNote);
     drawNote();
     box.append(noteBox, views, issues, body);
     refreshSchemaIssues(n,issues);
