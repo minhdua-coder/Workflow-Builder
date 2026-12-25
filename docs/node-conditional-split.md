@@ -153,11 +153,19 @@ If D3 were not in the list, `default` would have no items: its nodes would not r
 * **A skipped branch never arrives** at a node where branches come together, so nothing may wait for it.
 * The skipped nodes should be shown as skipped in the run record, not as failed.
 
+### Order of the branches (settled 25 Dec 2026)
+The branches run **one after another, not in parallel**:
+1. In the order of the cases: `output-0` first, then `output-1`, and so on; `default` last. This is the order of `cases[]`, not the order in which the dots are drawn on the node.
+2. A branch runs to its end before the next one starts. Its end is an End node, or the Merge where it meets other branches: the Merge waits and starts only after the last branch has arrived ([node-merge.md](node-merge.md)).
+3. Only a branch without items is skipped (rule 5 above); the next branch with items follows.
+
+Running branches in parallel can come later without a change to the JSON.
+
 ## What the backend has to do
 1. Register `workflow.conditional_split` and read the metadata above.
 2. Divide the list by the rules above, in one pass.
 3. **Give every branch its own context.** One shared "current context" is not enough: the branches hold different data in the same run.
-4. **Follow several outgoing edges in one run.** A Switch picks one edge; here every connected output that has items has to run to its end before the run is complete.
+4. **Follow several outgoing edges in one run.** A Switch picks one edge; here every connected output that has items has to run to its end before the run is complete, one branch after another in [this order](#order-of-the-branches-settled-25-dec-2026).
 5. **Skip a branch without items**, and let the run finish when every branch that has items is done, also when that is none.
 6. Record the result per output (for example the number of items per case) so that a run can be checked afterwards.
 
@@ -166,10 +174,9 @@ None of these is settled. The proposals are the builder side's suggestions.
 
 | Case | To decide | Proposal |
 |---|---|---|
-| order of the branches | one after another or in parallel | one after another, in the order of the cases, `default` last; parallel can come later without a change to the JSON |
 | branches **come together again** in one node | settled for the [Merge node](node-merge.md): it waits for every branch that runs and keeps their results apart by name. Open for any other node | use a Merge, or let every branch end in its own End node; HTTP, Tool and Set Variable are described with one incoming edge today |
 | one branch fails | stop the whole run or finish the other branches | stop the run, as for any other failed node |
-| two branches export the same `globalOutputs` name | which value wins | reject it, or the last branch in the order above; Validate does not check this |
+| two branches export the same `globalOutputs` name | which value wins | reject it, or the branch that runs last ([order of the branches](#order-of-the-branches-settled-25-dec-2026)); Validate does not check this |
 | the node is inside a **Loop body** | when an iteration is complete, and what goes into `results[]` | wait for all branches of the iteration; the shape of the result is not proposed |
 | `collectionPath` does not exist, is `null` or is not a list | fail or treat as an empty list | fail, as proposed for Filter |
 | a condition reads a field that the item does not have | fail, or the condition is not met | the same as in Filter; do not fail the run because of one item |
