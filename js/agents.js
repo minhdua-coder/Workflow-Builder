@@ -201,10 +201,26 @@ function convertAgentSchema(js,prev){
   out.allowAdditionalFields = extra(k) ?? (out.fields.length ? !!(prev&&prev.allowAdditionalFields) : true);      // an object without any field stays open, otherwise nothing could pass
   return {schema:out,notes};
 }
-/** Take the agent's OutputSchema into one Agent node's meta. The "Include outputSchema" switch is never touched. Returns the notes, or null when the agent is unknown / has no schema. */
+/** Put a converted agent OutputSchema into an Agent node's meta. With "Empty schema" checked (m.outputSchemaEmpty) the node keeps its empty schema
+    and the agent's schema goes to m.outputSchemaKept, the copy that comes back when the box is unchecked. Returns the notes. */
+function putAgentSchema(m,agentSchema){
+  const empty=!!m.outputSchemaEmpty, r=convertAgentSchema(agentSchema, empty ? (m.outputSchemaKept||m.outputSchema) : m.outputSchema);
+  if(empty) m.outputSchemaKept=r.schema; else m.outputSchema=r.schema;
+  return r.notes;
+}
+/** Take the agent's OutputSchema into one Agent node's meta. The "Include outputSchema" switch and the "Empty schema" box are never touched. Returns the notes, or null when the agent is unknown / has no schema. */
 function applyAgentSchema(m){
   const a=agFind(m.agentId); if(!a || !a.def.OutputSchema) return null;
-  const r=convertAgentSchema(a.def.OutputSchema,m.outputSchema); m.outputSchema=r.schema; return r.notes;
+  return putAgentSchema(m,a.def.OutputSchema);
+}
+/* "Empty schema" box of the Agent node (docs/data-scopes.md): the exported outputSchema is { schemaId, version, description, allowAdditionalFields: true, fields: [] }.
+   m.outputSchemaEmpty and m.outputSchemaKept live in the browser only (saved workflow, undo); the export writes just the empty schema. */
+const emptySchemaOf=s=>({...s, allowAdditionalFields:true, fields:[]});
+const isEmptySchema=s=>!!s && s.allowAdditionalFields===true && Array.isArray(s.fields) && !s.fields.length;
+function setSchemaEmpty(m,on){
+  if(on===!!m.outputSchemaEmpty) return;
+  if(on){ m.outputSchemaKept=m.outputSchema; m.outputSchema=emptySchemaOf(m.outputSchema); m.outputSchemaEmpty=true; }
+  else { const k=m.outputSchemaKept; if(k) m.outputSchema={...k, schemaId:m.outputSchema.schemaId, version:m.outputSchema.version, description:m.outputSchema.description}; delete m.outputSchemaKept; delete m.outputSchemaEmpty; }
 }
 const lostToast=notes=>notes&&notes.length ? `\n${notes.length} detail(s) could not be carried over — see the node panel` : '';
 /** "Not carried over" box for the panels (null when everything fits) */
@@ -230,7 +246,7 @@ function syncAgentNodes(rec){
   histSettle();
   let c=0;
   for(const it of Object.values(lib.items)) for(const n of ((it.state&&it.state.nodes)||[])){
-    if(n.type==='agent' && n.meta && String(n.meta.agentId||'').trim().toLowerCase()===rec.id){ n.meta.outputSchema=convertAgentSchema(rec.def.OutputSchema,n.meta.outputSchema).schema; c++; }
+    if(n.type==='agent' && n.meta && String(n.meta.agentId||'').trim().toLowerCase()===rec.id){ putAgentSchema(n.meta,rec.def.OutputSchema); c++; }
   }
   if(c){ persist(); histRebase(); }      // following the Agents tab is not an undo step
   return c;

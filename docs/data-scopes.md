@@ -366,6 +366,15 @@ None of these is settled. The proposals are the builder side's suggestions.
 * The fields are kept in the browser while the switch is off and return when it is switched on. They are not in the exported JSON, so they do not survive export and import.
 * Choosing an agent, or changing its `OutputSchema`, updates the fields but never changes the switch.
 
+### Empty schema (accept any fields)
+While the schema is on, the panel has a checkbox **Empty schema (accept any fields)** (added 25 Dec 2026 at anh Đua's request).
+
+* **Checked**: the exported `metadata.outputSchema` is `{ "schemaId": …, "version": …, "allowAdditionalFields": true, "fields": [] }`. `schemaId`, `version` and `description` stay as they were. The text view shows exactly that and is read only while the box is checked.
+* The fields it replaces are put aside in the browser (`outputSchemaKept`) and come back, with the same `schemaId` / `version`, when the box is unchecked.
+* While it is checked, the agent sync (choosing the agent, a change of its `OutputSchema`, **Re-sync now**, reload, undo / redo, workflow import) never fills the empty schema again; it updates the fields put aside instead, so unchecking gives the agent's current fields.
+* The box itself is **not** in the exported JSON (`outputSchemaEmpty` lives in the saved workflow in this browser, like the fields kept while the switch is off). On import, or when the Node JSON editor is applied, an `outputSchema` with `fields: []` and `allowAdditionalFields: true` is read as the box checked, so an export / import round trip keeps it empty.
+* Undo / Redo cover checking and unchecking. Validate accepts it (an empty schema that allows additional fields is the smallest valid form), and the next node's known `context.*` fields are then open: any name is allowed.
+
 In the panel the schema is shown as **JSON** (default) or **YAML** text; the choice is kept per browser. The text is exactly the `metadata.outputSchema` the export writes, with the same keys and defaults, so a field always carries `required`, `sensitive` and `description`. Valid text is applied while typing. Text that does not parse, has a value of the wrong kind (a `type` outside the list below, `required: "yes"`, `fields` that is not a list…) or a field without `name` is not applied: the node keeps its last valid schema and the error is shown under the box, and switching to another view waits until it is fixed. Keys that are not part of the format (for example `enum`) are reported and dropped. YAML uses `vendor/js-yaml`; without that folder only JSON is offered. The exported JSON is the same whichever view was used. Keys, strings, numbers, `true` / `false` / `null` and punctuation are shown in colour, as in a code editor (display only: a `<pre>` under a transparent textarea, `highlightSchemaText` in js/node-meta.js).
 
 ### Structure

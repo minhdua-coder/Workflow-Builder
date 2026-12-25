@@ -94,7 +94,9 @@ function metaFromJson(type,md,node){
       }); break;
     case 'agent':
       Object.assign(d,{outputSchemaOn:md.outputSchema!=null, outputSchema:schemaIn(md.outputSchema,d.outputSchema), bindingMode:md.bindingMode||'reference',
-        agentId:md.agentId||'', agentRevisionNo:md.agentRevisionNo??1, promptPaths:promptPathsIn(md,node), filePaths:pathRowsIn(md.filePaths)}); break;
+        agentId:md.agentId||'', agentRevisionNo:md.agentRevisionNo??1, promptPaths:promptPathsIn(md,node), filePaths:pathRowsIn(md.filePaths)});
+      if(md.outputSchema!=null && isEmptySchema(d.outputSchema)) d.outputSchemaEmpty=true;      // fields [] + allowAdditionalFields true = "Empty schema" checked, so the agent sync does not fill it again
+      break;
     case 'loop':
       Object.assign(d,{mode:md.mode||d.mode, collectionPath:md.collectionPath||'', itemAlias:md.itemAlias||'', indexAlias:md.indexAlias||'',
         maxIterations:md.maxIterations??100, continueOnIterationError:md.continueOnIterationError===true||md.continueOnIterationError==='true',

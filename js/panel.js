@@ -89,12 +89,12 @@ function refreshFilterIssues(n,box=$('#fltIssues'),outBox=$('#fltOutIssues')){
 const SCHEMA_VIEW_KEY='workflow-builder-schema-view';
 let schemaView='json'; try{ const v=localStorage.getItem(SCHEMA_VIEW_KEY); if(['json','yaml'].includes(v)) schemaView=v; }catch(e){}
 /** outputSchema as JSON or YAML text: what is shown is exactly what the export writes. Valid text is applied while typing; invalid text is kept on screen and nothing changes. */
-function schemaTextEditor(n,fmt,onApplied){
-  const m=n.meta, t=h('textarea',{spellcheck:'false',class:'schText'}), msg=h('div',{class:'schMsg'});
+function schemaTextEditor(n,fmt,onApplied,readOnly){
+  const m=n.meta, t=h('textarea',{spellcheck:'false',class:'schText',readonly:readOnly?'':null}), msg=h('div',{class:'schMsg'});
   t.value=schemaToText(m.outputSchema,fmt);
   t.rows=Math.min(28,Math.max(10,t.value.split('\n').length+1));
   const show=(kind,text)=>{ msg.className='schMsg '+kind; msg.textContent=text; };
-  const ok=()=>show('ok',`✓ Valid ${fmt.toUpperCase()} — this is the outputSchema the export writes`);
+  const ok=()=>show('ok',readOnly ? `Read only while "Empty schema" is checked — this is the outputSchema the export writes` : `✓ Valid ${fmt.toUpperCase()} — this is the outputSchema the export writes`);
   const hl=h('pre',{class:'schHl','aria-hidden':'true'});
   const paint=()=>{ hl.innerHTML=highlightSchemaText(t.value,fmt)+'\n '; hl.scrollTop=t.scrollTop; hl.scrollLeft=t.scrollLeft; };
   t.addEventListener('scroll',()=>{ hl.scrollTop=t.scrollTop; hl.scrollLeft=t.scrollLeft; });
@@ -141,9 +141,13 @@ function outputSchemaSec(n){
       };
       return b;
     }));
-    body = schemaTextEditor(n,schemaView,drawNote);
-    drawNote();
-    box.append(noteBox, views, issues, body);
+    const ec=h('input',{type:'checkbox',id:'outSchemaEmpty',checked:!!m.outputSchemaEmpty});
+    ec.addEventListener('change',()=>{ setSchemaEmpty(m,ec.checked); commit(); draw(); });
+    const emptyRow=h('div',{style:'margin:0 0 8px'}, h('label',{class:'chk',title:'Export fields: [] and allowAdditionalFields: true, keep schemaId and version. Uncheck to get the fields back.'},ec,'Empty schema (accept any fields)'),
+      m.outputSchemaEmpty ? h('small',{class:'note',style:'display:block'},'Exported as fields: [] with allowAdditionalFields: true; schemaId and version stay as they are. The fields are put aside (and still follow the agent) and come back when you uncheck this box.') : null);
+    body = schemaTextEditor(n,schemaView,drawNote,!!m.outputSchemaEmpty);
+    if(m.outputSchemaEmpty) noteBox.textContent=''; else drawNote();
+    box.append(emptyRow, noteBox, views, issues, body);
     refreshSchemaIssues(n,issues);
   };
   const i=h('input',{type:'checkbox',id:'outSchemaOn',checked:!!m.outputSchemaOn});
@@ -188,7 +192,10 @@ function applyNodeJson(n,text){
     if(to!==from) md.keys.forEach(k=>{ if(k && typeof k[side+'Key']==='string') k[side+'Key']=swapAlias(k[side+'Key'],from,to); });
   }
   const meta=metaFromJson(n.type,md,j);        // keys that are left out fall back to their defaults
-  if(n.type==='agent' && !meta.outputSchemaOn) meta.outputSchema=n.meta.outputSchema;      // key removed = switched off; keep the fields for when it is switched on again
+  if(n.type==='agent' && !meta.outputSchemaOn){ meta.outputSchema=n.meta.outputSchema;      // key removed = switched off; keep the fields (and the "Empty schema" box) for when it is switched on again
+    if(n.meta.outputSchemaEmpty){ meta.outputSchemaEmpty=true; meta.outputSchemaKept=n.meta.outputSchemaKept; } }
+  else if(n.type==='agent' && meta.outputSchemaEmpty && n.meta.outputSchemaEmpty && n.meta.outputSchemaKept)      // still empty: the schema put aside stays, with the schemaId / version from the JSON
+    meta.outputSchemaKept={...n.meta.outputSchemaKept, schemaId:meta.outputSchema.schemaId, version:meta.outputSchema.version, description:meta.outputSchema.description};
   const otherAgent=n.type==='agent' && lc(meta.agentId)!==lc(n.meta.agentId);
   if(hasCases(n)){      // a switched-off case is not part of the JSON: keep it off (by position) when the node JSON is applied
     meta.cases.forEach((c,i)=>{ if(n.meta.cases[i]?.off) c.off=true; });
