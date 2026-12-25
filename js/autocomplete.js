@@ -34,6 +34,20 @@ function acMatch(vars,typed){
   }
   return list.sort((a,b)=>a.rank-b.rank);
 }
+/** A path field that starts with $.: $ is the context, so $.<field> = context.<field>. Without a scope, the context fields (inserted without
+ *  "context.", after the $. that is already there) and then the scopes $.global. and $.nodes.; after $.global. / $.input. / $.nodes. / $.context.
+ *  the same names as without the $. (docs/data-scopes.md, "Variable autocomplete") */
+function acDollar(vars,q){
+  const row=(text,v,label)=>({text, label:'$.'+label, type:v.type, from:v.from, color:AC_COLOR[v.scope], more:v.more||!v.path});
+  if(/^(global|input|context|nodes)\s*\./i.test(q))
+    return acMatch(vars.filter(v=>!v.whole),q).map(({v,scope})=>row(scope+'.'+v.path+(v.node?'.':''), v, scope+'.'+(v.path||'…')+(v.path.endsWith('.')?'…':'')));
+  const ctx=acMatch(vars.filter(v=>v.scope==='context' && !v.whole),'context.'+q).map(({v})=>row(v.path, v, v.path+(v.path.endsWith('.')?'…':'')));
+  if(!q) ctx.push(...vars.filter(v=>v.scope==='context' && !v.path && !v.whole).map(v=>row('', v, '…')));      // fields not known: type the name
+  const scopes=q.includes('.') ? [] : [['global','a run-wide name: Start input, executionId, globalOutputs'],[NODES,'the output of a node that runs before this one']]
+    .filter(([sc])=>sc.startsWith(lc(q)) && vars.some(v=>v.scope===sc))
+    .map(([sc,from])=>({text:sc+'.', label:'$.'+sc+'.…', type:'', from, color:AC_COLOR[sc], more:true}));
+  return [...ctx, ...scopes];
+}
 /** What can be suggested at the caret of el: {items:[{text,label,type,from,color,more}], from, to, auto} or null */
 function acAt(el,force){
   const n=curNode, mode=el.dataset.ac, val=el.value, caret=el.selectionStart;
@@ -63,8 +77,8 @@ function acAt(el,force){
   else if(mode==='item') vars=acItemFields(n,el.dataset.side);      // Join: data-side picks the left or right list
   else vars=acVars(n);
   if(mode==='path' && n.type==='tool') vars.push({scope:'context',path:'',whole:true,type:'',from:'the whole output of the previous node'});
-  const q=force ? '' : typed.trim();
-  const items=acMatch(vars,q).map(({v,scope})=>v.whole ? {text:'context',label:'context',type:'',from:v.from,color:AC_COLOR.context}
+  const q=force ? '' : typed.trim(), dollar=mode==='path' && lead.includes('$');
+  const items=dollar ? acDollar(vars,q) : acMatch(vars,q).map(({v,scope})=>v.whole ? {text:'context',label:'context',type:'',from:v.from,color:AC_COLOR.context}
     : {text:(scope?scope+'.':'')+v.path+(v.node?'.':''), label:(scope?scope+'.':'')+(v.path||'…')+(v.path.endsWith('.')?'…':''), type:v.type, from:v.from, color:AC_COLOR[v.scope], more:v.more||!v.path});
   const full=lc(val.slice(lead.length)), exact=['context','global'].includes(full) || items.some(i=>!i.more && lc(i.text)===full);
   if(!force && items.length===1 && exact) return null;            // already complete

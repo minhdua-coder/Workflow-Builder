@@ -66,6 +66,8 @@ function refsIn(text){
   const out=[], t=String(text??'');
   t.replace(/\{\{\s*(global|input|context)\s*:\s*([A-Za-z_][\w-]*)/g,(m,sc,nm)=>{ out.push({scope:sc==='context'?'context':'global', name:nm}); return m; });
   t.replace(/(?<![\w.$:])(global|input|context)\.([A-Za-z_][\w-]*)/g,(m,sc,nm)=>{ out.push({scope:sc==='context'?'context':'global', name:nm}); return m; });
+  const d=/^\s*\$\.(?:(global|input|context)\.)?([A-Za-z_][\w-]*)/.exec(t);      // a path that starts with $.: $ is the context ($.data = context.data); $.global.x, $.context.x too
+  if(d && (d[1] || !['global','input','context',NODES].includes(d[2]))) out.push({scope:d[1] && d[1]!=='context' ? 'global' : 'context', name:d[2]});
   return out;
 }
 /** every text of a node that can hold a reference, as [object, key] (so that it can be rewritten: renameNodeRefs, previousPathsBack) */
