@@ -66,7 +66,7 @@ function nodeRefIssues(r){
     const q=byId(x.id), ref=`${NODES}.${x.id}${x.path.length ? '.'+x.path.join('.') : ''}`;
     if(!q){ const like=state.nodes.find(n=>lc(n.id)===lc(x.id)); out.push(`reads ${ref}, but no node has nodeId "${x.id}"`+(like ? ` — did you mean "${like.id}"? (nodeId is case-sensitive)` : '')); continue; }
     if(q===r){ out.push(`reads its own output (${ref}) — a node can only read nodes that run before it`); continue; }
-    if(nodeOff(q) && !nodeOff(r)){ out.push(`reads ${ref}, but "${q.name}" is on a disabled branch — it is left out of the exported JSON, so this reference points to a node that does not exist there`); continue; }
+    if(nodeOff(q) && !nodeOff(r)){ out.push(`reads ${ref}, but "${q.name}" is on a blocked / disabled branch — it is left out of the exported JSON, so this reference points to a node that does not exist there`); continue; }
     if(!up.has(q.id)){
       const l=loopOf(q);
       out.push(l && loopOf(r)!==l ? `reads ${ref}, but "${q.name}" is inside the body of Loop "${l.name}" — read it only inside that body; after the loop read ${NODES}.${l.id}.results`

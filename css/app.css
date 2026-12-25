@@ -112,6 +112,12 @@ aside h2{margin:2px 4px 4px; font-size:11.5px; text-transform:uppercase; letter-
 /* a switched-off branch (js/branches.js): grey, dashed, no moving dashes; still clickable so it can be enabled again */
 .edge-g.off .edge{stroke:#d3d6d9 !important; stroke-dasharray:5 5}
 .edge-g.off .edge-flow{display:none}
+.block-mark{cursor:pointer; pointer-events:all}      /* blocked edge: red and white barrier bar across it (js/edges.js blockMark) */
+.block-mark .bm-hit{fill:transparent}
+.block-mark .bm-bar{fill:var(--bad); stroke:#fff; stroke-width:1.2}
+.block-mark .bm-stripe{fill:#fff; pointer-events:none}
+.block-mark:hover .bm-bar{fill:var(--accent)}
+.offbtn .blk-ic{display:inline-block; width:4px; height:13px; border-radius:1px; background:repeating-linear-gradient(var(--bad) 0 3px,#fff 3px 5px); outline:1px solid var(--bad)}
 .edge-pill.off rect{fill:#f1f2f3; stroke:#c4c8cc; stroke-dasharray:3 2} .edge-pill.off text{fill:#8a9096}
 .node.off{opacity:.42; filter:grayscale(1)}
 .node .plabel.off{color:#9aa0a6 !important;}

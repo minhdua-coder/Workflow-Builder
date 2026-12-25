@@ -210,6 +210,7 @@ function finishConnect(ev){
     if(hasInputs(dn)) edge.inPort=drop.inPort;
     if(re){
       if(re.style) edge.style=re.style;
+      if(re.blocked) edge.blocked=true;      // a blocked edge stays blocked when one of its ends is moved (js/branches.js)
       if(re.from===s && re.to===d) for(const k of ['points','route','lane','lbl']) if(re[k]) edge[k]=re[k];      // only the output dot changed: keep the bends; a new node gets the automatic path
     }
     state.edges.splice(at,0,edge);

@@ -24,7 +24,7 @@ docs/               specs for the backend and notes on behaviour
 | `storage.js` | The workflow library in localStorage: `lib`, `persist`, `save`, the save status in the top bar |
 | `node.js` | Add, draw, place, duplicate and remove nodes; Loop bodies; several nodes at once: delete, copy / cut / paste, duplicate (`placeClip`, docs/selection.md) |
 | `edges.js` | Connect rules (`canConnect`), output and input dots, `renderEdges`, the Motion switch, the edge toolbar, dragging edges, `select` |
-| `branches.js` | Disabled branches of a Switch / Conditional Split (debugging): which nodes and edges are off (`offParts`), greying them, `setCaseOff`, and what Export leaves out (`exportCut`, docs/disabled-branches.md) |
+| `branches.js` | Blocked edges ("Block from here") and disabled branches of a Switch / Conditional Split (debugging): which nodes and edges are off (`offParts`), greying them, `setEdgeBlocked`, `setCaseOff`, where a block ends the flow for Validate (`blockStops`), and what Export leaves out (`exportCut`, docs/disabled-branches.md) |
 | `canvas.js` | Mouse and touch on the canvas: selection box on empty canvas, pan (Space / middle / right drag, one finger), zoom, drag nodes, draw a new edge, keyboard shortcuts (docs/selection.md) |
 | `toolbar.js` | The component list, grouped by function (`PALETTE_GROUPS` in config.js, icons only with the name in a tooltip on hover or long-press, folded groups kept in localStorage; UI only, not in the JSON), drag or click to add, and Fit |
 | `groups.js` | Groups: named frames around nodes (display only), picking several nodes (selection box, Shift+click; docs/selection.md), Group / Ungroup, `Groups` in the JSON (docs/groups.md) |

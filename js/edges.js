@@ -134,11 +134,12 @@ function renderEdges(){
     gEdges.appendChild(g);
     const len=ret ? 0 : vis.getTotalLength();
     if(sel) handles={e,geo,vis};
+    if(e.blocked) g.append(blockMark(e,vis));      // barrier bar near the start of a blocked edge (js/branches.js)
     if(ret && !runs.has(e.to+rg.yb) && runs.add(e.to+rg.yb)){   // label for the Loop return path (TargetHandle = continue)
       const lt=svgEl('text',{class:'edge-lbl',x:(rg.xl+rg.xr)/2,y:rg.yb-(sel?14:6)}); lt.textContent='continue'; g.append(lt);
     }
     let lab=ret ? null : edgeLabel(e);
-    if(lab && caseOff(s,e.port)) lab={...lab, text:'off · '+lab.text, empty:false, off:true};
+    if(lab && caseOff(s,e.port)) lab={...lab, text:(caseBlocked(s,e.port) ? 'blocked · ' : 'off · ')+lab.text, empty:false, off:true};
     else if(lab && off) lab={...lab, empty:false, off:true};      // a case of a Switch / Conditional Split that lies inside a disabled branch: grey too
     if(lab){   // Switch / Conditional Split: the case label + value are shown on the edge (click to open the panel and edit)
       const pt=labelAt(e,geo,vis,len);
@@ -152,6 +153,19 @@ function renderEdges(){
     }
   }
   drawHandles(); syncEdgeBar(); renderGroups();      // group frames follow their nodes
+}
+
+/** The block mark: a red and white barrier bar across the edge (like a toll-gate barrier), near its start (after the case
+ *  label of a Switch / Conditional Split). Clicking it selects the edge, so it can be unblocked in the edge toolbar. */
+function blockMark(e,vis){
+  const len=vis.getTotalLength(), L=Math.min(len/2, isCaseEdge(e) ? Math.max(26,len*.4-34) : 26);
+  const p=vis.getPointAtLength(L), q=vis.getPointAtLength(Math.min(len,L+1)), a=Math.atan2(q.y-p.y,q.x-p.x)*180/Math.PI;
+  const m=svgEl('g',{class:'block-mark','data-edge':e.id,transform:`translate(${p.x.toFixed(1)},${p.y.toFixed(1)})`});
+  const tip=svgEl('title'); tip.textContent='Blocked from here: this edge and everything after it do not run and are left out of the exported JSON · click to select the edge';
+  const bar=svgEl('g',{transform:`rotate(${a.toFixed(1)})`});      // the bar stands across the edge
+  bar.append(svgEl('rect',{class:'bm-hit',x:-8,y:-16,width:16,height:32}), svgEl('rect',{class:'bm-bar',x:-3.5,y:-13,width:7,height:26,rx:2}),
+    ...[-6.5,0,6.5].map(y=>svgEl('rect',{class:'bm-stripe',x:-3.5,y:y-1.6,width:7,height:3.2})));
+  m.append(tip,bar); return m;
 }
 
 /* ---------- Label of a Switch / Conditional Split edge: where it sits, dragging it ----------
@@ -265,13 +279,15 @@ function leaveStepped(e,shape){
     grp(btn('line','','Solid line',ic('<path d="M2,8 H20"/>')), btn('line','dashed','Dashed line',ic('<path d="M2,8 H20" stroke-dasharray="3.4 4.4"/>'))),
     grp(btn('width','1.2','Thin line',ic('<path d="M3,8 H19" stroke-width="1.2"/>')), btn('width','','Normal line',ic('<path d="M3,8 H19" stroke-width="2.4"/>')), btn('width','4','Thick line',ic('<path d="M3,8 H19" stroke-width="5"/>'))),
     grp(...EDGE_COLORS.map(([n,c])=>{ const b=btn('color',c,n+' color','<i></i>','sw'); b.style.setProperty('--sw',c||'linear-gradient(135deg,#adb1b5 50%,#e00842 50%)'); return b; })),
-    grp(btn('off','','Disable this branch for debugging: it turns grey and is left out of the exported JSON','Disable branch','act')),
+    grp(btn('block','','Block from here for debugging: this edge and everything after it do not run, turn grey and are left out of the exported JSON','Block from here','act'),
+        btn('off','','Disable this branch for debugging: it turns grey and is left out of the exported JSON','Disable branch','act')),
     grp(btn('reset','','Put the path back to automatic','Reset path','act'), btn('lreset','','Put the label back in its usual place','Reset label','act'), btn('delete','','Delete this edge (Delete key)','Delete','act danger')));
   edgeBar.addEventListener('click',ev=>{
     const b=ev.target.closest('button'), e=selEdge(); if(!b || !e) return;
     const k=b.dataset.k, v=b.dataset.v;
     if(k==='delete') return removeEdge(e.id);
-    if(k==='off'){ const s=byId(e.from); setCaseOff(s,e.port,!caseOff(s,e.port)); if(selected && selected.kind==='node') renderPanel(true); return; }
+    if(k==='block'){ setEdgeBlocked(e,!e.blocked); return; }
+    if(k==='off'){ const s=byId(e.from); setCaseOff(s,e.port,!caseFlag(s,e.port)); return; }
     if(k==='lreset'){ delete e.lbl; renderEdges(); save(); return; }
     if(k==='reset'){ if(!hasOwnPath(e)) delete e.lane; delete e.points; delete e.route; delete e.run; renderEdges(); save(); return; }
     if(k==='shape') return setEdgeStyle('shape', v===(isRet(e)?'step':'curved') ? undefined : v);
@@ -287,10 +303,16 @@ function syncEdgeBar(){
     if(k==='shape' && b.dataset.v==='straight') b.hidden=ret;                       // a straight return path would run through the nodes
     if(k==='reset') b.disabled = !hasOwnPath(e) && !e.lane;
     if(k==='lreset') b.hidden = !e.lbl;
-    if(k==='off'){      // only for an edge that leaves a case or the default output of a Switch / Conditional Split
-      const s=byId(e.from), can=hasCases(s) && (e.port==='default' || Number.isInteger(e.port)), on=can && caseOff(s,e.port);
-      b.parentElement.hidden=!can; b.textContent=on ? 'Enable branch' : 'Disable branch'; b.setAttribute('aria-pressed',on);
-      b.title=on ? 'This branch is disabled (grey, left out of the exported JSON) — click to enable it again' : 'Disable this branch for debugging: it turns grey and is left out of the exported JSON';
+    if(k==='block'){      // any edge (js/branches.js)
+      const on=!!e.blocked; b.textContent=on ? 'Unblock' : 'Block from here'; b.setAttribute('aria-pressed',on);
+      b.title=on ? 'Blocked from here: this edge and everything after it are grey and left out of the exported JSON — click to run them again'
+                 : 'Block from here for debugging: this edge and everything after it do not run, turn grey and are left out of the exported JSON';
+    }
+    if(k==='off'){      // only for an edge that leaves a case or the default output of a Switch / Conditional Split; locked while the edge is blocked
+      const s=byId(e.from), can=isCaseEdge(e), on=can && caseFlag(s,e.port), blk=!!e.blocked;
+      b.hidden=!can; b.disabled=blk; b.textContent=on ? 'Enable branch' : 'Disable branch'; b.setAttribute('aria-pressed',on);
+      b.title=blk ? 'The edge is blocked — unblock it first; this button comes back then'
+          : on ? 'This branch is disabled (grey, left out of the exported JSON) — click to enable it again' : 'Disable this branch for debugging: it turns grey and is left out of the exported JSON';
     }
   });
 }
