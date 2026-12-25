@@ -8,6 +8,7 @@ function addNode(type,x,y,opts={}){
     type, name: (cfg.fixed && !(type==='end' && c>1)) ? cfg.label : `${cfg.label} ${c}`,
     x:Math.round(x), y:Math.round(y), meta:defaultMeta(type)
   };
+  if(type==='agent') setSchemaEmpty(n.meta,true);      // a new Agent node starts with "Include outputSchema" and "Empty schema" both checked (25 Dec 2026); copies / pastes keep their own meta
   state.nodes.push(n);
   mountNode(n);
   return n;

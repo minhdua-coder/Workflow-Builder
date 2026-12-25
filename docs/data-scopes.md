@@ -359,7 +359,7 @@ None of these is settled. The proposals are the builder side's suggestions.
 ## Agent `outputSchema` (optional)
 `metadata.outputSchema` can be switched on or off per Agent node (**Include outputSchema** in the panel).
 
-* **On** (default for a new node): the schema is exported and its fields are the known `context.*` of the next node.
+* **On** (default for a new node, together with **Empty schema** below): the schema is exported and its fields are the known `context.*` of the next node.
 * **Off**: the `outputSchema` key is left out of the JSON. The node's output is then only `{ "text": "…" }`, so the next node can read `context.text` and Validate reports any other `context.*` name.
 * On import, a node without `outputSchema` (or with `null`) is off. The same applies when the key is removed in the Node JSON editor.
 * Workflows already saved in the browser stay on with the schema they have.
@@ -368,6 +368,8 @@ None of these is settled. The proposals are the builder side's suggestions.
 
 ### Empty schema (accept any fields)
 While the schema is on, the panel has a checkbox **Empty schema (accept any fields)** (added 25 Dec 2026 at anh Đua's request).
+
+* **Default**: a new Agent node (dropped from the palette) starts with both **Include outputSchema** and **Empty schema** checked, so it exports `{ "schemaId": "agent.output", "version": 1, "allowAdditionalFields": true, "fields": [] }`. Choosing an agent then fills only the fields put aside. Nodes already in saved workflows, duplicated or pasted nodes, and imported nodes keep what they have (import goes by the JSON).
 
 * **Checked**: the exported `metadata.outputSchema` is `{ "schemaId": …, "version": …, "allowAdditionalFields": true, "fields": [] }`. `schemaId`, `version` and `description` stay as they were. The text view shows exactly that and is read only while the box is checked.
 * The fields it replaces are put aside in the browser (`outputSchemaKept`) and come back, with the same `schemaId` / `version`, when the box is unchecked.
