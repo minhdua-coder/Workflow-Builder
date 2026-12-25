@@ -54,7 +54,7 @@ function renderGroups(){
   groupEls.forEach((el,id)=>{ if(!live.has(id)){ el.remove(); groupEls.delete(id); } });
   for(const id of picked) if(!byId(id)) picked.delete(id);
   els.forEach((el,id)=>el.classList.toggle('picked',picked.has(id)));
-  paintPickedEdges(); syncGroupBtn();
+  paintPickedEdges(); syncGroupBtn(); if(typeof syncLayoutBtn==='function') syncLayoutBtn();
 }
 function syncGroupBtn(){
   const b=$('#btnGroup'), g=selGroup(), n=groupTargets().length; if(!b) return;
@@ -179,7 +179,7 @@ function moveMarquee(ev){
     if(touch ? n.x<b.x && n.x+s.w>a.x && n.y<b.y && n.y+s.h>a.y : n.x>=a.x && n.x+s.w<=b.x && n.y>=a.y && n.y+s.h<=b.y) picked.add(n.id);
   }
   els.forEach((el,id)=>el.classList.toggle('picked',picked.has(id)));
-  paintPickedEdges(); syncGroupBtn();
+  paintPickedEdges(); syncGroupBtn(); if(typeof syncLayoutBtn==='function') syncLayoutBtn();
 }
 /** Edges whose two ends are both picked are shown as picked too (they are copied, duplicated and deleted with the nodes) */
 function paintPickedEdges(){

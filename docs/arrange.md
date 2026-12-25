@@ -15,6 +15,30 @@ Arrange also runs when an imported workflow has nodes without a `position`.
 * **Bends made by hand** stay, unless the edge would now cross more edges or nodes than its automatic path; then it goes back to automatic and a message says so.
   Color, width, dashes and shape always stay.
 
+## Arrange a part
+What the button arranges depends on what is selected. Its label says which:
+
+| Selected | Label | What is arranged | What keeps its place |
+|---|---|---|---|
+| Nothing | **Arrange** | The whole workflow, as described above | Start goes to its usual place |
+| One node (also while its config panel is open) | **Arrange from here** | That node and every node after it | The selected node |
+| An edge | **Arrange from here** | The node the edge goes to and every node after it | That node |
+| Several nodes (box, `Shift`+click, `Ctrl`/`Cmd`+`A`) | **Arrange selection (n)** | Only those nodes, with the edges between them | The top left corner of those nodes |
+| A group frame | **Arrange group** | The nodes of the group | The top left corner of those nodes |
+
+* **Every node outside the part stays exactly where it is.** To arrange the whole workflow again, press `Esc` (or click the empty canvas), then Arrange.
+* "After it" follows the edges forward. It does not follow the way back from a Loop body to its Loop, nor an edge that closes a ring (the same edges that Arrange draws as return paths).
+  So a node in a Loop body arranges only the rest of that body; the Loop and what comes after the Loop stay.
+* **Loops stay whole.** A part that holds a Loop also holds its whole body. A part that is only nodes of one Loop body is arranged inside that body.
+  A part with body nodes and nodes outside that body takes the Loop and its whole body in.
+* Inside the part, the rules above apply (case order, lanes, Loop boxes, End last). Nodes of the part with no edge to another node of the part go in a row under it.
+* Edges between the part and the rest are drawn as a direct curve (their old lane belonged to the old places). Bends made by hand on edges of the part follow the rule above; other edges are not touched.
+* The part may now be bigger than before and lie on top of nodes outside it. Nothing outside is moved to make room: a message names the nodes that now overlap, so they can be moved by hand, or Undo puts everything back.
+* One Arrange is one undo step. A selected node with nothing after it (an End, for instance): nothing moves and a message says so.
+* An imported workflow without positions is always arranged whole.
+
+Code: `arrangeKind`, `arrangeScope`, `downstream`, `syncLayoutBtn` and `planLayout(elk, scope)` in `js/arrange.js`.
+
 ## JSON
 Only the `position` of the nodes changes. Lanes are not exported (internally `edge.lane`). When a workflow is imported whose nodes stand exactly where Arrange puts them,
 its lanes are worked out again; when nodes were moved by hand, long edges are drawn as a direct curve until Arrange is pressed.

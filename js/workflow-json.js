@@ -244,7 +244,7 @@ function importWorkflow(obj){
   looks.forEach(([e,ap])=>appearanceIn(e,ap,!missingPos));      // without node positions the saved bends mean nothing
   if(missingPos){ columnLayout(); state.nodes.forEach(placeNode); }
   renderPanel(); applyView(); renderEdges(); fit();
-  if(missingPos) autoLayout(); else lanesFromPositions();      // only re-arrange when positions are missing
+  if(missingPos) autoLayout(true); else lanesFromPositions();      // only re-arrange when positions are missing
   save();
   return {unknown,synced,back};
 }

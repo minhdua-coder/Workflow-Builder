@@ -69,10 +69,14 @@ async function runElk(elk,nodes,edges,wide){
   return res;
 }
 
-/** The whole workflow. Depends only on nodes and edges, not on where the nodes stand, so the same workflow always gets the same picture. Changes nothing; resolves to {pos: Map id → {x,y}, lanes: [{e, back, pts}]}. */
-async function planLayout(elk){
-  const start=state.nodes.find(n=>n.type==='start'), links=state.edges.filter(e=>byId(e.from)&&byId(e.to));
-  const linked=new Set(links.flatMap(e=>[e.from,e.to])), flow=state.nodes.filter(n=>linked.has(n.id)||TYPES[n.type].fixed), footOf=n=>sizeOf(n).h+LABEL_ROOM;
+/** The whole workflow, or with scope ({ids, root}, see arrangeScope) only the nodes in scope.ids and the edges between them.
+ *  Depends only on nodes and edges, not on where the nodes stand, so the same workflow always gets the same picture. Changes nothing;
+ *  resolves to {pos: Map id → {x,y}, lanes: [{e, back, pts}]}. With a scope, pos holds the scope's nodes only, placed so that
+ *  scope.root keeps its place (no root: the top left corner of the scope's nodes keeps its place). */
+async function planLayout(elk,scope){
+  const inS=id=>!scope || scope.ids.has(id), mine=state.nodes.filter(n=>inS(n.id));
+  const start=scope ? (scope.root ? byId(scope.root) : null) : state.nodes.find(n=>n.type==='start'), links=state.edges.filter(e=>byId(e.from)&&byId(e.to)&&inS(e.from)&&inS(e.to));
+  const linked=new Set(links.flatMap(e=>[e.from,e.to])), flow=mine.filter(n=>linked.has(n.id)||(!scope && TYPES[n.type].fixed)), footOf=n=>sizeOf(n).h+LABEL_ROOM;
   const loopIn=new Map(); for(const l of state.nodes) if(l.type==='loop' && linked.has(l.id)) for(const c of loopKids(l)) if(linked.has(c.id) && !loopIn.has(c.id)) loopIn.set(c.id,l.id);
   const dots=e=>{ const s=byId(e.from), d=byId(e.to), g=edgeEnds(s,d,{port:e.port,inPort:e.inPort}); return {ao:g.a.y-s.y,bo:g.b.y-d.y}; };
   const body=new Map();
@@ -87,19 +91,81 @@ async function planLayout(elk){
   }
   const rep=i=>loopIn.get(i)||i, place=(i,o)=>{ const l=loopIn.get(i), b=body.get(l||i); return !b ? {s:0,o} : !l ? {s:0,o:o+b.up} : {s:1+Math.round(b.r.pos.get(i).x/COL),o:o+b.up+b.dy+b.r.pos.get(i).y}; };
   const outer=links.filter(e=>rep(e.from)!==rep(e.to)).map(e=>{ const d=dots(e), p=place(e.from,d.ao), q=place(e.to,d.bo), box=body.get(e.from); return {e,a:rep(e.from),b:rep(e.to),ao:p.o,bo:q.o,sa:box?box.w:p.s,sb:q.s,sa_body:loopIn.has(e.from)}; });
-  const top=flow.filter(n=>!loopIn.has(n.id)), r=await runElk(elk,top.map(n=>{ const b=body.get(n.id); return {id:n.id,h:b?b.h:footOf(n),first:n===start,last:n.type==='end',box:b?b.w:0,keep:b?b.up+18:0}; }),outer);
+  const top=flow.filter(n=>!loopIn.has(n.id)), r=top.length ? await runElk(elk,top.map(n=>{ const b=body.get(n.id); return {id:n.id,h:b?b.h:footOf(n),first:n===start,last:n.type==='end',box:b?b.w:0,keep:b?b.up+18:0}; }),outer) : {pos:new Map(),lanes:[],bottom:-60};
 
-  const s0=r.pos.get(start.id), X0=60-s0.x, Y0=260-NODE_H/2-s0.y, pos=new Map(), shift=(ls,x,y)=>ls.map(g=>({...g,pts:g.pts.map(p=>({x:p.x+x,y:p.y+y}))})), lanes=shift(r.lanes,X0,Y0);
+  const s0=!scope && r.pos.get(start.id), X0=s0 ? 60-s0.x : 0, Y0=s0 ? 260-NODE_H/2-s0.y : 0, pos=new Map(), shift=(ls,x,y)=>ls.map(g=>({...g,pts:g.pts.map(p=>({x:p.x+x,y:p.y+y}))}));
+  let lanes=shift(r.lanes,X0,Y0);
   for(const n of top){
     const p=r.pos.get(n.id), b=body.get(n.id), x=p.x+X0, y=p.y+Y0+(b?b.up:0); pos.set(n.id,{x,y}); if(!b) continue;
     b.r.pos.forEach((q,k)=>pos.set(k,{x:x+COL+q.x,y:y+b.dy+q.y})); lanes.push(...shift(b.r.lanes,x+COL,y+b.dy));
   }
-  let i=0; for(const n of state.nodes) if(!pos.has(n.id)) pos.set(n.id,{x:60+i++*COL,y:Math.round(r.bottom+Y0+60)});      // unconnected nodes: a row of their own below
+  const x00=scope && pos.size ? Math.min(...[...pos.values()].map(p=>p.x)) : 60;
+  let i=0; for(const n of mine) if(!pos.has(n.id)) pos.set(n.id,{x:x00+i++*COL,y:Math.round(r.bottom+Y0+60)});      // unconnected nodes: a row of their own below
+  if(scope){      // the part keeps its place: the root node stays where it is, or else the top left corner of the part
+    const box=ps=>[Math.min(...ps.map(p=>p.x)),Math.min(...ps.map(p=>p.y))];
+    const [ox,oy]=scope.root ? [byId(scope.root).x,byId(scope.root).y] : box(mine), [nx,ny]=scope.root ? [pos.get(scope.root).x,pos.get(scope.root).y] : box([...pos.values()]);
+    const dx=Math.round(ox-nx), dy=Math.round(oy-ny); pos.forEach(p=>{ p.x+=dx; p.y+=dy; }); lanes=shift(lanes,dx,dy);
+  }
   return {pos,lanes};
 }
+
+/* ---------- Arrange a part (docs/arrange.md) ----------
+ * Several nodes picked (box, Shift+click, Ctrl+A) or a group frame selected: only those nodes.
+ * One node selected: that node and everything after it. An edge selected: its target node and everything after it.
+ * Nothing selected: the whole workflow, as before. Nodes outside the part do not move. */
+/** What the Arrange button works on now, without working out the nodes: {kind:'all'|'node'|'edge'|'sel'|'group', n} */
+function arrangeKind(){
+  const t=groupTargets(), g=selGroup();
+  if(t.length>1) return {kind:'sel',n:t.length};
+  if(selected && selected.kind==='edge' && state.edges.some(e=>e.id===selected.id)) return {kind:'edge'};
+  if(t.length===1) return {kind:'node'};
+  if(g && g.nodeIds.some(byId)) return {kind:'group',n:g.nodeIds.filter(byId).length};
+  return {kind:'all'};
+}
+/** Nodes after `root`: along the edges, without the way back from a Loop body to its Loop and without edges that close a ring. */
+function downstream(root){
+  const fwd=state.edges.filter(e=>byId(e.from) && byId(e.to) && !isRet(e)), outs=new Map(state.nodes.map(n=>[n.id,[]]));
+  fwd.forEach(e=>outs.get(e.from).push(e)); outs.forEach(o=>o.sort((p,q)=>(p.port==='default'?1e6:p.port??0)-(q.port==='default'?1e6:q.port??0)));
+  const back=new Set(), seen=new Map(), walk=i=>{ seen.set(i,1); for(const e of outs.get(i)){ if(seen.get(e.to)===1) back.add(e); else if(!seen.has(e.to)) walk(e.to); } seen.set(i,2); };
+  [...state.nodes].sort((p,q)=>(q.type==='start')-(p.type==='start')).forEach(n=>{ if(!seen.has(n.id)) walk(n.id); });      // the same rings as Arrange finds: walked from Start
+  const got=new Set([root]), q=[root];
+  while(q.length){ for(const e of outs.get(q.shift())) if(!back.has(e) && !got.has(e.to)){ got.add(e.to); q.push(e.to); } }
+  return got;
+}
+/** The part Arrange works on: null = the whole workflow; else {ids: Set, root: id|null, kind, label}. Loops stay whole (see docs/arrange.md). */
+function arrangeScope(){
+  const k=arrangeKind(); let ids, root=null, label;
+  if(k.kind==='all') return null;
+  if(k.kind==='sel'){ ids=new Set(groupTargets()); label=`the ${ids.size} selected nodes`; }
+  else if(k.kind==='group'){ const g=selGroup(); ids=new Set(g.nodeIds.filter(byId)); label=`the group "${g.name}"`; }
+  else { root=k.kind==='edge' ? state.edges.find(e=>e.id===selected.id).to : groupTargets()[0]; ids=downstream(root); label=`"${byId(root).name}" and the ${ids.size-1} node${ids.size===2?'':'s'} after it`; }
+  // a Loop is arranged with its whole body; a part that is only (some) body nodes of one Loop stays inside that body,
+  // a part that has body nodes and nodes outside the body takes the Loop and its whole body
+  for(let more=true;more;){
+    more=false;
+    for(const l of state.nodes) if(l.type==='loop'){
+      const kids=loopKids(l), inside=kids.filter(c=>ids.has(c.id));
+      const grow=ids.has(l.id) ? kids.some(c=>!ids.has(c.id)) : inside.length && [...ids].some(i=>!kids.some(c=>c.id===i));
+      if(grow){ ids.add(l.id); kids.forEach(c=>ids.add(c.id)); more=true; }
+    }
+  }
+  if(root && !ids.has(root)) root=null;
+  return {ids,root,kind:k.kind,label};
+}
+/** The Arrange button says what it will arrange */
+function syncLayoutBtn(){
+  const b=$('#btnLayout'); if(!b) return; const k=arrangeKind();
+  const txt={all:'Arrange',node:'Arrange from here',edge:'Arrange from here',sel:`Arrange selection (${k.n})`,group:'Arrange group'}[k.kind];
+  if(b.textContent!==txt) b.textContent=txt;
+  b.title={all:'Auto-arrange the whole workflow. Select a node, an edge or several nodes to arrange only that part',
+    node:'Arrange the selected node and everything after it. The rest does not move. (Esc, then Arrange: the whole workflow)',
+    edge:'Arrange the node this edge goes to and everything after it. The rest does not move. (Esc, then Arrange: the whole workflow)',
+    sel:'Arrange only the selected nodes. The rest does not move. (Esc, then Arrange: the whole workflow)',
+    group:'Arrange only the nodes of this group. The rest does not move. (Esc, then Arrange: the whole workflow)'}[k.kind];
+}
 /** Give the long edges their lanes; needs the nodes at their planned places. */
-function setLanes(lanes){
-  state.edges.forEach(e=>delete e.lane);
+function setLanes(lanes,scope){
+  state.edges.forEach(e=>{ if(!scope || scope.ids.has(e.from) || scope.ids.has(e.to)) delete e.lane; });      // a lane of an edge into or out of the part belongs to the old places
   for(const g of lanes){
     const {a,b}=edgeEnds(byId(g.e.from),byId(g.e.to),{port:g.e.port,inPort:g.e.inPort,lane:g});
     if(g.back || g.pts.some(p=>p.y!==a.y || p.y!==b.y)) g.e.lane={...(g.back?{back:true}:{}),pts:g.pts.map(p=>toRel(a,b,p.x,p.y))};
@@ -146,23 +212,36 @@ function columnLayout(){
   state.edges.forEach(e=>delete e.lane);
 }
 
-async function autoLayout(){
-  const st=state, btn=$('#btnLayout'); btn.disabled=true;
+/** whole: true = the whole workflow whatever is selected (an imported workflow without positions) */
+async function autoLayout(whole){
+  const st=state, btn=$('#btnLayout'), scope=whole===true ? null : arrangeScope();
+  if(scope && scope.ids.size<2) return toast(`Nothing to arrange: no node comes after "${byId(scope.root)?.name}".\nPress Esc (nothing selected), then Arrange, to arrange the whole workflow.`);
+  btn.disabled=true;
+  const inS=id=>!scope || scope.ids.has(id);
   try{
     let plan=null;
-    try{ const elk=await loadElk(); plan=await planLayout(elk); if(state===st && st.nodes.some(n=>!plan.pos.has(n.id))) plan=await planLayout(elk); }      // a node was added meanwhile
+    try{ const elk=await loadElk(); plan=await planLayout(elk,scope); if(state===st && st.nodes.some(n=>inS(n.id) && !plan.pos.has(n.id))) plan=await planLayout(elk,scope); }      // a node was added meanwhile
     catch(e){ console.warn('Arrange:',e); }
     if(state!==st) return;                          // another workflow was opened meanwhile
-    if(plan){ st.nodes.forEach(n=>Object.assign(n,plan.pos.get(n.id))); setLanes(plan.lanes.filter(g=>st.edges.includes(g.e))); }
+    if(plan){ st.nodes.forEach(n=>{ if(plan.pos.has(n.id)) Object.assign(n,plan.pos.get(n.id)); }); setLanes(plan.lanes.filter(g=>st.edges.includes(g.e)),scope); }
+    else if(scope){ toast('The layout engine (vendor/elkjs) could not be loaded, so nothing was moved.\nKeep the vendor folder next to index.html, or go online, and press Arrange again.','err'); return; }
     else { columnLayout(); toast('The layout engine (vendor/elkjs) could not be loaded, so the nodes were only put into columns.\nKeep the vendor folder next to index.html, or go online, and press Arrange again.','err'); }
   } finally{ btn.disabled=false; }
   // bends made by hand belong to the old places: they stay unless the edge would now cross more than its automatic path
   let undone=0;
-  for(const e of state.edges) if(byId(e.from) && byId(e.to) && hasOwnPath(e)){
+  for(const e of state.edges) if(byId(e.from) && byId(e.to) && (inS(e.from) || inS(e.to)) && hasOwnPath(e)){
     const old={points:e.points,route:e.route,run:e.run}, was=tangle(e); for(const k in old) delete e[k];
     if(was>tangle(e)) undone++; else for(const k in old) if(old[k]!==undefined) e[k]=old[k];
   }
-  if(undone) toast(`${undone} edge${undone>1?'s':''} bent by hand went back to the automatic path, because the bends would cross other edges or nodes.`);
+  const notes=[];
+  if(undone) notes.push(`${undone} edge${undone>1?'s':''} bent by hand went back to the automatic path, because the bends would cross other edges or nodes.`);
+  if(scope){      // the rest stays where it is, so the part may now lie on top of a node outside it: say so, move nothing
+    const box=n=>({x0:n.x-12,y0:n.y-12,x1:n.x+widthOf(n)+12,y1:n.y+sizeOf(n).h+LABEL_ROOM+12}), part=state.nodes.filter(n=>scope.ids.has(n.id)).map(box);
+    const hit=state.nodes.filter(n=>{ if(scope.ids.has(n.id)) return false; const b=box(n); return part.some(p=>p.x0<b.x1 && b.x0<p.x1 && p.y0<b.y1 && b.y0<p.y1); });
+    notes.unshift(`Arranged ${scope.label}. The rest did not move.`);
+    if(hit.length) notes.push(`⚠ The arranged part now overlaps ${hit.length} node${hit.length>1?'s':''} outside it (${hit.slice(0,3).map(n=>`"${n.name}"`).join(', ')}${hit.length>3?', …':''}). Move ${hit.length>1?'them':'it'} or press Undo (Ctrl+Z).`);
+  }
+  if(notes.length) toast(notes.join('\n'),scope && notes.some(t=>t.startsWith('⚠')) ? 'err' : undefined);
   els.forEach(el=>el.classList.add('animating')); $('#groups').classList.add('animating');      // group frames glide along with their nodes
   state.nodes.forEach(placeNode);
   // redraw edges while the nodes move
@@ -326,7 +405,7 @@ $('#fileImport').onchange=async ev=>{
 $('#panelClose').onclick=()=>select(null);
 $('#panelDup').onclick=()=>{ if(selected && selected.kind==='node') duplicateNode(selected.id); };
 $('#btnFit').onclick=fit;
-$('#btnLayout').onclick=autoLayout;
+$('#btnLayout').onclick=()=>autoLayout();
 $('#btnLayout').onpointerenter=()=>loadElk().catch(()=>{});      // get the library while the pointer is on its way
 $('#btnValidate').onclick=validate;
 $('#btnExport').onclick=openExp;
