@@ -18,12 +18,30 @@ function envMap(env){
   if(env) for(const v of env.vars){ const k=v.key.trim(); if(v.enabled!==false && k && !m.has(k)) m.set(k,String(v.value??'')); }
   return m;
 }
+/** A value written as a JSON list or object (["a","b"], {"k":1}) → that list / object; anything else → undefined (stays text).
+    Plain numbers, true / false, null and "quoted" strings are left as text on purpose (docs/environments.md). */
+function envJson(v){
+  const t=String(v??'').trim();
+  if(!/^[\[{]/.test(t)) return undefined;
+  try{ const x=JSON.parse(t); return x && typeof x==='object' ? x : undefined; }catch(e){ return undefined; }
+}
+const envLooksJson=v=>/^[\[{]/.test(String(v??'').trim());
+/** the key when the whole string is one placeholder and nothing else ("{{$list}}", "{{ $list }}"), else null */
+const envOnlyRef=s=>{ const m=/^\{\{\s*\$([A-Za-z_][\w.\-]*)\s*\}\}$/.exec(String(s).trim()); return m ? m[1] : null; };
 /** Every {{$key}} of every string (and object key) of a JSON value replaced by the environment's value.
-    Returns {value, used, missing}: the keys filled in, the keys left as they were (not defined, switched off, or no environment). */
+    A string that is exactly one {{$key}} whose value is a JSON list / object gets that list / object (its real type, no quotes);
+    inside a list, such an item whose value is a JSON list is replaced by that list's items (so an "in" condition gets a flat list).
+    Everything else is filled in as text. Returns {value, used, missing}: the keys filled in, the keys left as they were. */
 function resolveEnv(data,env){
   const m=envMap(env), used=new Set(), missing=new Set();
   const str=s=>s.replace(ENV_REF_RE,(all,k)=>{ if(m.has(k)){ used.add(k); return m.get(k); } missing.add(k); return all; });
-  const walk=v=>typeof v==='string' ? str(v) : Array.isArray(v) ? v.map(walk) : v && typeof v==='object' ? Object.fromEntries(Object.entries(v).map(([k,x])=>[str(k),walk(x)])) : v;
+  const typed=s=>{ const k=envOnlyRef(s); if(k==null || !m.has(k)) return undefined; const x=envJson(m.get(k)); if(x!==undefined) used.add(k); return x; };
+  const walk=v=>{
+    if(typeof v==='string'){ const x=typed(v); return x!==undefined ? x : str(v); }
+    if(Array.isArray(v)) return v.flatMap(e=>{ if(typeof e==='string'){ const x=typed(e); if(Array.isArray(x)) return x; if(x!==undefined) return [x]; } return [walk(e)]; });
+    if(v && typeof v==='object') return Object.fromEntries(Object.entries(v).map(([k,x])=>[str(k),walk(x)]));
+    return v;
+  };
   return {value:walk(data), used, missing};
 }
 const envKeysIn=text=>{ const s=new Set(); String(text).replace(ENV_REF_RE,(a,k)=>{ s.add(k); return a; }); return s; };
@@ -39,6 +57,19 @@ function envIssues(){
         : !env ? `{{$${k}}}: no environment is picked for this workflow (top bar), so it stays as it is in the export`
         : off ? `{{$${k}}} is switched off in environment "${env.name}"`
         : `{{$${k}}} is not defined in environment "${env.name}"`});
+    }
+    if(!env) continue;
+    // a field that is only {{$key}} and a value that starts like JSON but does not parse: it would go in as text
+    const bad=new Set(), walk=v=>{ if(typeof v==='string'){ const k=envOnlyRef(v); if(k!=null && m.has(k) && envLooksJson(m.get(k)) && envJson(m.get(k))===undefined) bad.add(k); }
+      else if(v && typeof v==='object') Object.values(v).forEach(walk); };
+    try{ walk(nodeToJson(n)); }catch(e){}
+    for(const k of bad) out.push({n,msg:`{{$${k}}}: its value in "${env.name}" starts like JSON but is not valid JSON, so it goes into the export as text. Write a list as ["a","b"] (double quotes)`});
+    // in / notIn with a placeholder whose value is not a JSON list: the list gets one item, the text
+    for(const c of (n.meta && typeof conditionLists==='function' ? conditionLists(n.meta).flat() : [])){
+      if(!c || (c.operator!=='in' && c.operator!=='notIn')) continue;
+      const k=envOnlyRef(c.value);
+      if(k==null || !m.has(k) || bad.has(k) || Array.isArray(envJson(m.get(k)))) continue;
+      out.push({n,msg:`{{$${k}}} in a "${c.operator}" condition: its value in "${env.name}" is not a JSON list, so the list gets one item, the whole text. Write it as ["a","b","c"]`});
     }
   }
   return out;

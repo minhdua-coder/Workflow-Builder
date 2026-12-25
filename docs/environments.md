@@ -59,6 +59,40 @@ export options in `wf-export-opts` as `env`). It applies to what the dialog show
 - Every `{{$key}}` in every string of the JSON (and in object keys) is replaced by the value, as text.
   `"timeout": "{{$t}}"` with `t = 30` gives `"timeout": "30"`, a string. Values are put in as they are: a value that
   itself holds `{{$other}}` is not filled in again.
+- **Lists and objects keep their type** (added 25 Dec 2026). When a string is **only** `{{$key}}` (spaces around it
+  allowed, nothing else) and the value is written as JSON that starts with `[` or `{` (a list or an object), the parsed
+  value goes in, with no quotes around it. Details below.
+- Numbers, `true` / `false`, `null` and `"quoted"` values stay text, as before (`"30"`, `"true"`), so that an id, a port
+  or a header value never changes type. Only lists and objects are typed.
+
+### Lists and objects (`["a","b"]`, `{"k":1}`)
+
+With `codes = ["A01","B02",3]` and `opts = {"lang":"vi"}` in the environment:
+
+| Field in the node | In the exported JSON |
+|---|---|
+| `"{{$codes}}"` | `["A01","B02",3]` (a real list) |
+| `"{{ $opts }}"` | `{"lang":"vi"}` (a real object) |
+| `"codes: {{$codes}}"` (other text around it) | `"codes: [\"A01\",\"B02\",3]"` (text, as before) |
+| any field, value `a,b,c` (not JSON) | `"a,b,c"` (text; there is no splitting at commas) |
+| any field, value `[a,b]` (starts like JSON but is not valid JSON, the strings need double quotes) | `"[a,b]"` (text) |
+
+**`in` / `notIn` conditions** (Filter and Conditional Split). Their value is a list written with commas, and each item
+between commas counts on its own. An item that is only `{{$key}}` with a JSON list value is replaced by the items of
+that list, so the condition gets one flat list:
+
+| Value typed in the condition | Exported `value` |
+|---|---|
+| `{{$codes}}` | `["A01","B02",3]` |
+| `X99,{{$codes}}` | `["X99","A01","B02",3]` |
+| `{{$txt}}` with `txt = a,b,c` | `["a,b,c"]`, one item (Validate warns) |
+
+In general: inside any list of the JSON, an item that is only `{{$key}}` with a JSON list value is replaced by that
+list's items (it is not nested). With a JSON object value, the item becomes that object.
+
+**Validate** warns when a field holds only `{{$key}}` and its value starts with `[` or `{` but is not valid JSON, and
+when an `in` / `notIn` condition is only `{{$key}}` and the value is not a JSON list. The value popover in the node
+panel says how the value will go in (a list of n items, an object, or text).
 - A variable that is switched off counts as not defined. When a key is listed twice, the first row is used and the
   editor marks the second.
 - **Not filled in, export is not blocked:** a key that the environment does not define, or a workflow with no

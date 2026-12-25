@@ -99,7 +99,14 @@ function envPopOpen(hit){
       val.addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); add(); } });
       parts.push(h('div',{class:'envpop-bar'}, h('button',{class:'btn sm primary',onclick:add},`Add to "${env.name}"`)));
     }
-    parts.push(h('small',{class:'envpop-note'},'⚠ The value goes into the exported JSON as plain text.'));
+    const note=h('small',{class:'envpop-note'}), only=envOnlyRef(hit.field.value||'')===k;
+    const setNote=()=>{ const v=val.value, x=envJson(v);
+      note.textContent = x!==undefined && only ? `Goes into the export as a real JSON ${Array.isArray(x) ? `list (${x.length} item${x.length===1?'':'s'})` : 'object'}, not as text.`
+        : x!==undefined ? '⚠ JSON value, but this field has other text around {{$'+k+'}}, so it goes in as text. Leave only {{$'+k+'}} in the field to get the list / object (in an "in" / "not in" condition, each item between commas counts on its own).'
+        : envLooksJson(v) && only ? '⚠ Starts like JSON but is not valid JSON, so it goes in as text. A list: ["a","b"]'
+        : '⚠ The value goes into the exported JSON as plain text. A JSON list like ["a","b"] alone in a field goes in as a real list.'; };
+    setNote(); val.addEventListener('input',setNote);
+    parts.push(note);
   }
   pop.append(...parts);
   pop.addEventListener('mouseleave',envPopLater);
