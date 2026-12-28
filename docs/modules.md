@@ -21,6 +21,7 @@ docs/               specs for the backend and notes on behaviour
 | `state.js` | The `state` object, the selection, DOM handles (`$`, `canvas`, `world`, …), `svgEl` |
 | `util.js` | `byId`, `toast`, screen ↔ canvas coordinates, `applyView` |
 | `geometry.js` | Where ports sit and how every edge is drawn: `edgeGeom`, curves, steps, lanes, Loop return paths (`returnGeom`), which part of an edge is under the pointer |
+| `port-sides.js` | Where the input / output dot of a node sits: left or top, right or bottom, Auto from where the connected nodes stand (`sideOf`), `placeDots`, `pinSides`, the panel choice and `portSides` in the JSON (docs/port-sides.md) |
 | `storage.js` | The workflow library in localStorage: `lib`, `persist`, `save`, the save status in the top bar |
 | `node.js` | Add, draw, place, duplicate and remove nodes; Loop bodies; several nodes at once: delete, copy / cut / paste, duplicate (`placeClip`, docs/selection.md) |
 | `edges.js` | Connect rules (`canConnect`), output and input dots, `renderEdges`, the Motion switch, the edge toolbar, dragging edges, `select` |

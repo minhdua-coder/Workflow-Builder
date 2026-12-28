@@ -547,7 +547,8 @@ function buildPanel(n){
     lbl('displayName',tin(n,'name')),
     h('div',{class:'grid2'},
       lbl('nodeCode',h('input',{type:'text',value:'workflow.'+cfg.nt,disabled:true})),
-      lbl('nodeType',h('input',{type:'text',value:cfg.nt,disabled:true})))
+      lbl('nodeType',h('input',{type:'text',value:cfg.nt,disabled:true}))),
+    sidesField(n)      // input left / top, output right / bottom (js/port-sides.js)
   ]));
   if(n.type!=='start' && n.type!=='end') pbody.append(scopeSection(n));
 

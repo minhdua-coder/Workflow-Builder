@@ -242,6 +242,10 @@ body.segdrag, body.segdrag *{cursor:var(--segcur) !important}
 }
 .port::after{content:""; position:absolute; inset:-9px; border-radius:50%}   /* larger hit area */
 .port.in{left:-8px} .port.out{right:-8px}
+/* dots moved to the top / bottom (js/port-sides.js, docs/port-sides.md) */
+.node .port.in.s-top{left:50%; top:-8px; margin:0 0 0 -7px}
+.node .port.out.s-bottom{right:auto; left:50%; top:auto; bottom:-8px; margin:0 0 0 -7px}
+.node.lbl-right .lbl{top:50%; left:calc(100% + 12px); transform:translateY(-50%); width:120px; text-align:left}
 .node:hover .port, .node.selected .port{
   opacity:1; transform:scale(1); border-color:var(--c);
   box-shadow:0 0 0 4px color-mix(in srgb, var(--c) 25%, transparent), 0 0 14px 2px var(--c);

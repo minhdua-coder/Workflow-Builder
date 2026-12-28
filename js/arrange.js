@@ -78,7 +78,7 @@ async function planLayout(elk,scope){
   const start=scope ? (scope.root ? byId(scope.root) : null) : state.nodes.find(n=>n.type==='start'), links=state.edges.filter(e=>byId(e.from)&&byId(e.to)&&inS(e.from)&&inS(e.to));
   const linked=new Set(links.flatMap(e=>[e.from,e.to])), flow=mine.filter(n=>linked.has(n.id)||(!scope && TYPES[n.type].fixed)), footOf=n=>sizeOf(n).h+LABEL_ROOM;
   const loopIn=new Map(); for(const l of state.nodes) if(l.type==='loop' && linked.has(l.id)) for(const c of loopKids(l)) if(linked.has(c.id) && !loopIn.has(c.id)) loopIn.set(c.id,l.id);
-  const dots=e=>{ const s=byId(e.from), d=byId(e.to), g=edgeEnds(s,d,{port:e.port,inPort:e.inPort}); return {ao:g.a.y-s.y,bo:g.b.y-d.y}; };
+  const dots=e=>{ const s=byId(e.from), d=byId(e.to), g=edgeEnds(s,d,{port:e.port,inPort:e.inPort},true); return {ao:g.a.y-s.y,bo:g.b.y-d.y}; };
   const body=new Map();
   for(const l of flow) if(l.type==='loop'){
     const kids=flow.filter(n=>loopIn.get(n.id)===l.id); if(!kids.length) continue;
@@ -167,7 +167,7 @@ function syncLayoutBtn(){
 function setLanes(lanes,scope){
   state.edges.forEach(e=>{ if(!scope || scope.ids.has(e.from) || scope.ids.has(e.to)) delete e.lane; });      // a lane of an edge into or out of the part belongs to the old places
   for(const g of lanes){
-    const {a,b}=edgeEnds(byId(g.e.from),byId(g.e.to),{port:g.e.port,inPort:g.e.inPort,lane:g});
+    const {a,b}=edgeEnds(byId(g.e.from),byId(g.e.to),{port:g.e.port,inPort:g.e.inPort,lane:g},true);      // lanes are kept for the usual sides only (docs/port-sides.md)
     if(g.back || g.pts.some(p=>p.y!==a.y || p.y!==b.y)) g.e.lane={...(g.back?{back:true}:{}),pts:g.pts.map(p=>toRel(a,b,p.x,p.y))};
   }
 }

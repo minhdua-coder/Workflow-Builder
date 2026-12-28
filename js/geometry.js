@@ -1,6 +1,8 @@
 /* ===================== Edge geometry ===================== */
 /** Loop has 1 input (left) and 2 outputs on the right: "completed" (top) and "body" (bottom → nodes that run on each iteration). */
-function portPos(n,side,port){
+function portPos(n,side,port,plain){
+  if(!plain && side==='in' && inSideFree(n) && sideOf(n,'in')==='top') return {x:n.x+widthOf(n)/2, y:n.y};            // docs/port-sides.md
+  if(!plain && side==='out' && outSideFree(n) && sideOf(n,'out')==='bottom') return {x:n.x+widthOf(n)/2, y:n.y+sizeOf(n).h};
   const x = side==='in' ? n.x : n.x+widthOf(n);
   if(n.type==='loop' && side!=='in') return {x, y:n.y+(side==='loop' ? NODE_H-18 : 18)};
   if((hasCases(n) && side==='out') || (hasInputs(n) && side==='in')){      // several dots, stacked vertically and centered on the node height
@@ -10,18 +12,22 @@ function portPos(n,side,port){
   return {x, y:n.y+sizeOf(n).h/2};
 }
 const inBody=(l,c)=>!!l && l.type==='loop' && !!c && l.meta.bodyNodeIds.includes(c.id);
-/** Both ends of an edge. Loop → child node: leaves from the "body" port. Child node → Loop: return path (ret) into the Loop input. */
-function edgeEnds(s,d,e){
-  let a=portPos(s,'out',e&&e.port), b=portPos(d,'in',e&&e.inPort), ret=false, flip=false;
+/** Both ends of an edge. Loop → child node: leaves from the "body" port. Child node → Loop: return path (ret) into the Loop input.
+ *  da / db = the way out of the source / target dot (unit vectors); vert = one end sits on the top or bottom of its node (docs/port-sides.md).
+ *  plain = as if every dot sat on its usual side (Arrange works with those). */
+function edgeEnds(s,d,e,plain){
+  let a=portPos(s,'out',e&&e.port,plain), b=portPos(d,'in',e&&e.inPort,plain), ret=false, flip=false;
   if(inBody(s,d)) a=portPos(s,'loop');
   if(inBody(d,s)) ret=true;
+  const so=plain || inBody(s,d) ? 'right' : sideOf(s,'out'), si=plain ? 'left' : sideOf(d,'in');
+  if(so!=='right' || si!=='left') return {a,b,ret,flip,vert:true,da:SIDE_DIR[so],db:SIDE_DIR[si]};
   // The target does not have to be on the right: the side is picked automatically. If the target is left of the source, go from the source's left edge to the target's right edge.
   const fixedSide=n=>n.type==='loop' || hasCases(n) || hasInputs(n);          // Loop / Switch / Conditional Split have fixed dots on the right, Merge on the left
   if(!ret && !inBody(s,d) && !fixedSide(s) && !fixedSide(d) && !(e && e.lane && e.lane.back && !(e.points||[]).length && b.x<=a.x+36)){      // an arranged edge that goes back runs below the nodes, like a Loop return path
     const fa={x:s.x, y:a.y}, fb={x:d.x+widthOf(d), y:b.y};
     if(fa.x-fb.x > b.x-a.x){ a=fa; b=fb; flip=true; }
   }
-  return {a,b,ret,flip};
+  return {a,b,ret,flip,da:{x:flip?-1:1,y:0},db:{x:flip?1:-1,y:0}};
 }
 /** n8n-style return path: leaves the child node, runs back to the left of the Loop, then up into the Loop input.
  *  The horizontal run hugs the Loop and its body: on the side where the body lies, just past its last row, or the next free height when another node is there.
@@ -108,8 +114,8 @@ function curveThrough(a,b,dir,P){
 }
 const edgeShape=(e,ret)=>{ const s=e.style && e.style.shape; return ret ? (s==='curved'?'curved':'step') : (s||(e.lane && e.lane.back?'step':'curved')); };
 /** Points of the lane kept by Arrange; [] when there is none or the nodes were moved so that it no longer fits. */
-function lanePts(e,{a,b,flip}){
-  if(!e.lane || flip) return [];
+function lanePts(e,{a,b,flip,vert}){
+  if(!e.lane || flip || vert) return [];
   const p=e.lane.pts.map(q=>fromRel(a,b,q)), xs=[a.x,...p.map(q=>q.x),b.x];
   if(e.lane.back) return b.x<=a.x+36 ? p : [];
   return xs.every((x,i)=>!i || x>=xs[i-1]-1) ? p : [];
@@ -171,9 +177,42 @@ function tidyRoute(a,b,co){
   return c.length===1 && same(a.y,b.y) ? [] : c;
 }
 
+/** Curve that leaves a along da and enters b against db (db points out of the target), through every point of P. */
+function curveDir(a,b,da,db,P){
+  const pts=[a,...P,b], n=pts.length-1, reach=(p,q,u)=>Math.max(50,Math.abs(u.x ? q.x-p.x : q.y-p.y)*.5);
+  if(!P.length){ const la=reach(a,b,da), lb=reach(a,b,db); return `M${a.x},${a.y} C${a.x+da.x*la},${a.y+da.y*la} ${b.x+db.x*lb},${b.y+db.y*lb} ${b.x},${b.y}`; }
+  const u=pts.map((p,i)=>{ if(i===0) return da; if(i===n) return {x:-db.x,y:-db.y}; const x=pts[i+1].x-pts[i-1].x, y=pts[i+1].y-pts[i-1].y, l=Math.hypot(x,y)||1; return {x:x/l,y:y/l}; });
+  let o=`M${a.x},${a.y}`;
+  for(let i=0;i<n;i++){ const p=pts[i], q=pts[i+1], l=Math.hypot(q.x-p.x,q.y-p.y)*.4; o+=` C${p.x+u[i].x*l},${p.y+u[i].y*l} ${q.x-u[i+1].x*l},${q.y-u[i+1].y*l} ${q.x},${q.y}`; }
+  return o;
+}
+/** Stepped route (only across and up / down) that leaves a along da and enters b against db, through every point of P. */
+function stepDir(a,b,da,db,P){
+  const S=18, a1={x:a.x+da.x*S,y:a.y+da.y*S}, b1={x:b.x+db.x*S,y:b.y+db.y*S}, o=[[a.x,a.y],[a1.x,a1.y]];
+  if(!P.length && !da.x && !db.x && b1.y>a1.y){ const my=(a1.y+b1.y)/2; return tidyPts([...o,[a1.x,my],[b1.x,my],[b1.x,b1.y],[b.x,b.y]]); }      // bottom → top: across halfway
+  if(!P.length && da.x && db.x && (b1.x-a1.x)*da.x>0){ const mx=(a1.x+b1.x)/2; return tidyPts([...o,[mx,a1.y],[mx,b1.y],[b1.x,b1.y],[b.x,b.y]]); }
+  let q=a1, across=!!da.x;      // across = the last part ran sideways
+  for(const r of [...P,b1]){
+    if(Math.abs(q.x-r.x)>.5 && Math.abs(q.y-r.y)>.5){ o.push(across ? [q.x,r.y] : [r.x,q.y]); across=!across; }
+    else across=Math.abs(q.y-r.y)<=.5;
+    o.push([r.x,r.y]); q=r;
+  }
+  o.push([b.x,b.y]);
+  return tidyPts(o);
+}
 /** Everything needed to draw edge e: both ends, the points it passes through (world coordinates) and the path. */
 function edgeGeom(e,s,d){
-  const {a,b,ret,flip}=edgeEnds(s,d,e), shape=edgeShape(e,ret);
+  const ends=edgeEnds(s,d,e), {a,b,ret,flip}=ends, shape=edgeShape(e,ret);
+  if(ends.vert && !ret){      // a dot on the top or bottom of a node (docs/port-sides.md): no stepped route or Arrange lane, bends are plain points
+    const {da,db}=ends, end={x:b.x+db.x*2,y:b.y+db.y*2}, pts=(e.points||[]).map(p=>fromRel(a,b,p)), base={a,b,ret,flip,shape,dir:1,rg:null,pts,vert:true,da,db};
+    if(shape==='step'){ const poly=stepDir(a,end,da,db,pts); return {...base,poly,path:roundedPath(poly,8)}; }
+    if(shape==='straight'){
+      const poly=[[a.x,a.y],...pts.map(p=>[p.x,p.y]),[end.x,end.y]];
+      const segs=poly.slice(1).map((q,i)=>({p:poly[i],q,move:poly.length>2 || Math.hypot(q[0]-poly[i][0],q[1]-poly[i][1])>=30}));
+      return {...base,poly,segs,path:roundedPath(poly,6)};
+    }
+    return {...base,path:curveDir(a,end,da,db,pts)};
+  }
   const dir=flip?-1:1, end={x:b.x-2*dir,y:b.y}, base={a,b,ret,flip,shape,dir,rg:null,pts:[]};
   const corners=shape==='step' && e.route ? routePts(a,b,dir,e.route.map((c,i)=>i%2 ? untie(a.y,b.y,c) : untie(a.x,b.x,c))) : null;
   const stepped=pts=>{ const poly=tidyPts(pts); poly[poly.length-1]=[end.x,end.y]; return {...base,corners,poly,segs:stepSegs(poly),path:roundedPath(poly,8)}; };

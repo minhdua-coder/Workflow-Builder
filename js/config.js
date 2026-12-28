@@ -22,7 +22,7 @@ function switchSlots(n){
   let p=0; while(used.includes(p) || rest.includes(p)) p++;    // empty dot = the smallest port (case) that has no edge yet
   rest.push(p);
   const y=new Map();
-  for(const e of own){ if(y.has(e.port)) continue; const d=byId(e.to); y.set(e.port, !d ? Infinity : inBody(d,n) ? 1e9 : portPos(d,'in',e.inPort).y); }
+  for(const e of own){ if(y.has(e.port)) continue; const d=byId(e.to); y.set(e.port, !d ? Infinity : inBody(d,n) ? 1e9 : portPos(d,'in',e.inPort,true).y); }      // plain: the order must not depend on port sides (they depend on sizes)
   used.sort((a,b)=>(y.get(a)-y.get(b)) || a-b);
   return [...used,...rest.sort((a,b)=>a-b),'default'];   // the "default" dot is always the last one and never goes away
 }

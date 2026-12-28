@@ -113,7 +113,7 @@ syncMotionBtn();
 function renderEdges(){
   gEdges.textContent=''; showSeg(null);
   queueMicrotask(()=>{ try{ refreshScopes(); }catch(e){} });
-  state.nodes.forEach(n=>{ if(hasCases(n)) syncSwitch(n); else if(hasInputs(n)) syncInputs(n); });
+  state.nodes.forEach(n=>{ if(hasCases(n)) syncSwitch(n); else if(hasInputs(n)) syncInputs(n); placeDots(n); });      // placeDots: input top / output bottom (js/port-sides.js)
   paintOff();      // nodes of a switched-off branch are grey (js/branches.js)
   const offE=offParts().edges;
   handles=null;
@@ -253,7 +253,7 @@ function drawHandles(){
   edgeUi.textContent='';
   const items=[], put=handleMaker(items), k=state.view.k;
   if(handles){
-  const {e,geo,vis}=handles, dots=geo.shape==='step'?[]:geo.pts, stops=pathStops(vis,dots), len=stops[stops.length-1];
+  const {e,geo,vis}=handles, dots=geo.shape==='step' && !geo.vert?[]:geo.pts, stops=pathStops(vis,dots), len=stops[stops.length-1];
   const ARROWS='M0,-3.6 V3.6 M-2,-1.8 L0,-3.8 L2,-1.8 M-2,1.8 L0,3.8 L2,1.8';
   if(geo.segs){      // stepped / straight: the line itself is dragged; a small grip per part only where there is no pointer to hover with
     geo.segs.forEach((g,i)=>{
@@ -375,6 +375,7 @@ function edgeDragMove(ev){
     ed.moved=true;
     if(ed.pill){ select({kind:'edge',id:e.id}); placeEdgeBar(ed.sy); }
     if(ed.kind==='end') return startReconnect(e,ed.i,ev);
+    pinSides(e);      // a side Auto picked stays once the edge gets bends of its own (js/port-sides.js)
     if(edgeGeom(e,s,d).lane){ ownPoints(e); if(ed.kind==='add') ed.kind='line'; }
     const geo=edgeGeom(e,s,d);
     if(geo.segs && ed.kind!=='pt'){ if(!segDragStart(geo)) ed.kind='none'; }

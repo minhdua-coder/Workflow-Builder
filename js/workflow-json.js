@@ -76,6 +76,7 @@ function nodeToJson(n){
   }
   const j={nodeId:n.id, nodeCode:'workflow.'+cfg.nt, nodeType:cfg.nt, displayName:n.name, metadata:md};
   j.position={X:n.x, Y:n.y};
+  const ps=sidesOut(n); if(ps) j.portSides=ps;      // only dots moved by hand (docs/port-sides.md)
   return j;
 }
 
@@ -195,9 +196,11 @@ function appearanceIn(e,ap,withPoints){
   }
   const pts=withPoints && Array.isArray(v('Points')) ? v('Points').map(p=>({x:num(p?.X??p?.x), y:num(p?.Y??p?.y)})).filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)).slice(0,50) : [];
   if(!pts.length) return;
-  const {a,b}=edgeEnds(byId(e.from),byId(e.to),e), co=edgeShape(e,ret)==='step' ? routeIn(a,b,pts) : null;
+  e._fix=1;      // the edge has bends: Auto port sides leave its ends where they are (js/port-sides.js)
+  const {a,b,vert}=edgeEnds(byId(e.from),byId(e.to),e), co=edgeShape(e,ret)==='step' && !vert ? routeIn(a,b,pts) : null;
   if(co) e.route=tieRoute(a,b,co);
   else if(ret) e.run=Math.round(pts[0].y-b.y); else e.points=pts.map(p=>toRel(a,b,p.x,p.y));
+  delete e._fix;
 }
 
 function buildDefinition(){
@@ -228,6 +231,7 @@ function importWorkflow(obj){
     const p=j.position||{}, x=p.X??p.x, y=p.Y??p.y; if(x==null||y==null) missingPos=true;
     const n={ id:uniqueId(j.nodeId||`${TYPES[type].nt}-node`), type, name:j.displayName||TYPES[type].label,
       x:Math.round(x??0), y:Math.round(y??0), meta:metaFromJson(type,j.metadata,j) };
+    const sd=sidesIn(j); if(sd) n.sides=sd;
     state.counters[type]=(state.counters[type]||0)+1;
     state.nodes.push(n); mountNode(n);
   }
