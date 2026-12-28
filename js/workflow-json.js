@@ -62,6 +62,9 @@ function nodeToJson(n){
         if(limitOut(m.take)!==undefined) md.take=limitOut(m.take);              // optional: empty = every page after skip → no key at all
       }
       break;
+    case 'ifelse':
+      md=ifMetaOut(n);      // the backend shape: branches[0] + elseRouteEdgeKey (docs/node-if-else.md)
+      break;
     case 'switch':
       md={expressionPath:m.expressionPath, cases:m.cases.map(caseOut)};
       if(m.defaultCase) md.defaultCase=m.defaultCase;
@@ -127,6 +130,8 @@ function metaFromJson(type,md,node){
       Object.assign(d,{operation:String(md.operation??d.operation), filePath:String(md.filePath??''), skip:limitIn(md.skip), take:limitIn(md.take)}); break;
     case 'merge':
       d.inputs=(Array.isArray(md.inputs)?md.inputs:[]).map(x=>({alias:String((typeof x==='string' ? x : x?.alias)??'')})); break;
+    case 'ifelse':
+      Object.assign(d,ifMetaIn(md)); break;
     case 'switch':
       Object.assign(d,{expressionPath:md.expressionPath||'', cases:(md.cases||[]).map(c=>({label:c.label||'',value:String(c.value??''),...(caseOp(c)==='equals' ? {} : {operator:caseOp(c)})})), defaultCase:md.defaultCase||''}); break;
   }
@@ -139,6 +144,7 @@ function edgeHandles(e){
   const s=byId(e.from), d=byId(e.to), tgt=hasInputs(d) && Number.isInteger(e.inPort) ? 'input-'+e.inPort : null;
   if(s && s.type==='loop') return {src: inBody(s,d)?'body':'completed', tgt};
   if(d && d.type==='loop' && inBody(d,s)) return {src:null, tgt:'continue'};
+  if(isIf(s)) return {src: e.port==='default' ? 'false' : e.port===0 ? 'true' : null, tgt};      // If/Else: SourceHandle "true" / "false"
   return {src: e.port==='default' ? 'default' : Number.isInteger(e.port) ? 'output-'+e.port : null, tgt};
 }
 
@@ -209,6 +215,7 @@ function importWorkflow(obj){
   layer.textContent=''; els.clear(); selected=null; picked.clear();
   const rev=Object.fromEntries(Object.entries(TYPES).map(([k,c])=>[c.nt,k]));
   rev.variable='setvar';      // accept nodeType "variable" as an alias of set_variable
+  rev.if_else=rev.ifelse=rev['if-else']=rev.if='ifelse';      // If/Else is "if/else"; other spellings are read too
   let missingPos=false, unknown=0;
   for(const j of def.nodes){
     let type=rev[j.nodeType]; if(!type){ unknown++; type='tool'; }
@@ -220,11 +227,14 @@ function importWorkflow(obj){
   }
   if(!state.nodes.some(n=>n.type==='start')) addNode('start',60,260);   // only Start is required
   const gs=groupsIn(def.Groups??def.groups); if(gs.length) state.groups=gs;      // optional, display only; invalid entries are skipped
+  const ifKeys=new Map(def.nodes.filter(j=>rev[j.nodeType]==='ifelse').map(j=>[j.nodeId, {t:j.metadata?.branches?.[0]?.routeEdgeKey, f:j.metadata?.elseRouteEdgeKey}]));
   const looks=[];      // [edge, Appearance] — applied once ports and loop bodies are known
   for(const e of def.edges||[]){
     const from=e.SourceNodeId??e.sourceNodeId, to=e.TargetNodeId??e.targetNodeId;
     const sh=String(e.SourceHandle??e.sourceHandle??''), th=String(e.TargetHandle??e.targetHandle??'').toLowerCase(), hm=/(\d+)$/.exec(sh);
-    const port=hasCases(byId(from)) && sh.toLowerCase()==='default' ? 'default' : hm ? Number(hm[1]) : undefined;
+    const eid=e.EdgeId??e.edgeId, rk=ifKeys.get(from);      // If/Else: SourceHandle true / false, or the edge named by routeEdgeKey / elseRouteEdgeKey
+    const port=isIf(byId(from)) ? (lc(sh)==='true' || (rk && eid!=null && eid===rk.t) ? 0 : lc(sh)==='false' || (rk && eid!=null && eid===rk.f) ? 'default' : undefined)
+      : hasCases(byId(from)) && sh.toLowerCase()==='default' ? 'default' : hm ? Number(hm[1]) : undefined;
     const several=hasInputs(byId(to)) && hasCases(byId(from));      // several outputs of one node may go into the same Merge
     if(byId(from)&&byId(to)&&!state.edges.some(x=>x.from===from&&x.to===to&&!(several&&x.port!==port))){
       const edge={id:e.EdgeId??e.edgeId??`edge-${from}-${to}`, from, to};

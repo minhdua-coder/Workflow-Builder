@@ -2,7 +2,7 @@
 function addNode(type,x,y,opts={}){
   const cfg=TYPES[type];
   state.counters[type]=(state.counters[type]||0)+1;
-  const c=state.counters[type], slug=cfg.nt.replace(/_/g,'-');
+  const c=state.counters[type], slug=cfg.slug || cfg.nt.replace(/_/g,'-');      // If/Else: if-1 (nodeType "if/else" has a slash)
   const n={
     id: opts.id || uniqueId(cfg.fixed ? `${slug}-node` : `${slug}-${c}`),
     type, name: (cfg.fixed && !(type==='end' && c>1)) ? cfg.label : `${cfg.label} ${c}`,

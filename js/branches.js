@@ -62,7 +62,7 @@ function setEdgeBlocked(e,on){
   toast(on ? `Blocked from here${k ? ` — ${k} node${k>1?'s':''} after it greyed` : ''}: the edge${k ? ' and everything after it' : ''} is left out of the exported JSON` : 'Unblocked — runs again','ok');
 }
 /** Name of output p for messages: Case 2 "VIP" / default */
-const outName=(n,p)=>p==='default' ? 'default' : `Case ${p+1}${String(n.meta.cases[p]?.label??'').trim() ? ` "${n.meta.cases[p].label.trim()}"` : ''}`;
+const outName=(n,p)=>isIf(n) ? (p==='default' ? 'the false output' : `the true output${String(n.meta.cases[0]?.label??'').trim() ? ` "${n.meta.cases[0].label.trim()}"` : ''}`) : p==='default' ? 'default' : `Case ${p+1}${String(n.meta.cases[p]?.label??'').trim() ? ` "${n.meta.cases[p].label.trim()}"` : ''}`;
 
 /** Grey the switched-off nodes on the canvas (edges and dots are drawn by renderEdges / syncSwitch). */
 function paintOff(){
@@ -90,7 +90,7 @@ function exportCut(){
   const caseMap=new Map(), inMap=new Map();      // nodeId → old index → new index
   const nodes=state.nodes.filter(n=>!off.nodes.has(n.id)).map(n=>{
     const c=JSON.parse(JSON.stringify(n));
-    if(hasCases(n)){
+    if(hasCases(n) && !isIf(n)){      // If/Else keeps its branch: its keys still name the edges (js/node-ifelse.js)
       const m=new Map(); let j=0; n.meta.cases.forEach((x,i)=>{ if(!caseOff(n,i)) m.set(i,j++); });
       caseMap.set(n.id,m); c.meta.cases=n.meta.cases.filter((x,i)=>!caseOff(n,i));
     }

@@ -9,6 +9,7 @@ There are **two** data scopes — `global` and `context` — plus `nodes.<nodeId
 global.*  (= input.*)  : whole run; written by Start/trigger + globalOutputs (never inside a Loop body)
 context.* (default)    : output of the node right before; replaced after every node
 after a Switch         : context = the context the Switch received + matchedCase   (agreed target, see "Switch output")
+after an If/Else       : context = the context the If/Else received, unchanged      (see node-if-else.md)
 after a Cond. Split    : context = { items, firstItem } of that branch only          (new node, see node-conditional-split.md)
 after a Merge          : context = { <alias>: output of that branch, or null when it did not run }  (new node, see node-merge.md)
 loop body entry        : context = { currentItem, currentIndex, accumulator? }
@@ -26,6 +27,7 @@ nodes.<nodeId>.*       : output of any node that ran before, by nodeId; kept for
 * **Loop** has no scope of its own. The first node of the body gets `context = { itemAlias, indexAlias, accumulator? }` (defaults `currentItem`, `currentIndex`); `global` is untouched. Output: `results[]`, plus `accumulator` for Reduce / DoUntil. Loops cannot be nested.
 * **Filter** uses its `itemAlias` (default `item`) only in its own conditions: `item.status`; see [Condition paths](#condition-paths-and-itemalias-filter-and-conditional-split). Its output is the filtered list plus `firstItem`; see [Filter output](#filter-output-limit-and-firstitem).
 * **Switch** passes its context on and adds `matchedCase`; see [Switch output](#switch-output-matchedcase).
+* **If/Else** checks its conditions and passes its context on unchanged to the `true` or the `false` output; see [node-if-else.md](node-if-else.md).
 * **Conditional Split** divides a list over its branches; the first node of a branch gets only the items of that branch plus `firstItem`, not the rest of the context. A branch without items is skipped. See [node-conditional-split.md](node-conditional-split.md).
 * **Aggregate** collects one field of every item of a list into one list: `{ <outputVariable>: [values], count }`, for example the links for Agent `filePaths`. See [node-aggregate.md](node-aggregate.md).
 * **Join** pairs the items of two lists whose keys are equal, like a SQL JOIN: `{ <outputVariable>: [{ <leftAlias>, <rightAlias> }], count, unmatchedLeft, unmatchedRight }`. Both lists are read by path, so they can come from any earlier node. See [node-join.md](node-join.md).

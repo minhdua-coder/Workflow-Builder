@@ -11,6 +11,7 @@ function canConnect(srcId,dstId){
   if(state.edges.some(e=>e.from===srcId&&e.to===dstId) && !(hasInputs(d) && hasCases(s))) return 'These two nodes are already connected';      // several outputs of one Switch / Conditional Split may go into the same Merge
   const pair = inBody(s,d) || inBody(d,s);      // Loop ↔ child node: both directions are allowed
   if(!pair && state.edges.some(e=>e.from===dstId&&e.to===srcId)) return 'An edge in the opposite direction already exists';
+  if(isIf(s) && ifBothUsed(s) && !inBody(d,s)) return 'Both outputs of this If/Else are already connected (true and false) — move or remove one of those edges first';
   if(s.type==='loop' && !inBody(d,s)){            // each Loop output connects to only 1 node: body (to the first child node) · completed (to the next node)
     const kind=inBody(s,d)?'loop':'done';
     if(loopOutCount(s,kind)>=1) return kind==='loop' ? 'The body port connects only to the FIRST node of the body — later nodes chain from that node' : 'The Loop\'s completed port can connect to only 1 node';
@@ -24,6 +25,7 @@ function fixPorts(){
   for(const n of state.nodes){
     const own=state.edges.filter(e=>e.from===n.id);
     if(!hasCases(n)){ own.forEach(e=>{ delete e.port; }); continue; }
+    if(isIf(n)){ fixIfPorts(n); continue; }      // If/Else: true (0) and false ('default') only
     const taken=new Set();
     let hasDefault=false;      // at most one edge can leave from the fixed "default" dot
     for(const e of own){
@@ -62,7 +64,7 @@ function syncInputs(n){
 function syncSwitch(n){
   const el=els.get(n.id); if(!el) return;
   const sl=switchSlots(n), used=new Set(state.edges.filter(e=>e.from===n.id).map(e=>e.port));
-  const split=n.type==='split', nameOf=p=>split && n.meta.cases[p] ? `Case ${p+1}${n.meta.cases[p].label.trim() ? ` "${n.meta.cases[p].label.trim()}"` : ''}` : '';
+  const split=n.type==='split', iff=isIf(n), nameOf=p=>iff ? (p==='default' ? 'false' : 'true') : split && n.meta.cases[p] ? `Case ${p+1}${n.meta.cases[p].label.trim() ? ` "${n.meta.cases[p].label.trim()}"` : ''}` : '';
   const sig=sl.map(p=>p+(used.has(p)?'u':'f')+(caseOff(n,p)?'x':'')+nameOf(p)).join(',');
   if(el._sig===sig) return; el._sig=sig;
   el.querySelectorAll('.port.out,.plabel').forEach(x=>x.remove());
@@ -70,19 +72,21 @@ function syncSwitch(n){
   sl.forEach((p,i)=>{
     const d=document.createElement('div');
     const dflt=p==='default', top=h/2+(i-(sl.length-1)/2)*PORT_STEP;
-    d.className='port out '+(used.has(p)?'used':'free')+(dflt?' dflt':'')+(caseOff(n,p)?' off':''); d.dataset.side='out'; d.dataset.port=p;
-    d.title=dflt ? (used.has(p)?'Default output already connected':split ? 'Default output — gets the items that match no case. Drag from this dot to connect a node' : 'Default output — taken when no case matches. Drag from this dot to connect a node')
+    d.className='port out '+(used.has(p)?'used':'free')+(dflt?' dflt':'')+(iff && !dflt?' iftrue':'')+(caseOff(n,p)?' off':''); d.dataset.side='out'; d.dataset.port=p;
+    d.title=iff ? `${nameOf(p)} output — ${p==='default' ? 'taken when the conditions do not hold' : 'taken when the conditions hold'}. `+(used.has(p) ? 'Already connected' : 'Drag from this dot to connect a node')
+      : dflt ? (used.has(p)?'Default output already connected':split ? 'Default output — gets the items that match no case. Drag from this dot to connect a node' : 'Default output — taken when no case matches. Drag from this dot to connect a node')
                  : (nameOf(p) ? nameOf(p)+' — ' : '')+(used.has(p)?'Output already connected':nameOf(p) ? 'drag from this dot to connect a node' : 'Drag from this dot to connect another node');
     if(caseOff(n,p)) d.title=`${dflt ? 'default' : nameOf(p)||`Case ${p+1}`} — disabled: greyed and left out of the exported JSON. Enable it again in the panel or the edge toolbar`;
     d.style.top=top+'px';
     el.appendChild(d);
-    if(dflt){ const lb=document.createElement('div'); lb.className='plabel pl-dflt'+(caseOff(n,p)?' off':''); lb.textContent='default'; lb.style.top=(top-7)+'px'; el.appendChild(lb); }
+    if(dflt || iff){ const lb=document.createElement('div'); lb.className='plabel pl-dflt'+(iff && !dflt ? ' pl-true' : '')+(caseOff(n,p)?' off':''); lb.textContent=iff ? nameOf(p) : 'default'; lb.style.top=(top-7)+'px'; el.appendChild(lb); }
   });
 }
 
 /** Label shown on an edge leaving a Switch: "label = value" of the matching case. Conditional Split: the label, or the conditions when there is none. */
 function edgeLabel(e){
   const s=byId(e.from);
+  if(isIf(s)) return ifEdgeLabel(s,e);
   if(hasCases(s) && e.port==='default') return {text:'default', empty:false, dflt:true};
   if(!hasCases(s) || !Number.isInteger(e.port)) return null;
   const c=s.meta.cases[e.port], cut=(t,max=28)=>t.length>max ? t.slice(0,max-1)+'…' : t;

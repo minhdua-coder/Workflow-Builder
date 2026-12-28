@@ -224,7 +224,7 @@ function commit(){
   if(commitHook) return commitHook();
   const n=curNode; if(!n) return;
   els.get(n.id).querySelector('b').textContent = n.name || TYPES[n.type].label;
-  save(); refreshJson(n); refreshScopes(); refreshSchemaIssues(n); refreshFilterIssues(n); refreshSwitchIssues(n); refreshFileIssues(n); refreshAggIssues(n); refreshJoinIssues(n);
+  save(); refreshJson(n); refreshScopes(); refreshSchemaIssues(n); refreshFilterIssues(n); refreshSwitchIssues(n); refreshIfIssues(n); refreshFileIssues(n); refreshAggIssues(n); refreshJoinIssues(n);
 }
 
 /* --- control builders --- */
@@ -756,6 +756,16 @@ function buildPanel(n){
         h('small',{class:'note'},'Structure follows the backend description (mappings: targetField + sourcePath | literal); the exact key name for constants (literal) is unconfirmed.')]),
         globalOutputsSec(m,true));
       break;
+
+    case 'ifelse': {
+      const issues=h('div',{id:'ifIssues'}); refreshIfIssues(n,issues);
+      pbody.append(
+        h('p',{class:'note',style:'margin:12px 0 0'},'Checks the conditions and sends the data it received, unchanged, to the true or the false output. The next node reads the same context as this node. The backend checks only this one branch, so the node always has two ways out.'),
+        sec('Branch (true)',[issues, ifEditor(n),
+          h('small',{class:'note'},'property is the path of the value to test: context.<field>, global.<name>, input.<name> or nodes.<nodeId>.<field> (type for suggestions). The backend requires it to exist in the input of the node. value is exported as text.'),
+          h('small',{class:'note'},'Contains, IsEmpty and IsNotEmpty pass the backend validator, but its run-time ConditionEvaluator may only know the six comparisons — avoid them until the backend confirms.'),
+          h('small',{class:'note'},'When the branch does not run, a Merge after it gets "not taken" for it (null under its branch name). Spec: docs/node-if-else.md.')]));
+      break; }
 
     case 'switch': {
       const swIssues=h('div',{id:'swIssues'}); refreshSwitchIssues(n,swIssues);

@@ -47,6 +47,10 @@ function outKeys(q,n,seen=[]){
     const c=seen.includes(q) ? null : contextAt(q,[...seen,q]);
     return {from:q, keys:[...(c?c.keys:[]).filter(k=>!isMatchedCase(k)), MATCHED_CASE], closed:!!c && c.closed};
   }
+  if(isIf(q)){      // If/Else passes the context it received on unchanged
+    const c=seen.includes(q) ? null : contextAt(q,[...seen,q]);
+    return {from:q, keys:c ? c.keys : [], closed:!!c && c.closed};
+  }
   if(q.type==='loop') return inBody(q,n) ? {from:q, keys:[q.meta.itemAlias.trim()||'currentItem', q.meta.indexAlias.trim()||'currentIndex'], closed:false}   // first node of the body: {itemAlias, indexAlias, accumulator?}
                                          : {from:q, keys:['results'], closed:false};                                                                         // after the loop: results[] (+ accumulator)
   if(q.type==='setvar') return {from:q, keys:[...new Set(q.meta.mappings.map(v=>v.targetField.trim().split('.')[0]).filter(Boolean))], closed:true};       // the mapping result is the node's output
@@ -81,6 +85,7 @@ function refSlots(n){
     case 'loop'  : case 'filter': case 'split': case 'aggregate': return [[m,'collectionPath']];
     case 'join'  : return [[m,'leftCollectionPath'], [m,'rightCollectionPath']];
     case 'switch': return [[m,'expressionPath']];
+    case 'ifelse': return of(m.cases[0]?.conditions||[],'property');
     case 'file'  : return [[m,'filePath']];
     default      : return [];
   }
@@ -122,6 +127,7 @@ const allIssues=()=>[...state.nodes.filter(n=>n.type==='setvar').flatMap(n=>mapp
   ...state.nodes.filter(n=>n.type==='split').flatMap(n=>splitIssues(n).map(msg=>({n,msg}))),
   ...state.nodes.filter(hasInputs).flatMap(n=>mergeIssues(n).map(msg=>({n,msg}))),
   ...state.nodes.filter(n=>n.type==='switch').flatMap(n=>switchIssues(n).map(msg=>({n,msg}))),
+  ...state.nodes.filter(isIf).flatMap(n=>ifIssues(n).map(msg=>({n,msg}))),
   ...state.nodes.filter(n=>n.type==='file').flatMap(n=>fileIssues(n).map(msg=>({n,msg}))),
   ...state.nodes.filter(n=>n.type==='aggregate').flatMap(n=>aggregateIssues(n).map(msg=>({n,msg}))),
   ...state.nodes.filter(n=>n.type==='join').flatMap(n=>joinIssues(n).map(msg=>({n,msg}))),
@@ -220,6 +226,7 @@ function mergeOutput(q,seen){
 function outputOf(q,n,seen=[]){
   switch(q.type){
     case 'switch': return switchOutput(q,n,seen);
+    case 'ifelse': return ifOutput(q,n,seen);
     case 'agent' : if(!q.meta.outputSchemaOn) return {fields:[{name:'text', type:'string', children:[]}], note:'outputSchema is off — the answer is plain text'};
                    return {fields:fieldTree(q.meta.outputSchema.fields), note: q.meta.outputSchema.allowAdditionalFields ? 'outputSchema (extra fields allowed)' : 'outputSchema (closed)'};
     case 'setvar': return {fields:q.meta.mappings.filter(r=>r.targetField.trim()).map(r=>({name:r.targetField.trim(), type:r.source==='literal'?litType(r.literal):'from '+(r.sourcePath.trim()||'?'), children:[]})), note:'result of the mappings'};
@@ -292,7 +299,7 @@ function markScopes(n){
   els.forEach(el=>el.classList.remove('ctx-src','glob-src','node-src'));
   if(!n || n.type==='start' || n.type==='end') return;
   const prev=new Set(prevOf(n).map(q=>q.id));
-  prev.forEach(id=>{ const q=byId(id); if(q.type==='switch' || hasInputs(q)) prevOf(q).forEach(p=>p.id!==n.id && prev.add(p.id)); });      // a Set also visits what is added on the way
+  prev.forEach(id=>{ const q=byId(id); if(q.type==='switch' || isIf(q) || hasInputs(q)) prevOf(q).forEach(p=>p.id!==n.id && prev.add(p.id)); });      // a Set also visits what is added on the way
   prev.forEach(id=>els.get(id)&&els.get(id).classList.add('ctx-src'));
   ancestorsOf(n).filter(a=>(a.meta.globalOutputs||[]).some(o=>o.name.trim()) && !prev.has(a.id)).forEach(a=>els.get(a.id)&&els.get(a.id).classList.add('glob-src'));
   refTexts(n).flatMap(nodeRefsIn).forEach(x=>{ const el=els.get(x.id); if(el && x.id!==n.id) el.classList.add('node-src'); });      // purple = read through nodes.<nodeId>

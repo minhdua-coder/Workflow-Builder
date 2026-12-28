@@ -6,14 +6,17 @@ const GAP_X = 104;          // Arrange: room between two columns
 const PORT_STEP = 22;       // vertical gap between the Switch output dots
 /** Switch and Conditional Split share their outputs: meta.cases[i] ↔ the edge from dot i (SourceHandle output-i) + the fixed "default" dot.
  *  Switch sends the whole run into one branch; Conditional Split divides a list, so several branches can get items in the same run. */
-const hasCases = n => !!n && (n.type==='switch' || n.type==='split');
-const newCase = n => n.type==='split' ? {label:'', matchMode:'all', conditions:[newCondition()]} : {label:'',value:''};
+const hasCases = n => !!n && (n.type==='switch' || n.type==='split' || n.type==='ifelse');
+/** If/Else (nodeType "if/else") reuses these outputs with exactly two dots: port 0 = true, 'default' = false (js/node-ifelse.js, docs/node-if-else.md) */
+const isIf = n => !!n && n.type==='ifelse';
+const newCase = n => n.type==='split' ? {label:'', matchMode:'all', conditions:[newCondition()]} : isIf(n) ? newIfBranch() : {label:'',value:''};
 /** Output dots, top to bottom = connected ports + 1 empty dot to connect more + the fixed "default" dot (port 'default').
  *  Conditional Split also shows a dot for every case that is not connected yet.
  *  The connected dots are ordered by how high their target node stands, so edges leave in the order their targets lie and do not cross.
  *  Only the place of a dot on screen changes: case i keeps port i (SourceHandle output-i), so the exported JSON and the order cases are checked in stay the same.
  *  Ties keep the case order. An edge back to the Loop around the node (return path) goes below the others. Unconnected dots follow in case order, "default" stays last. */
 function switchSlots(n){
+  if(isIf(n)) return [0,'default'];      // If/Else: always the true and the false dot
   const own=state.edges.filter(e=>e.from===n.id && Number.isInteger(e.port)), used=[...new Set(own.map(e=>e.port))];
   const rest=[]; if(n.type==='split') n.meta.cases.forEach((c,i)=>{ if(!used.includes(i)) rest.push(i); });
   let p=0; while(used.includes(p) || rest.includes(p)) p++;    // empty dot = the smallest port (case) that has no edge yet
@@ -23,7 +26,7 @@ function switchSlots(n){
   used.sort((a,b)=>(y.get(a)-y.get(b)) || a-b);
   return [...used,...rest.sort((a,b)=>a-b),'default'];   // the "default" dot is always the last one and never goes away
 }
-const nextPort = n => { const used=new Set(state.edges.filter(e=>e.from===n.id && Number.isInteger(e.port)).map(e=>e.port)); let p=0; while(used.has(p)) p++; return p; };
+const nextPort = n => { if(isIf(n)) return ifNextPort(n) ?? 'default'; const used=new Set(state.edges.filter(e=>e.from===n.id && Number.isInteger(e.port)).map(e=>e.port)); let p=0; while(used.has(p)) p++; return p; };
 /** Switch case: how it compares the value at expressionPath. No operator (every case made before "is null" existed) = equals the text in `value`.
  *  isNull = the value exists and is null; such a case has no value. Another operator in imported JSON is kept as it is and reported. */
 const IS_NULL='isNull';
@@ -38,6 +41,7 @@ function ensureCases(n){
 }
 /** Drop blank trailing cases that no edge uses any more (after an edge / target node is removed). */
 function trimCases(n){
+  if(isIf(n)) return;      // If/Else always keeps its one branch
   const inUse=i=>state.edges.some(e=>e.from===n.id && e.port===i);
   while(n.meta.cases.length && blankCase(n.meta.cases[n.meta.cases.length-1]) && !inUse(n.meta.cases.length-1)) n.meta.cases.pop();
 }
@@ -65,7 +69,7 @@ const nextInput = n => { let i=0; while(inEdge(n,i)) i++; return i; };         /
 /** Name proposed for a branch: the case label when the edge comes straight from a Switch / Conditional Split, otherwise the name of its last node ("Đọc OCR" → docOCR). */
 function aliasBase(e){
   const s=byId(e.from), c=hasCases(s) && s.meta.cases[e.port];
-  const text=!hasCases(s) ? s?.name : e.port==='default' ? 'default' : String(c?.label??'').trim() || String(c?.value??'').trim() || `case ${(e.port||0)+1}`;
+  const text=!hasCases(s) ? s?.name : isIf(s) ? (e.port==='default' ? 'else' : String(c?.label??'').trim() || 'ifTrue') : e.port==='default' ? 'default' : String(c?.label??'').trim() || String(c?.value??'').trim() || `case ${(e.port||0)+1}`;
   const w=String(text??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').replace(/Đ/g,'D').split(/[^A-Za-z0-9_]+/).filter(Boolean);
   const a=w.map((x,i)=>i ? x[0].toUpperCase()+x.slice(1) : x===x.toUpperCase() ? x.toLowerCase() : x[0].toLowerCase()+x.slice(1)).join('');
   return !a ? `branch${e.inPort+1}` : /^\d/.test(a) ? 'branch'+a : a;
@@ -114,6 +118,7 @@ const ICONS = {
   agent : svgIcon('<rect x="4" y="8" width="16" height="12" rx="3.5"/><path d="M12 8V5"/><circle cx="12" cy="3.8" r="1.1"/><circle cx="9" cy="14" r="1.3" fill="currentColor" stroke="none"/><circle cx="15" cy="14" r="1.3" fill="currentColor" stroke="none"/><path d="M1.8 13v3.5M22.2 13v3.5"/>'),
   setvar: svgIcon('<path d="M4 20l1-4.2L16.3 4.5a2.1 2.1 0 0 1 3 3L8 18.8z"/><path d="M14.5 6.3l3.2 3.2"/>'),
   loop  : svgIcon('<path d="M20 11a8 8 0 0 0-14-4.5L4 8.5"/><path d="M4 4v4.5h4.5"/><path d="M4 13a8 8 0 0 0 14 4.5l2-2"/><path d="M20 20v-4.5h-4.5"/>'),
+  ifelse: svgIcon('<path d="M12 3.5 20.5 12 12 20.5 3.5 12z"/><path d="M10 10.2a2.1 2.1 0 1 1 2.6 2c-.4.1-.6.5-.6.9v.4"/><circle cx="12" cy="15.9" r=".6" fill="currentColor" stroke="none"/>'),
   switch: svgIcon('<path d="M3 12h4.5"/><path d="M7.5 12c3.5 0 3-6 7.5-6H20"/><path d="M7.5 12c3.5 0 3 6 7.5 6H20"/><path d="M17.5 3.5 20 6l-2.5 2.5M17.5 15.5 20 18l-2.5 2.5"/>'),
   split : svgIcon('<path d="M3 6h3.5M3 12h3.5M3 18h3.5"/><path d="M10 12h2.5c2.5 0 2-6 4.5-6h3.5M12.5 12h8M12.5 12c2.5 0 2 6 4.5 6h3.5"/><path d="M18.5 4l2 2-2 2M18.5 10l2 2-2 2M18.5 16l2 2-2 2"/>'),
   merge : svgIcon('<path d="M3.5 6h3.5c2.5 0 2 6 4.5 6H20M3.5 12h8M3.5 18h3.5c2.5 0 2-6 4.5-6"/><path d="M17 9l3 3-3 3"/>'),
@@ -131,6 +136,7 @@ const TYPES = {
   agent :{label:'Agent',        sub:'AI agent',       icon:ICONS.agent,  color:'#e26276'},
   setvar:{label:'Set Variable', sub:'Assign vars',    icon:ICONS.setvar, color:'#79736f'},
   loop  :{label:'Loop',         sub:'Iterate',        icon:ICONS.loop,   color:'#4645ab'},
+  ifelse:{label:'If/Else',      sub:'True or false',  icon:ICONS.ifelse, color:'#b5651d', slug:'if'},
   switch:{label:'Switch',       sub:'Branch',         icon:ICONS.switch, color:'#c64a67'},
   split :{label:'Conditional Split', sub:'Split a list',  icon:ICONS.split,  color:'#a8483a'},
   merge :{label:'Merge',        sub:'Join branches',  icon:ICONS.merge,  color:'#2b7a78'},
@@ -146,10 +152,10 @@ const PALETTE_GROUPS = [
   {id:'ai',    label:'AI',            types:['agent']},
   {id:'integ', label:'Integrations',  types:['http','tool']},
   {id:'data',  label:'Data & files',  types:['setvar','filter','aggregate','join','file']},
-  {id:'flow',  label:'Flow control',  types:['loop','switch','split','merge','end']},
+  {id:'flow',  label:'Flow control',  types:['loop','ifelse','switch','split','merge','end']},
 ];
 const PALETTE = PALETTE_GROUPS.flatMap(g=>g.types);
 const PAL_KEY = 'workflow-builder-palette-v1';   // which palette groups are folded
 // nodeType trong JSON (nodeCode = "workflow." + nodeType)
-const NODE_TYPE = {start:'start', end:'end', http:'http', agent:'agent', setvar:'set_variable', loop:'loop', switch:'switch', split:'conditional_split', merge:'merge', filter:'filter', aggregate:'aggregate', join:'join', file:'file', tool:'mcp_tool'};
+const NODE_TYPE = {start:'start', end:'end', http:'http', agent:'agent', setvar:'set_variable', loop:'loop', ifelse:'if/else', switch:'switch', split:'conditional_split', merge:'merge', filter:'filter', aggregate:'aggregate', join:'join', file:'file', tool:'mcp_tool'};
 for(const k in TYPES) TYPES[k].nt = NODE_TYPE[k];

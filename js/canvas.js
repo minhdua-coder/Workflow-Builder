@@ -24,7 +24,7 @@ canvas.addEventListener('pointerdown', ev=>{
     const node=byId(port.closest('.node').dataset.id);
     const side=port.dataset.side;       // 'in' | 'out' (done) | 'loop'
     if(hasCases(node) && side==='out' && port.classList.contains('used')){   // each dot connects to only 1 node
-      toast(port.dataset.port==='default' ? 'The default output is already connected to a node.' : 'This output is already connected to a node.\nDrag from the empty dot below to add another.','err');
+      toast(isIf(node) ? `The ${port.dataset.port==='default' ? 'false' : 'true'} output is already connected to a node.\nEach output of If/Else connects to one node.` : port.dataset.port==='default' ? 'The default output is already connected to a node.' : 'This output is already connected to a node.\nDrag from the empty dot below to add another.','err');
       select({kind:'node',id:node.id},'hide'); ev.preventDefault(); return;
     }
     if(hasInputs(node) && side==='in' && port.classList.contains('used')){

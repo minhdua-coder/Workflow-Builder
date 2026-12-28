@@ -58,6 +58,7 @@ by the branch, and a disabled `default` label are grey too. Nodes of the branch 
 | A blocked edge | Removed. On a case / `default` edge of a Switch / Conditional Split: as a disabled case / `default` below. |
 | The disabled case | Removed from `metadata.cases`; later cases move up one place, and their edges follow: `SourceHandle` `output-2` becomes `output-1`. Case order (priority) is unchanged. |
 | A disabled `default` | Its edge is removed; a Switch then has no `default` edge, a Conditional Split drops the items that match no case, as with an unconnected default. |
+| A disabled / blocked output of an If/Else (`true` or `false`) | Its edge and branch are removed. The If/Else keeps its branch, and `routeEdgeKey` / `elseRouteEdgeKey` still hold the `EdgeId` of the edge that was left out ([node-if-else.md](node-if-else.md)). |
 | Nodes of the branch | Removed, with every edge into or out of them, their place in a Loop's `bodyNodeIds` and in `Groups`. |
 | A Merge reached by the branch | Keeps its other inputs; the input of the branch is removed from `metadata.inputs` and later inputs move up (`TargetHandle` `input-2` → `input-1`). |
 

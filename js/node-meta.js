@@ -280,6 +280,7 @@ function defaultMeta(type){
     case 'tool'  : return {toolRegistryId:'', argumentBindings:[]};
     case 'setvar': return {mappings:[], globalOutputs:[]};   // rows: see newMapping()
     case 'switch': return {expressionPath:'', cases:[], defaultCase:''};
+    case 'ifelse': return {cases:[newIfBranch()], moreBranches:[]};      // one branch (true) + the false output (js/node-ifelse.js)
     case 'split' : return {collectionPath:'$.data', itemAlias:'item', aliasPaths:true, cases:[], outputVariable:'items'};
     case 'merge' : return {inputs:[]};       // [{alias}] ↔ the edge into input dot i
     case 'filter': return {collectionPath:'$.data', itemAlias:'item', aliasPaths:true, matchMode:'all', conditions:[], limit:'', outputVariable:'filteredItems'};

@@ -188,6 +188,9 @@ body.segdrag, body.segdrag *{cursor:var(--segcur) !important}
 /* Switch "default" dot: always present, fixed at the bottom, not tied to a case (SourceHandle "default") */
 .node .port.out.dflt{border-color:var(--warn); border-style:solid; background:#fff; transform:scale(.8)}
 .node .port.out.dflt.used{background:var(--warn)}
+.node .port.out.iftrue{border-color:#2f7d4f; border-style:solid; background:#fff; transform:scale(.8)}
+.node .port.out.iftrue.used{background:#2f7d4f}
+.node:hover .port.out.iftrue, .node.selected .port.out.iftrue{border-color:#2f7d4f; box-shadow:0 0 0 4px color-mix(in srgb,#2f7d4f 25%,transparent), 0 0 14px 2px #2f7d4f}
 /* Merge: one input dot per branch on the left, with the branch name above its line, + one empty dot to connect more */
 .node .port.in.used{background:var(--ch-300)}
 .node .port.in.free{border-style:dashed}
@@ -196,6 +199,7 @@ body.segdrag, body.segdrag *{cursor:var(--segcur) !important}
 .node .plabel.pl-in.empty{color:var(--warn)}
 .node:hover .port.out.dflt, .node.selected .port.out.dflt{border-color:var(--warn); box-shadow:0 0 0 4px color-mix(in srgb,var(--warn) 25%,transparent), 0 0 14px 2px var(--warn)}
 .node .plabel.pl-dflt{color:var(--warn); font-weight:600; background:rgba(245,246,247,.92); padding:0 3px; border-radius:4px; z-index:4}
+.node .plabel.pl-dflt.pl-true{color:#2f7d4f}
 /* Loop (ForEach): small node; the "completed" (top) and "body" (bottom) outputs sit on the right and are labelled */
 .node.loop .port.out{top:18px}
 .node.loop .port.loopout{right:-8px; left:auto; top:46px}
@@ -528,6 +532,8 @@ body.tab-agents .wf-only{display:none !important}
 .xbtn.offbtn.on{background:#eef0f2; border-color:#9aa0a6; color:#333d47}
 .lrow.case-off > :not(.offbtn), .fcard.case-off > :not(.top), .fcard.case-off .top > :not(.offbtn), .dfltbox.case-off > :not(.offbtn){opacity:.5}
 .case-off input,.case-off select{background:#f3f4f5}
+.dfltbox.ifout{margin-top:10px; padding:7px 9px; border:1px solid var(--warn); border-radius:8px; background:#fffaf0; font-size:12px}
+.dfltbox.ifout.iftrue{border-color:#2f7d4f; background:#f3faf6}
 .dfltbox .offbtn{float:right; margin:-2px -3px 0 6px; width:24px; height:24px}
 .offtag{color:#6b7177; text-transform:uppercase; font-size:10px; letter-spacing:.04em}
 .offnote{margin:12px 0 0; padding:7px 9px; border:1px dashed #9aa0a6; border-radius:8px; background:#f3f4f5}
