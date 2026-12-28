@@ -34,8 +34,10 @@ It is not the same as the other placeholders:
 | `{{global:x}}`, `{{context:x}}`, `{{nodes:<nodeId>.x}}` | the backend | while the workflow runs (docs/data-scopes.md, docs/node-references.md) |
 | `{{secret:x}}` | the backend | while the workflow runs, from the backend's own secrets |
 
-Autocomplete: type `{{$` in a field that offers suggestions to see the keys of the picked environment (or of every
-environment when none is picked), with their values. After `{{` the list also offers `$…`.
+Autocomplete: type `{{$` in any text field of the node panel (also fields that suggest nothing else, such as header
+names, Set Variable values or If/Else values) to see the keys of the picked environment with their values (or the keys
+of every environment, and which one has them, when none is picked). After `{{` the list offers `$…`. When nothing can be
+suggested, one grey row says why (no environment picked, the environment has no variables, no key matches).
 
 ## Colours and the value popover (node panel)
 

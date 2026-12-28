@@ -441,6 +441,7 @@ body.connecting .node.drop-ok .port.target, body.connecting .node.drop-ok .port{
 #acPop{position:fixed; z-index:250; max-height:248px; overflow:auto; background:#fff; border:1px solid var(--ch-300); border-radius:10px; padding:4px;
   box-shadow:0 12px 28px -10px rgba(0,0,0,.35); font-size:12px}
 .ac-row{display:flex; align-items:baseline; gap:8px; padding:5px 7px; border-left:3px solid var(--k); border-radius:5px; margin:1px 0; cursor:pointer}
+.ac-row.hint{cursor:default} .ac-row.hint code{font-weight:500; color:var(--muted)}
 .ac-row:hover{background:var(--ch-50)} .ac-row.on{background:var(--ch-100)}
 .ac-row code{font-weight:600; overflow-wrap:anywhere}
 .ac-row small{color:var(--muted); font-size:11px; margin-left:auto; text-align:right; flex:0 1 auto; max-width:55%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}

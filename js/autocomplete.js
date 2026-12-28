@@ -3,7 +3,9 @@
  *   tpl  — text with placeholders (HTTP url, header values, body): suggests inside {{ … }} and inserts {{scope:name}}
  *   path — the field itself is one variable: suggests right away and inserts scope.name ({{ … }} works in it too)
  *   Both also suggest nodes.<nodeId>. (every node that runs before this one) and then the fields of that node's output (js/node-refs.js)
- *   own  — a path in this node's own output (globalOutputs.sourcePath) · item — the current item by its alias, or a field of it (conditions of Filter / Conditional Split, Aggregate valuePath, Join keys: data-side = left / right) */
+ *   own  — a path in this node's own output (globalOutputs.sourcePath) · item — the current item by its alias, or a field of it (conditions of Filter / Conditional Split, Aggregate valuePath, Join keys: data-side = left / right)
+ * {{$ (environment variables, js/environments.js) is suggested in every text field of the panel, also the ones without data-ac:
+ * {{$key}} is filled in on export wherever it is written (docs/environments.md). */
 const acPop=h('div',{id:'acPop',role:'listbox'}); acPop.hidden=true; document.body.append(acPop);
 let ac=null;            // open popup: {el, items, on, picked, from, to}
 let acMute=false;       // true while a picked value is being inserted
@@ -14,6 +16,15 @@ function envSuggest(typed){
   for(const e of env ? [env] : envList()) for(const [k,v] of envMap(e)) if(!seen.has(k)) seen.set(k, env ? `${e.name}: ${v.length>40 ? v.slice(0,40)+'…' : v||'(empty)'}` : `in ${envList().filter(x=>envMap(x).has(k)).map(x=>x.name).join(', ')} · no environment picked`);
   return [...seen].filter(([k])=>!q || lc(k).includes(q)).sort(([a],[b])=>(lc(a).startsWith(q)?0:1)-(lc(b).startsWith(q)?0:1) || a.localeCompare(b))
     .map(([k,from])=>({text:k+'}}', label:'$'+k, type:'env', from, color:AC_COLOR.env}));
+}
+const ENV_DOLLAR={text:'$', label:'$…', type:'', from:'an environment variable (Environments tab), filled in on export', color:AC_COLOR.env, more:true};
+/** the row shown when {{$ has nothing to suggest: says why, inserts nothing */
+function envHint(typed){
+  const env=curEnv();
+  const why = env ? (envMap(env).size ? `no variable of "${env.name}" matches "${typed}"` : `"${env.name}" has no variables yet — add them in the Environments tab`)
+    : state.envId ? 'the environment this workflow picked was deleted — pick one in the top bar'
+    : envList().length ? `no environment has a variable that matches "${typed}"` : 'no environments yet — create one in the Environments tab, then pick it in the top bar';
+  return {text:'', label:typed ? '$'+typed : '$…', type:'', from:why, color:AC_COLOR.env, hint:true};
 }
 function acClose(){
   if(ac) ac.el.removeAttribute('aria-activedescendant');
@@ -52,11 +63,12 @@ function acDollar(vars,q){
 function acAt(el,force){
   const n=curNode, mode=el.dataset.ac, val=el.value, caret=el.selectionStart;
   if(!n || caret==null || caret!==el.selectionEnd) return null;
-  const envOpen=(mode==='tpl'||mode==='path') && /\{\{\s*\$([\w.\-]*)$/.exec(val.slice(0,caret));      // {{$key}}: environment variables (js/environments.js)
+  const envOpen=/\{\{\s*\$([\w.\-]*)$/.exec(val.slice(0,caret));      // {{$key}}: environment variables (js/environments.js), in any text field
   if(envOpen){
-    const typed=envOpen[1], tail=/^[\w.\-]*\s*\}\}/.exec(val.slice(caret));
-    return {items:envSuggest(typed), from:caret-typed.length, to:caret+(tail?tail[0].length:0), auto:true};
+    const typed=envOpen[1], tail=/^[\w.\-]*\s*\}\}/.exec(val.slice(caret)), items=envSuggest(typed);
+    return items.length ? {items, from:caret-typed.length, to:caret+(tail?tail[0].length:0), auto:true} : {items:[envHint(typed)], from:caret, to:caret, auto:false};
   }
+  if(!mode) return /\{\{\s*$/.test(val.slice(0,caret)) ? {items:[ENV_DOLLAR], from:caret, to:caret, auto:false} : null;      // a field without data-ac only gets {{$ suggestions
   const open=(mode==='tpl'||mode==='path') && /\{\{(\s*)([\w.:\-]*(?:\s*[:.]\s*[\w.\-]*)?)$/.exec(val.slice(0,caret));
   if(open){
     const typed=open[2], sepM=/^(?:global|context|nodes)\s*([:.])/i.exec(typed), sep=sepM?sepM[1]:':';
@@ -66,7 +78,7 @@ function acAt(el,force){
       const s=scope==='global'||scope==='context'||scope==='nodes' ? sep : ':', more=v.more||!v.path;
       return {text:scope+s+v.path+(v.node?'.':'')+(more?'':'}}'), label:scope+s+(v.path||'…')+(v.path.endsWith('.')?'…':''), type:v.type, from:v.from, color:AC_COLOR[v.scope], more};
     });
-    if(!typed && envSuggest('').length) items.push({text:'$', label:'$…', type:'', from:'an environment variable (Environments tab), filled in on export', color:AC_COLOR.env, more:true});
+    if(!typed) items.push(ENV_DOLLAR);
     return {items, from:caret-typed.length, to:caret+(tail?tail[0].length:0), auto:true};
   }
   if(mode==='tpl') return null;
@@ -89,7 +101,7 @@ function acOpen(el,force){
   if(!r || !r.items.length) return acClose();
   ac={el, ...r, on:r.auto?0:-1, picked:false};
   acPop.textContent='';
-  r.items.forEach((it,i)=>acPop.append(h('div',{class:'ac-row',role:'option',id:'ac-'+i,style:`--k:${it.color}`,title:it.from,
+  r.items.forEach((it,i)=>acPop.append(h('div',{class:'ac-row'+(it.hint?' hint':''),role:'option',id:'ac-'+i,style:`--k:${it.color}`,title:it.from,
     onmousemove:()=>{ if(ac && ac.on!==i) acMark(i,false); }, onclick:()=>acPick(i)},
     h('code',{},it.label), h('small',{},[it.type,it.from].filter(Boolean).join(' · ')))));
   acPop.hidden=false; acMark(ac.on,true); acPop.scrollTop=0; acPlace(true);
@@ -124,6 +136,7 @@ function acPlace(opening){
 }
 function acPick(i){
   const {el,items,from,to}=ac, it=items[i]; acClose();
+  if(it.hint){ el.focus(); return; }                              // an explanation, nothing to insert
   el.focus(); el.setSelectionRange(from,to);
   acMute=true;
   try{
@@ -133,9 +146,10 @@ function acPick(i){
   } finally { acMute=false; }
   if(it.more) acOpen(el);                                         // only a scope was inserted: go on with its names, if any
 }
-const acField=t=>t && t.dataset && t.dataset.ac && !t.disabled ? t : null;
+const acText=t=>t.tagName==='TEXTAREA' ? !t.classList.contains('schText') : t.tagName==='INPUT' && ['text','search','url',''].includes((t.getAttribute('type')||'').toLowerCase());
+const acField=t=>t && t.dataset && !t.disabled && !t.readOnly && (t.dataset.ac || acText(t)) ? t : null;      // every text field: {{$ works in all of them
 pbody.addEventListener('input',ev=>{ const t=acField(ev.target); if(t && !acMute) acOpen(t); });
-const acIdle=ev=>{ const t=acField(ev.target); if(!t || (ac && ac.el===t && ev.type==='focusin')) return; if(!t.value || t.dataset.ac==='tpl') acOpen(t); else if(ac) acClose(); };
+const acIdle=ev=>{ const t=acField(ev.target); if(!t || (ac && ac.el===t && ev.type==='focusin')) return; if(!t.value || t.dataset.ac==='tpl' || !t.dataset.ac) acOpen(t); else if(ac) acClose(); };
 pbody.addEventListener('focusin',acIdle);
 pbody.addEventListener('click',acIdle);
 pbody.addEventListener('focusout',()=>acClose());
