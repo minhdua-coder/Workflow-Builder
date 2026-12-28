@@ -762,8 +762,8 @@ function buildPanel(n){
       pbody.append(
         h('p',{class:'note',style:'margin:12px 0 0'},'Checks the conditions and sends the data it received, unchanged, to the true or the false output. The next node reads the same context as this node. The backend checks only this one branch, so the node always has two ways out.'),
         sec('Branch (true)',[issues, ifEditor(n),
-          h('small',{class:'note'},'property is the path of the value to test: context.<field>, global.<name>, input.<name> or nodes.<nodeId>.<field> (type for suggestions). The backend requires it to exist in the input of the node. value is exported as text.'),
-          h('small',{class:'note'},'Contains, IsEmpty and IsNotEmpty pass the backend validator, but its run-time ConditionEvaluator may only know the six comparisons — avoid them until the backend confirms.'),
+          h('small',{class:'note'},'property is the path of the value to test, as in every other path field: context.<field>, global.<name> (input.<name> is the same), or nodes.<nodeId>.<field>. Type for suggestions. value is exported as text; GreaterThan / LessThan compare as numbers.'),
+          h('small',{class:'note'},'A property that does not exist at run time does not stop the run: the condition is not met (IsEmpty is met). Contains: text contains value, or a list holds an item equal to value. IsEmpty: missing, null, "", [] or {}.'),
           h('small',{class:'note'},'When the branch does not run, a Merge after it gets "not taken" for it (null under its branch name). Spec: docs/node-if-else.md.')]));
       break; }
 

@@ -10,8 +10,8 @@
  * Export: SourceHandle "true" / "false"; routeEdgeKey / elseRouteEdgeKey = the EdgeId of the edge on that output.
  * meta.moreBranches = branches after the first found in imported JSON: kept as they are and exported again, Validate warns. */
 
-/** Operators: the backend names, with the symbols it also accepts. The last three pass the backend validator,
- *  but its runtime ConditionEvaluator may only know the six comparisons (not confirmed by the backend notes). */
+/** Operators: the backend names, with the symbols it also accepts. All nine are part of the standard (decided 28 Dec 2026):
+ *  the backend's run-time ConditionEvaluator has to know Contains, IsEmpty and IsNotEmpty too (docs/node-if-else.md). */
 const IF_OPS=[
   {op:'Equals', sym:'==', text:'Equals (==)'},
   {op:'NotEquals', sym:'!=', text:'NotEquals (!=)'},
@@ -19,9 +19,9 @@ const IF_OPS=[
   {op:'LessThan', sym:'<', text:'LessThan (<)'},
   {op:'GreaterThanOrEqual', sym:'>=', text:'GreaterThanOrEqual (>=)'},
   {op:'LessThanOrEqual', sym:'<=', text:'LessThanOrEqual (<=)'},
-  {op:'Contains', text:'Contains — not sure at run time', unsure:true},
-  {op:'IsEmpty', text:'IsEmpty — not sure at run time', unsure:true, noValue:true},
-  {op:'IsNotEmpty', text:'IsNotEmpty — not sure at run time', unsure:true, noValue:true},
+  {op:'Contains', text:'Contains'},
+  {op:'IsEmpty', text:'IsEmpty', noValue:true},
+  {op:'IsNotEmpty', text:'IsNotEmpty', noValue:true},
 ];
 const IF_LOGIC=['AND','Or'];      // the backend takes "Or" as OR and every other value as AND
 const ifOpInfo=op=>IF_OPS.find(o=>o.op===op);
@@ -81,7 +81,7 @@ function ifOutput(q,n,seen){
     note:`${src.length ? `the output of ${src.map(c=>`"${c.from.name}"`).join(' or ')}, passed on unchanged` : 'the context it received, unchanged'}`
       +(branch.length ? ` · branch: ${branch.join(' or ')}` : '')+(unknown ? ` · fields of "${unknown.name}" are not known` : '')};
 }
-const IF_SCOPE_RE=/^(?:\$\.)?(context|global|input|variables|nodes)\.[^.\s]/i;
+const IF_SCOPE_RE=/^(?:\$\.)?(context|global|input|nodes)\.[^.\s]/i;      // the scopes of every other path field (docs/data-scopes.md)
 /** Validate: [message] */
 function ifIssues(n){
   const out=[], b=n.meta.cases[0];
@@ -93,9 +93,9 @@ function ifIssues(n){
     if(!ifFilled(c)) return;
     const who=`condition ${i+1}`, p=String(c.property??'').trim(), info=ifOpInfo(c.operator);
     if(!p) out.push(`${who} has a value but no property`);
-    else if(!IF_SCOPE_RE.test(p)) out.push(`${who}: property "${p}" does not start with context., global., input., variables. or nodes.`);
+    else if(/^(?:\$\.)?variables\./i.test(p)) out.push(`${who}: property "${p}" uses variables., which the builder standard does not have — use global.<name> for a value kept with globalOutputs, or context.<field>`);
+    else if(!IF_SCOPE_RE.test(p) && !/^\$\.[A-Za-z_]/.test(p)) out.push(`${who}: property "${p}" does not start with context., global., input. or nodes.`);
     if(!info) out.push(`${who}: operator "${c.operator}" is not known to the backend — use Equals, NotEquals, GreaterThan, LessThan, GreaterThanOrEqual or LessThanOrEqual`);
-    else if(info.unsure) out.push(`${who}: ${c.operator} passes the backend validator, but its run-time ConditionEvaluator may only know the six comparisons — check with the backend before using it`);
     if(info && !info.noValue && String(c.value??'').trim()==='') out.push(`${who}: value is empty — the backend requires it (except for IsEmpty / IsNotEmpty)`);
   });
   if(!state.edges.some(e=>e.from===n.id && e.port===0)) out.push('the true output is not connected — routeEdgeKey would be empty, and the backend requires it');
