@@ -4,7 +4,7 @@
    the selected agent. Kept in this browser (localStorage, key BE_KEY): the base URL, which backend id belongs to which
    local workflow / agent, the trigger inputs and the last run id. Nothing else is stored and no key or token is sent. */
 const BE_KEY='wf-backend-v1';
-let be={baseUrl:'http://localhost:5100', initiatedBy:'workflow-builder', schemaVer:'1.0', wait:true, runId:'', wf:{}, ag:{}, inputs:{}};
+let be={baseUrl:'http://localhost:5100', initiatedBy:'workflow-builder', schemaVer:'1.0', trMode:'follow', runId:'', wf:{}, ag:{}, inputs:{}};
 try{ const o=JSON.parse(localStorage.getItem(BE_KEY)); if(o && typeof o==='object') be={...be, ...o, wf:o.wf||{}, ag:o.ag||{}, inputs:o.inputs||{}}; }catch(e){}
 const beSave=()=>{ try{ localStorage.setItem(BE_KEY,JSON.stringify(be)); }catch(e){} };
 const beBase=()=>String(be.baseUrl||'').trim().replace(/\/+$/,'');
@@ -56,6 +56,24 @@ function beIdOf(d,keys){
 }
 const ID_KEYS={wf:['workflowId','id','Id','WorkflowId'], ag:['agentId','id','Id','AgentId'], run:['runId','workflowRunId','RunId','WorkflowRunId','id','Id']};
 const bePretty=d=>d==null||d==='' ? '(empty answer)' : typeof d==='string' ? d : JSON.stringify(d,null,2);
+/* --- reading runs and their events: the one place for their shapes (not shown in the curl file, see docs/backend-api.md) --- */
+const beStatusOf=d=>{ if(!d || typeof d!=='object') return ''; for(const src of [d, d.data, d.result, d.run]) if(src && typeof src==='object'){ const v=src.status??src.Status??src.state??src.runStatus; if(v!=null) return String(v); } return ''; };
+const beTerminal=st=>/^(succeeded|success|completed|complete|done|finished|failed|failure|faulted|error|errored|cancel+ed|canceled|aborted|timed ?out|timeout|terminated|rejected)$/i.test(String(st||'').trim());
+const beFailed=st=>/fail|fault|error|cancel|abort|timeout|timed|terminat|reject/i.test(String(st||''));
+/** What one event says: node = its nodeId, done = that node finished (or was skipped), runEnd = the whole run ended */
+function beEventKind(ev){
+  let d=null; try{ d=JSON.parse(ev.data); }catch(e){}
+  const o=d && typeof d==='object' ? d : {};
+  const name=String(ev.event || o.type || o.eventType || o.event || o.kind || o.name || '').toLowerCase();
+  const node=o.nodeId ?? o.NodeId ?? o.node?.nodeId ?? o.node?.id ?? o.data?.nodeId ?? null;
+  const st=String(o.status ?? o.Status ?? o.state ?? o.data?.status ?? '').toLowerCase();
+  const end=/complet|succe|finish|done|ended|skip|fail|error|fault/.test(name) || beTerminal(st);
+  if(node!=null && !/^(run|workflow)/.test(name)) return {node:String(node), done:end && !/start|begin|running|progress/.test(name)};
+  if(/run|workflow/.test(name) && end) return {runEnd:true, status:o.status||o.Status||o.state||'', failed:/fail|error|fault|cancel/.test(name+' '+st)};
+  return {};
+}
+/** Nodes the run can finish: those Save draft sends (switched-off branches left out) */
+const beNodeCount=()=>{ try{ return buildDefinition().workflowDefinition.nodes.length; }catch(e){ return state.nodes.length; } };
 
 /* --- the request bodies: the one place where the app's format is mapped to the backend's --- */
 /** PUT /workflows/{id}: { workflowDefinition } as Export builds it, with {{$key}} filled in from the picked environment (the backend cannot fill them) */
@@ -156,21 +174,75 @@ function buildBeDialog(){
   E.inputs.addEventListener('change',()=>{ try{ be.inputs[lib.currentId]=JSON.parse(E.inputs.value||'{}'); beSave(); E.inputs.classList.remove('invalid'); }catch(e){ E.inputs.classList.add('invalid'); } });
   E.by=h('input',{type:'text',value:be.initiatedBy,spellcheck:'false'}); E.by.addEventListener('change',()=>{ be.initiatedBy=E.by.value.trim(); beSave(); });
   E.ver=h('input',{type:'text',value:be.schemaVer,spellcheck:'false'}); E.ver.addEventListener('change',()=>{ be.schemaVer=E.ver.value.trim(); beSave(); });
-  E.wait=h('input',{type:'checkbox',checked:be.wait!==false}); E.wait.addEventListener('change',()=>{ be.wait=E.wait.checked; beSave(); });
+  E.mode=h('select',{},h('option',{value:'follow'},'Show progress — wait=false, then follow the run events'),h('option',{value:'wait'},'Wait for the answer — wait=true (no progress, only seconds)'));
+  E.mode.value=be.trMode==='wait' ? 'wait' : 'follow'; E.mode.addEventListener('change',()=>{ be.trMode=E.mode.value; beSave(); });
   E.trOut=beOut();
   const bFill=h('button',{class:'btn',title:'One key per input field of the Start node'},'Fill from Start');
   bFill.onclick=()=>{ E.inputs.value=JSON.stringify(beInputsFromStart(),null,2); E.inputs.classList.remove('invalid'); };
   const bTrig=h('button',{class:'btn primary',title:'POST /workflows/{id}/trigger?wait=…'},'Trigger');
-  bTrig.onclick=()=>beRun(bTrig,E.trOut,async()=>{
-    const id=needId(); let inputs;
-    try{ inputs=JSON.parse(E.inputs.value.trim()||'{}'); }catch(e){ throw new Error('Inputs is not valid JSON: '+e.message); }
-    if(!inputs || typeof inputs!=='object' || Array.isArray(inputs)) throw new Error('Inputs must be a JSON object { … }');
+  /* While Trigger runs: seconds since the click and a red bar.
+     Show progress: wait=false, then the run's events say which nodes finished, and the bar fills left to right
+     (nodes finished / nodes in the workflow). Without readable node events the bar just moves (no %), and the page
+     asks GET /workflow-runs/{runId} every 2 s until the run ends. Wait for the answer: wait=true, moving bar + seconds. */
+  E.trFill=h('i'); E.trTime=h('span',{class:'betime'});
+  E.trBusy=h('div',{class:'bebusy'},h('div',{class:'betrack'},E.trFill),E.trTime); E.trBusy.hidden=true;
+  let trTimer=null, trStop=null, trT0=0, trTxt='';
+  const trTick=()=>{ E.trTime.textContent=`${trTxt}${trTxt?' · ':''}${((performance.now()-trT0)/1000).toFixed(1)} s`; };
+  const trSet=(txt,pct)=>{ trTxt=txt; E.trBusy.classList.toggle('on',pct==null); E.trBusy.classList.toggle('prog',pct!=null);
+    E.trFill.style.width=pct==null ? '' : Math.max(2,pct)+'%'; trTick(); };
+  const trStart=()=>{ trT0=performance.now(); E.trBusy.hidden=false; E.trBusy.className='bebusy'; clearInterval(trTimer); trSet('Starting',null); trTimer=setInterval(trTick,100); };
+  const trEnd=(good,txt)=>{ clearInterval(trTimer); trTimer=null; E.trBusy.className='bebusy prog '+(good?'done':'fail'); E.trFill.style.width='100%'; trTxt=txt||(good?'Finished':'Failed'); trTick(); };
+  const trBtn=stop=>{ bTrig.textContent=stop?'Stop':'Trigger'; };
+  const abortErr=()=>Object.assign(new Error('stopped'),{name:'AbortError'});
+  bTrig.onclick=async()=>{
+    if(trStop){ trStop(); return; }      // a second click while it runs = Stop watching (the run on the backend goes on)
+    let id, inputs;
+    try{
+      id=needId();
+      try{ inputs=JSON.parse(E.inputs.value.trim()||'{}'); }catch(e){ throw new Error('Inputs is not valid JSON: '+e.message); }
+      if(!inputs || typeof inputs!=='object' || Array.isArray(inputs)) throw new Error('Inputs must be a JSON object { … }');
+    }catch(e){ return beSay(E.trOut,'⚠ '+e.message,'err'); }
     be.inputs[lib.currentId]=inputs; beSave();
-    const d=await beCall('POST',`/workflows/${enc(id)}/trigger?wait=${E.wait.checked}`,{inputs, inputSchemaVersion:E.ver.value.trim()||'1.0', initiatedBy:E.by.value.trim()||'workflow-builder'});
-    const run=beIdOf(d,ID_KEYS.run);
-    if(run){ be.runId=run; beSave(); E.run.value=run; }
-    return (run ? `✓ Run ${run}\n` : '✓ Triggered (no run id found in the answer)\n')+bePretty(d);
-  });
+    const follow=E.mode.value!=='wait', ac=new AbortController(); let stopped=false;
+    trStop=()=>{ stopped=true; ac.abort(); beStopEvents(); };
+    trBtn(true); beSay(E.trOut,'',''); trStart();
+    const total=beNodeCount();
+    try{
+      const d=await beCall('POST',`/workflows/${enc(id)}/trigger?wait=${!follow}`,{inputs, inputSchemaVersion:E.ver.value.trim()||'1.0', initiatedBy:E.by.value.trim()||'workflow-builder'},{signal:ac.signal});
+      const run=beIdOf(d,ID_KEYS.run), st0=beStatusOf(d);
+      if(run){ be.runId=run; beSave(); E.run.value=run; }
+      if(!follow || beTerminal(st0)){
+        trEnd(!beFailed(st0), st0||'Finished');
+        return beSay(E.trOut,(run?`${beFailed(st0)?'⚠':'✓'} Run ${run}\n`:'✓ Triggered (no run id found in the answer)\n')+bePretty(d),beFailed(st0)?'err':'ok');
+      }
+      if(!run){ trEnd(false,'No run id'); return beSay(E.trOut,'⚠ Triggered, but the answer has no run id, so the progress cannot be followed.\n'+bePretty(d),'err'); }
+      beSay(E.trOut,`Run ${run} started.`,'');
+      /* follow the events */
+      const done=new Set(); let runEnd=null, counted=0;
+      const show=()=>{
+        if(!total || !counted) return trSet(counted?'Running':'Running · waiting for node events',null);
+        const pct=Math.min(99,Math.round(done.size/total*100)); trSet(`${done.size}/${total} nodes · ${pct}%`,pct);
+      };
+      show();
+      const how=await beWatchEvents(run, ev=>{ const k=beEventKind(ev); if(k.node && k.done){ counted++; done.add(k.node); } if(k.runEnd) runEnd=k; if(!runEnd) show(); });
+      if(stopped) throw abortErr();
+      /* the final state comes from the run itself; when the events did not show the end, ask every 2 s until it ends */
+      let fin=null;
+      for(let i=0;; i++){
+        try{ fin=await beCall('GET',`/workflow-runs/${enc(run)}`,undefined,{signal:ac.signal}); }
+        catch(e){ if(e.name==='AbortError' || !runEnd) throw e; fin=null; break; }      // the events already said it ended
+        if(beTerminal(beStatusOf(fin)) || runEnd) break;
+        if(i===0) trSet(how==='ended' && counted ? trTxt : 'Running · no progress from the events',how==='ended' && counted ? Math.min(99,Math.round(done.size/total*100)) : null);
+        await new Promise((r,j)=>{ const t=setTimeout(r,2000); ac.signal.addEventListener('abort',()=>{ clearTimeout(t); j(abortErr()); },{once:true}); });
+      }
+      const st=beTerminal(beStatusOf(fin)) ? beStatusOf(fin) : (runEnd?.status||beStatusOf(fin)||''), bad=beFailed(st)||!!runEnd?.failed;
+      trEnd(!bad, (st||'Finished')+(total&&counted?` · ${done.size}/${total} nodes`:''));
+      beSay(E.trOut,`${bad?'⚠':'✓'} Run ${run}${st?' · '+st:''}\n`+bePretty(fin),bad?'err':'ok');
+    }catch(e){
+      if(e.name==='AbortError'){ trEnd(false,'Stopped watching'); beSay(E.trOut,'Stopped watching. The run on the backend is not cancelled.',''); }
+      else { trEnd(false,'Failed'); beSay(E.trOut,'⚠ '+e.message,'err'); }
+    }finally{ trStop=null; trBtn(false); }
+  };
 
   /* run */
   E.run=h('input',{type:'text',spellcheck:'false',placeholder:'run id — filled in after Trigger',value:be.runId});
@@ -203,7 +275,8 @@ function buildBeDialog(){
         h('div',{class:'bebar'},bSave,bRev,bPub,h('span',{class:'sp'}),bBody,bUnlink), E.wfOut]),
       sec('Trigger',[lbl('inputs (JSON)',E.inputs),
         h('div',{class:'grid2'},lbl('initiatedBy',E.by),lbl('inputSchemaVersion',E.ver)),
-        h('div',{class:'bebar'},h('label',{class:'chk',title:'wait=true: the call returns when the run has finished'},E.wait,' Wait for the run to finish'),h('span',{class:'sp'}),bFill,bTrig), E.trOut]),
+        lbl('While it runs',E.mode),
+        h('div',{class:'bebar'},h('span',{class:'sp'}),bFill,bTrig), E.trBusy, E.trOut]),
       sec('Run',[row(lbl('Run id',E.run),bGet,E.evBtn), E.runOut, E.evList]),
       sec('Workflows on the backend',[h('div',{class:'bebar'},bList,h('small',{class:'note'},'Link one to the open workflow, or open it as a new workflow here.')), E.listOut, E.list],false),
       sec('Calls',[E.log],false))));
@@ -263,8 +336,8 @@ function beParseSse(buf,emit){
   }
   return rest;
 }
-async function beWatchEvents(runId){
-  if(!runId) return;
+async function beWatchEvents(runId,onEv){
+  if(!runId) return 'none';
   const E=beEls; E.evList.textContent=''; E.evList.hidden=true; beSay(E.runOut,'Waiting for events…','');
   beEvents=new AbortController(); E.evBtn.textContent='Stop';
   let n=0;
@@ -273,13 +346,14 @@ async function beWatchEvents(runId){
     const rd=res.body.getReader(), dec=new TextDecoder(); let buf='';
     for(;;){
       const {value,done}=await rd.read(); if(done) break;
-      buf=beParseSse(buf+dec.decode(value,{stream:true}),ev=>{ n++; beAddEvent(ev); });
+      buf=beParseSse(buf+dec.decode(value,{stream:true}),ev=>{ n++; beAddEvent(ev); if(onEv) onEv(ev); });
       beSay(E.runOut,`${n} event(s) · streaming…`,'');
     }
-    beParseSse(buf+'\n\n',ev=>{ n++; beAddEvent(ev); });
-    beSay(E.runOut,`✓ Stream ended · ${n} event(s)`,'ok');
+    beParseSse(buf+'\n\n',ev=>{ n++; beAddEvent(ev); if(onEv) onEv(ev); });
+    beSay(E.runOut,`✓ Stream ended · ${n} event(s)`,'ok'); return 'ended';
   }catch(e){
-    if(e.name==='AbortError') beSay(E.runOut,`Stopped · ${n} event(s)`,''); else beSay(E.runOut,'⚠ '+e.message,'err');
+    if(e.name==='AbortError'){ beSay(E.runOut,`Stopped · ${n} event(s)`,''); return 'aborted'; }
+    beSay(E.runOut,'⚠ '+e.message,'err'); return 'error';
   }finally{ beEvents=null; E.evBtn.textContent='Watch events'; }
 }
 

@@ -17,7 +17,7 @@ and request bodies below are what that file shows. **Unverified** marks what the
 | Update workflow | `PUT /workflows/{workflowId}` | `{ workflowDefinition }` | Save draft |
 | Review workflow | `POST /workflows/{workflowId}/review` | none | Review |
 | Publish workflow | `POST /workflows/{workflowId}/publish` | none | Publish |
-| Trigger workflow | `POST /workflows/{workflowId}/trigger?wait=true` | `{ inputs, inputSchemaVersion: "1.0", initiatedBy }` | Trigger (`wait` = the "Wait for the run to finish" box) |
+| Trigger workflow | `POST /workflows/{workflowId}/trigger?wait=true` (or `wait=false`, see below) | `{ inputs, inputSchemaVersion: "1.0", initiatedBy }` | Trigger |
 | Get run | `GET /workflow-runs/{runId}` | — | Get run |
 | Run events | `GET /workflow-runs/{runId}/events`, `Accept: text/event-stream` | — | Watch events |
 | List workflows | `GET /workflows` | — | Workflows on the backend → Refresh, and Connection → Test |
@@ -68,6 +68,35 @@ The curl file shows no answers, so the page reads them loosely (`beIdOf()`):
 
 The backend should confirm these shapes; the readers are in `js/backend.js` and easy to narrow later.
 
+### Trigger: seconds and the red bar
+
+While Trigger runs, a red bar and the seconds since the click show under the button. "While it runs" picks how:
+
+- **Show progress** (default): `trigger?wait=false`, then the page follows `GET /workflow-runs/{runId}/events`.
+  The bar fills left to right: nodes finished / nodes in the workflow (as Save draft sends it), for example
+  `2/4 nodes · 50% · 2.2 s`. It stops at 99% until the run ends, then shows the final status and time, for example
+  `Succeeded · 4/4 nodes · 3.1 s`. Each node counts once (a node inside a Loop does not count again), and nodes on a
+  branch that did not run are not counted, so the bar can jump to 100% at the end.
+  At the end the page reads `GET /workflow-runs/{runId}` once for the final status and result.
+  If the events cannot be read, or none of them names a node, the bar moves without a % ("no progress from the
+  events") and the page asks `GET /workflow-runs/{runId}` every 2 s until the status is final.
+- **Wait for the answer**: `trigger?wait=true` as in the curl file. The bar moves without a % and the seconds count
+  until the answer comes.
+
+A second click (the button reads Stop) stops watching. It does not cancel the run on the backend.
+
+**Unverified, read loosely** (`beEventKind()`, `beStatusOf()` in `js/backend.js`):
+
+- the `wait=false` answer has the run id (`runId` / `workflowRunId` / `id`); without it the progress cannot be followed;
+- an event names its node with `nodeId` (also `NodeId`, `node.nodeId`, `node.id`, `data.nodeId`);
+- an event's name is the SSE `event:` field, or `type` / `eventType` / `event` / `kind` / `name` in its data;
+- a node event counts as finished when its name has completed / succeeded / finished / done / ended / skipped /
+  failed / error, or its `status` is final; started / running / progress events do not count;
+- an event about the run or workflow (name starts with run / workflow, no nodeId) with one of those words ends the run;
+- final statuses: Succeeded, Completed, Done, Finished, Failed, Faulted, Error, Cancelled, Aborted, TimedOut,
+  Terminated, Rejected (any case). Failed / Faulted / Error / Cancelled / Aborted / TimedOut / Terminated / Rejected
+  count as not succeeded.
+
 ### Run events
 
 Read with `fetch` and the response stream (not `EventSource`), so the page sends `Accept: text/event-stream`
@@ -100,7 +129,7 @@ secure). Newer Chrome may ask once for permission to reach devices on the local 
 
 ## What the page keeps
 
-localStorage key `wf-backend-v1`: base URL, initiatedBy, inputSchemaVersion, the wait box, the last run id,
+localStorage key `wf-backend-v1`: base URL, initiatedBy, inputSchemaVersion, the "While it runs" choice, the last run id,
 the backend id of each local workflow and agent, and the trigger inputs of each workflow. No token or key.
 Unlink forgets a workflow's backend id; nothing is deleted on the backend. The page has no delete calls.
 
