@@ -147,13 +147,15 @@ function renderEdges(){
     else if(lab && off) lab={...lab, empty:false, off:true};      // a case of a Switch / Conditional Split that lies inside a disabled branch: grey too
     if(lab){   // Switch / Conditional Split: the case label + value are shown on the edge (click to open the panel and edit)
       const pt=labelAt(e,geo,vis,len);
-      const pill=svgEl('g',{class:'edge-pill'+(lab.empty?' empty':'')+(lab.off?' off':'')+(ed && ed.kind==='label' && ed.id===e.id && ed.moved?' dragging':''),'data-case-edge':e.id,transform:`translate(${pt.x},${pt.y})`});
-      const tip=svgEl('title'); tip.textContent='Click to edit this case · drag to move the label'+(e.lbl?' · double-click to put it back':'');
+      const pill=svgEl('g',{class:'edge-pill'+(lab.empty?' empty':'')+(lab.off?' off':'')+(ed && (ed.kind==='label' || ed.kind==='rot') && ed.id===e.id && ed.moved?' dragging':''),'data-case-edge':e.id,
+        transform:`translate(${pt.x},${pt.y})`+(e.lrot ? ` rotate(${e.lrot})` : '')});      // e.lrot = turned by hand (degrees, clockwise)
+      const tip=svgEl('title'); tip.textContent='Click to edit this case · drag to move the label'+(e.lbl||e.lrot?' · double-click to put it back':'');
       const tx=svgEl('text',{y:0}); tx.textContent=lab.text; pill.append(tip,tx);
       g.append(pill);
       const bb=tx.getBBox();
       const rc=svgEl('rect',{x:bb.x-6,y:bb.y-3,width:bb.width+12,height:bb.height+6,rx:(bb.height+6)/2});
       pill.insertBefore(rc,tx);
+      if(sel) handles.lbl={x:pt.x, y:pt.y, h:bb.height+6};      // where the rotate handle goes (drawHandles)
     }
   }
   drawHandles(); syncEdgeBar(); renderGroups();      // group frames follow their nodes
@@ -196,6 +198,23 @@ function labelDragMove(e,w){
   if(d<LBL_SNAP/state.view.k){ dx=0; dy=0; } else if(d>LBL_MAX){ dx*=LBL_MAX/d; dy*=LBL_MAX/d; }
   e.lbl={t:len ? +(L/len).toFixed(4) : .4, dx:Math.round(dx), dy:Math.round(dy)};
   renderEdges();
+}
+
+/** Turning the label (draw.io style): the round-arrow handle above the selected edge's label. Steps of 15°, Shift = any whole degree.
+ *  e.lrot in degrees, -179 – 180, clockwise as on screen; left out when 0. Display only (Appearance.Label.Rotation, docs/edge-appearance.md). */
+const LBL_ROT_STEP=15;
+const normDeg=a=>{ a=((a%360)+360)%360; return a>180 ? a-360 : a; };
+function labelRotMove(e,w,free){
+  const c=ed.c, a=Math.atan2(w.x-c.x, c.y-w.y)*180/Math.PI;      // 0 = handle straight above the label
+  let r=normDeg(free ? Math.round(a) : Math.round(a/LBL_ROT_STEP)*LBL_ROT_STEP);
+  if(r===-180) r=180;
+  if(r) e.lrot=r; else delete e.lrot;
+  renderEdges();
+}
+/** Where the rotate handle sits: above the label in its own (turned) frame, the same screen distance at any zoom. */
+function lblRotPos(e,l){
+  const r=(e.lrot||0)*Math.PI/180, d=l.h/2+18/state.view.k;
+  return {x:l.x+Math.sin(r)*d, y:l.y-Math.cos(r)*d};
 }
 
 /* ---------- Selected edge: handles + toolbar ---------- */
@@ -248,6 +267,8 @@ function drawHandles(){
     for(let i=0;i<stops.length-1;i++) if(!geo.pts.length || (stops[i+1]-stops[i])*k>=76){ const m=(stops[i]+stops[i+1])/2, q=vis.getPointAtLength(m); if(!lp || Math.hypot(q.x-lp.x,q.y-lp.y)>34) put('add',i,q,'Drag to bend the edge','M-3,0 H3 M0,-3 V3'); }
   }
   putEnds(geo,put);
+  if(handles.lbl) put('rot',0,lblRotPos(e,handles.lbl),`Drag to turn the label (steps of ${LBL_ROT_STEP}°, hold Shift for any angle)`+(e.lrot?` · now ${e.lrot}° · double-click to put it upright`:''),
+    'M2.6,-2.2 A3.4,3.4 0 1 0 3.4,0.6 M2.6,-2.2 L2.9,-4.6 M2.6,-2.2 L0.3,-2.4',13);
   dots.forEach((p,i)=>put('pt',i,p,'Drag to move this bend · double-click to remove it'));
   }
   edgeUi.append(...items);
@@ -285,14 +306,14 @@ function leaveStepped(e,shape){
     grp(...EDGE_COLORS.map(([n,c])=>{ const b=btn('color',c,n+' color','<i></i>','sw'); b.style.setProperty('--sw',c||'linear-gradient(135deg,#adb1b5 50%,#e00842 50%)'); return b; })),
     grp(btn('block','','Block from here for debugging: this edge and everything after it do not run, turn grey and are left out of the exported JSON','Block from here','act'),
         btn('off','','Disable this branch for debugging: it turns grey and is left out of the exported JSON','Disable branch','act')),
-    grp(btn('reset','','Put the path back to automatic','Reset path','act'), btn('lreset','','Put the label back in its usual place','Reset label','act'), btn('delete','','Delete this edge (Delete key)','Delete','act danger')));
+    grp(btn('reset','','Put the path back to automatic','Reset path','act'), btn('lreset','','Put the label back in its usual place, upright','Reset label','act'), btn('delete','','Delete this edge (Delete key)','Delete','act danger')));
   edgeBar.addEventListener('click',ev=>{
     const b=ev.target.closest('button'), e=selEdge(); if(!b || !e) return;
     const k=b.dataset.k, v=b.dataset.v;
     if(k==='delete') return removeEdge(e.id);
     if(k==='block'){ setEdgeBlocked(e,!e.blocked); return; }
     if(k==='off'){ const s=byId(e.from); setCaseOff(s,e.port,!caseFlag(s,e.port)); return; }
-    if(k==='lreset'){ delete e.lbl; renderEdges(); save(); return; }
+    if(k==='lreset'){ delete e.lbl; delete e.lrot; renderEdges(); save(); return; }
     if(k==='reset'){ if(!hasOwnPath(e)) delete e.lane; delete e.points; delete e.route; delete e.run; renderEdges(); save(); return; }
     if(k==='shape') return setEdgeStyle('shape', v===(isRet(e)?'step':'curved') ? undefined : v);
     setEdgeStyle(k, v==='' ? undefined : k==='width' ? Number(v) : v);
@@ -306,7 +327,7 @@ function syncEdgeBar(){
     if(k in cur) b.setAttribute('aria-pressed', cur[k]===b.dataset.v);
     if(k==='shape' && b.dataset.v==='straight') b.hidden=ret;                       // a straight return path would run through the nodes
     if(k==='reset') b.disabled = !hasOwnPath(e) && !e.lane;
-    if(k==='lreset') b.hidden = !e.lbl;
+    if(k==='lreset') b.hidden = !e.lbl && !e.lrot;
     if(k==='block'){      // any edge (js/branches.js)
       const on=!!e.blocked; b.textContent=on ? 'Unblock' : 'Block from here'; b.setAttribute('aria-pressed',on);
       b.title=on ? 'Blocked from here: this edge and everything after it are grey and left out of the exported JSON — click to run them again'
@@ -340,6 +361,14 @@ function edgeDragMove(ev){
       ed.gx=pg.x-ed.w0.x; ed.gy=pg.y-ed.w0.y;      // keep the spot where the label was grabbed under the pointer
     }
     labelDragMove(e,w); return;
+  }
+  if(ed.kind==='rot'){      // the rotate handle of the label
+    if(!ed.moved){
+      if(Math.hypot(ev.clientX-ed.sx,ev.clientY-ed.sy)<(ed.touch?6:3)) return;
+      if(!handles || handles.e!==e || !handles.lbl){ ed.kind='none'; return; }
+      ed.moved=true; ed.c={x:handles.lbl.x, y:handles.lbl.y};
+    }
+    labelRotMove(e,w,ev.shiftKey); return;
   }
   if(!ed.moved){
     if(Math.hypot(ev.clientX-ed.sx,ev.clientY-ed.sy)<(ed.touch?8:4)) return;      // a small hand tremor is still a click
@@ -376,9 +405,14 @@ function edgeDragEnd(ev,cancelled){
   if(cancelled || !e) return;
   if(g.pill){      // click a label on a Switch edge → open the Switch panel at the matching case · double-click a moved label → back to its usual place
     const now=performance.now(), key=g.id+'label';
-    if(e.lbl && lastTap && lastTap.key===key && now-lastTap.at<450){ lastTap=null; delete e.lbl; renderEdges(); save(); return; }
+    if((e.lbl || e.lrot) && lastTap && lastTap.key===key && now-lastTap.at<450){ lastTap=null; delete e.lbl; delete e.lrot; renderEdges(); save(); return; }
     lastTap={key,at:now};
     pendingFocus={id:e.from, idx:e.port}; select({kind:'node',id:e.from},'keep'); renderPanel(true); return;
+  }
+  if(g.kind==='rot'){      // double-click the rotate handle: upright again
+    const now=performance.now(), key=g.id+'rot';
+    if(e.lrot && lastTap && lastTap.key===key && now-lastTap.at<450){ lastTap=null; delete e.lrot; renderEdges(); save(); } else lastTap={key,at:now};
+    return;
   }
   if(g.kind==='pt' || g.kind==='run'){
     const now=performance.now(), key=g.id+g.kind+g.i;

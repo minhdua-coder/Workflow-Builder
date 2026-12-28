@@ -160,7 +160,11 @@ function appearanceOut(e){
     const g=edgeGeom(e,s,d), pts=g.lane ? [] : g.corners ? g.corners.slice(1,-1).map(([x,y])=>({x,y})) : g.ret ? (Number.isFinite(e.run) ? [g.runAt] : []) : g.pts;
     if(pts.length) o.Points=pts.map(p=>({X:Math.round(p.x), Y:Math.round(p.y)}));
   }
-  if(e.lbl){ const l={Position:e.lbl.t}; if(e.lbl.dx) l.OffsetX=e.lbl.dx; if(e.lbl.dy) l.OffsetY=e.lbl.dy; o.Label=l; }      // the case label was moved by hand
+  if(e.lbl || e.lrot){      // the case label was moved and / or turned by hand
+    const l=e.lbl ? {Position:e.lbl.t} : {};
+    if(e.lbl && e.lbl.dx) l.OffsetX=e.lbl.dx; if(e.lbl && e.lbl.dy) l.OffsetY=e.lbl.dy; if(e.lrot) l.Rotation=e.lrot;
+    o.Label=l;
+  }
   return Object.keys(o).length ? o : null;
 }
 /** Points that are exactly the corners of a stepped route (across, down, across, …) → its coordinates; null for any other list of points. */
@@ -186,6 +190,8 @@ function appearanceIn(e,ap,withPoints){
       let dx=Math.round(ox), dy=Math.round(oy); const d=Math.hypot(dx,dy); if(d>LBL_MAX){ dx=Math.round(dx*LBL_MAX/d); dy=Math.round(dy*LBL_MAX/d); }
       e.lbl={t:+t.toFixed(4), dx, dy};
     }
+    const r=num(lb.Rotation??lb.rotation);
+    if(Number.isFinite(r)){ let d=normDeg(Math.round(r)); if(d===-180) d=180; if(d) e.lrot=d; }      // degrees, clockwise
   }
   const pts=withPoints && Array.isArray(v('Points')) ? v('Points').map(p=>({x:num(p?.X??p?.x), y:num(p?.Y??p?.y)})).filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)).slice(0,50) : [];
   if(!pts.length) return;
