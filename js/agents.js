@@ -468,6 +468,7 @@ function renderAgEditor(){
         if(!confirm(`Delete agent "${agName(rec)}"?`+(refs?`\n\n${refs} workflow node(s) reference this GUID; they keep the GUID but it will no longer be defined here.`:''))) return;
         delete agents.items[rec.id]; agSelId=Object.keys(agents.items)[0]||null; saveAgents(); renderAgentsUI();
       }},'Delete')),
+    agBackendSec(rec),      // create / update / publish on the backend (js/backend.js)
     sec('Identifier — AgentId',[
       h('div',{class:'idrow'},idIn,h('button',{class:'btn',title:'Replace the GUID with a freshly generated one',onclick:()=>setId(genGuid())},'Generate')),
       idErr,

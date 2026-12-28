@@ -1,0 +1,349 @@
+/* ===================== Backend: call the agent and workflow API from the page (docs/backend-api.md) =====================
+   The Backend dialog (top bar) creates / saves / reviews / publishes / triggers the open workflow, shows runs and their
+   events, and lists the workflows on the backend. The Agents tab gets a Backend section to create, update and publish
+   the selected agent. Kept in this browser (localStorage, key BE_KEY): the base URL, which backend id belongs to which
+   local workflow / agent, the trigger inputs and the last run id. Nothing else is stored and no key or token is sent. */
+const BE_KEY='wf-backend-v1';
+let be={baseUrl:'http://localhost:5100', initiatedBy:'workflow-builder', schemaVer:'1.0', wait:true, runId:'', wf:{}, ag:{}, inputs:{}};
+try{ const o=JSON.parse(localStorage.getItem(BE_KEY)); if(o && typeof o==='object') be={...be, ...o, wf:o.wf||{}, ag:o.ag||{}, inputs:o.inputs||{}}; }catch(e){}
+const beSave=()=>{ try{ localStorage.setItem(BE_KEY,JSON.stringify(be)); }catch(e){} };
+const beBase=()=>String(be.baseUrl||'').trim().replace(/\/+$/,'');
+const beLog=[];      // the last calls, newest first (shown in the Calls section)
+const enc=encodeURIComponent;
+
+/** Why a call never got an answer: the backend is down, the address is wrong, or the browser blocked it (CORS) */
+function beNetMsg(){
+  const o=location.protocol==='file:' || location.origin==='null' ? 'pages opened from disk (Origin: null)' : location.origin;
+  return `Could not reach ${beBase()||'(no base URL)'}.\nCheck that the backend is running and the base URL is right. If it is running, the browser blocked the call: the backend has to allow CORS for ${o} (docs/backend-api.md).`;
+}
+/** A short reason from an error body: ASP.NET ProblemDetails (title, detail, errors), { message }, or the text itself */
+function beDetail(d){
+  if(d==null || d==='') return '';
+  if(typeof d==='string') return d.slice(0,400);
+  const errs=d.errors && typeof d.errors==='object' ? Object.entries(d.errors).map(([k,v])=>`${k}: ${[].concat(v).join(', ')}`).join('\n') : '';
+  return [d.title, d.detail, d.message||d.error, errs].filter(x=>x && typeof x==='string').join('\n') || JSON.stringify(d).slice(0,400);
+}
+/** One API call. JSON in and out. Throws an Error with a readable message. opts.stream: return the Response (for SSE) */
+async function beCall(method,path,body,opts={}){
+  if(!/^https?:\/\//i.test(beBase())) throw new Error('Set the backend base URL first (http://… or https://…)');
+  const url=beBase()+path, t0=performance.now();
+  const entry={method, url, body, at:Date.now(), accept:opts.accept||'application/json'};
+  beLog.unshift(entry); if(beLog.length>30) beLog.pop();
+  let res;
+  try{
+    res=await fetch(url,{method, signal:opts.signal,
+      headers:{Accept:entry.accept, ...(body!==undefined ? {'Content-Type':'application/json'} : {})},
+      body:body!==undefined ? JSON.stringify(body) : undefined});
+  }catch(e){
+    if(e.name==='AbortError') throw e;
+    entry.status=0; entry.error=beNetMsg(); beRenderLog(); throw new Error(entry.error);
+  }
+  entry.status=res.status; entry.ms=Math.round(performance.now()-t0);
+  if(opts.stream && res.ok){ entry.response='(event stream)'; beRenderLog(); return res; }
+  const text=await res.text(); let data=text;
+  try{ data=text ? JSON.parse(text) : null; }catch(e){}
+  entry.response=data; beRenderLog();
+  if(!res.ok){ const d=beDetail(data); entry.error=`${res.status} ${res.statusText}`; throw new Error(`${method} ${path} → ${res.status} ${res.statusText}`+(d?`\n${d}`:'')); }
+  return data;
+}
+/** The id in a create / trigger answer. The answer's shape is not known yet, so look in the usual places */
+function beIdOf(d,keys){
+  if(typeof d==='string' && /^[\w-]{8,}$/.test(d.trim())) return d.trim();
+  if(!d || typeof d!=='object') return '';
+  for(const src of [d, d.data, d.result, d.value, d.run, d.workflow, d.agent]) if(src && typeof src==='object')
+    for(const k of keys) if(src[k]!=null && String(src[k]).trim()) return String(src[k]).trim();
+  return '';
+}
+const ID_KEYS={wf:['workflowId','id','Id','WorkflowId'], ag:['agentId','id','Id','AgentId'], run:['runId','workflowRunId','RunId','WorkflowRunId','id','Id']};
+const bePretty=d=>d==null||d==='' ? '(empty answer)' : typeof d==='string' ? d : JSON.stringify(d,null,2);
+
+/* --- the request bodies: the one place where the app's format is mapped to the backend's --- */
+/** PUT /workflows/{id}: { workflowDefinition } as Export builds it, with {{$key}} filled in from the picked environment (the backend cannot fill them) */
+function beWorkflowBody(){
+  const data=buildDefinition(), r=resolveEnv(data.workflowDefinition,curEnv());
+  return {body:{workflowDefinition:r.value}, missing:[...r.missing]};
+}
+/** The agent's draft in the backend's camelCase shape (the Agents tab keeps PascalCase) */
+function beAgentDraft(rec){
+  const j=agentToJson(rec), m=j.Model, num=v=>v==null ? undefined : v;
+  const model={provider:m.Provider, key:m.Key};
+  if(num(m.Temperature)!==undefined) model.temperature=m.Temperature;
+  if(num(m.MaxTokens)!==undefined) model.maxTokens=m.MaxTokens;
+  return {
+    version:j.Version,
+    identity:{schemaName:j.Identity.SchemaName, displayName:j.Identity.DisplayName, description:j.Identity.Description, tags:j.Identity.Tags},
+    agentType:j.AgentType,
+    instructions:{systemPrompt:j.Instructions.SystemPrompt, responseStyle:j.Instructions.ResponseStyle, guardrails:j.Instructions.Guardrails},
+    ...(j.OutputSchema ? {outputSchema:j.OutputSchema} : {}),      // not in the sample curl: sent only when the agent has one
+    model,
+    channels:j.Channels, skills:j.Skills,
+    tools:j.Tools.map(t=>({toolRegistryId:t.ToolRegistryId, bindingMode:t.BindingMode, displayName:t.DisplayName})),
+    knowledge:j.Knowledge, connectedAgents:j.ConnectedAgents,
+    memory:{enabled:j.Memory.Enabled, retentionPolicy:j.Memory.RetentionPolicy},
+    harness:j.Harness,
+  };
+}
+const beAgentCreateBody=rec=>{ const d=beAgentDraft(rec); return {schemaName:d.identity.schemaName, displayName:d.identity.displayName, description:d.identity.description, draft:d}; };
+/** Trigger inputs to start with: the Start node's input fields with an empty value of their type */
+function beInputsFromStart(){
+  const st=state.nodes.find(n=>n.type==='start'); const f=(st && st.meta.inputSchema && st.meta.inputSchema.fields)||[];
+  const empty={string:'', number:0, integer:0, boolean:false, array:[], object:{}};
+  return Object.fromEntries(f.filter(x=>String(x.name||'').trim()).map(x=>[x.name, x.name in (be.inputs[lib.currentId]||{}) ? be.inputs[lib.currentId][x.name] : (empty[x.type] ?? '')]));
+}
+
+/* --- the Backend dialog --- */
+const beDlg=h('div',{id:'be',hidden:true});
+const beEls={};
+const beOut=(cls)=>{ const e=h('pre',{class:'beout'+(cls?' '+cls:'')}); e.hidden=true; return e; };
+const beSay=(el,text,kind)=>{ el.hidden=!text; el.textContent=text||''; el.className='beout'+(kind?' '+kind:''); };
+/** Run an action from a button: busy state, result or error in the given box */
+async function beRun(btn,out,fn){
+  if(btn) btn.disabled=true; beSay(out,'…','');
+  try{ const r=await fn(); if(r!==undefined) beSay(out,r,'ok'); }
+  catch(e){ if(e.name!=='AbortError') beSay(out,'⚠ '+e.message,'err'); }
+  finally{ if(btn) btn.disabled=false; }
+}
+const wfLink=()=>be.wf[lib.currentId]||null;
+function setWfLink(id){
+  id=String(id||'').trim();
+  if(id) be.wf[lib.currentId]={id, at:Date.now()}; else delete be.wf[lib.currentId];
+  beSave(); if(beEls.wfId) beEls.wfId.value=id;
+}
+
+function buildBeDialog(){
+  const E=beEls;
+  E.base=h('input',{type:'url',spellcheck:'false',placeholder:'http://localhost:5100',value:be.baseUrl});
+  E.base.addEventListener('change',()=>{ be.baseUrl=E.base.value.trim(); beSave(); });
+  E.conn=beOut();
+  const test=h('button',{class:'btn'},'Test');
+  test.onclick=()=>beRun(test,E.conn,async()=>{ const d=await beCall('GET','/workflows'); const n=beList(d).length; return `✓ Connected · ${n} workflow(s) on the backend`; });
+
+  /* this workflow */
+  E.wfName=h('b'); E.wfId=h('input',{type:'text',spellcheck:'false',placeholder:'not on the backend yet — Save draft creates it'});
+  E.wfId.addEventListener('change',()=>setWfLink(E.wfId.value));
+  E.schema=h('input',{type:'text',spellcheck:'false'}); E.disp=h('input',{type:'text',spellcheck:'false'});
+  E.wfOut=beOut();
+  const bSave=h('button',{class:'btn primary',title:'Not linked yet: POST /workflows, then PUT the definition. Linked: PUT /workflows/{id}'},'Save draft');
+  const bRev=h('button',{class:'btn',title:'POST /workflows/{id}/review'},'Review');
+  const bPub=h('button',{class:'btn',title:'POST /workflows/{id}/publish'},'Publish');
+  const bBody=h('button',{class:'btn',title:'See the JSON that Save draft sends'},'Show body');
+  const bUnlink=h('button',{class:'btn',title:'Forget the backend id of this workflow (nothing is deleted on the backend)'},'Unlink');
+  const needId=()=>{ const l=wfLink(); if(!l) throw new Error('This workflow is not on the backend yet. Click Save draft first, or paste its id.'); return l.id; };
+  bSave.onclick=()=>beRun(bSave,E.wfOut,async()=>{
+    let {body,missing}=beWorkflowBody(), lines=[];
+    let id=wfLink()?.id;
+    if(!id){
+      const schemaName=E.schema.value.trim()||fileSlug(), displayName=E.disp.value.trim()||curItem()?.name||schemaName;
+      const c=await beCall('POST','/workflows',{schemaName, displayName});
+      id=beIdOf(c,ID_KEYS.wf);
+      if(!id) throw new Error('Created, but the answer has no id I can read:\n'+bePretty(c).slice(0,600)+'\nPaste the id into "Backend id" and click Save draft again.');
+      setWfLink(id); lines.push(`✓ Created ${schemaName} · id ${id}`);
+    }
+    await beCall('PUT',`/workflows/${enc(id)}`,body);
+    const d=body.workflowDefinition, bad=allIssues().filter(i=>!nodeOff(i.n)).length;
+    lines.push(`✓ Draft saved · ${d.nodes.length} nodes, ${d.edges.length} edges`);
+    if(missing.length) lines.push(`⚠ Sent as text, not filled: ${missing.map(k=>`{{$${k}}}`).join(', ')}`);
+    if(bad) lines.push(`⚠ ${bad} validation problem(s) — click Validate to see them`);
+    return lines.join('\n');
+  });
+  bRev.onclick=()=>beRun(bRev,E.wfOut,async()=>{ const id=needId(); const d=await beCall('POST',`/workflows/${enc(id)}/review`); return '✓ Review: '+bePretty(d); });
+  bPub.onclick=()=>beRun(bPub,E.wfOut,async()=>{ const id=needId(); const d=await beCall('POST',`/workflows/${enc(id)}/publish`); return '✓ Published: '+bePretty(d); });
+  bBody.onclick=()=>{ try{ const {body}=beWorkflowBody(); const id=wfLink()?.id; showExp(`Body of PUT /workflows/${id||'{id}'}`,JSON.stringify(body,null,2),'Sent by Save draft. {{$…}} are filled in from the environment picked in the top bar.','workflow-draft'); }catch(e){ beSay(E.wfOut,'⚠ '+e.message,'err'); } };
+  bUnlink.onclick=()=>{ setWfLink(''); beSay(E.wfOut,'Unlinked. The workflow on the backend is still there.',''); };
+
+  /* trigger */
+  E.inputs=h('textarea',{spellcheck:'false',rows:6,placeholder:'{ "policynumber": "U800736558" }'});
+  E.inputs.addEventListener('change',()=>{ try{ be.inputs[lib.currentId]=JSON.parse(E.inputs.value||'{}'); beSave(); E.inputs.classList.remove('invalid'); }catch(e){ E.inputs.classList.add('invalid'); } });
+  E.by=h('input',{type:'text',value:be.initiatedBy,spellcheck:'false'}); E.by.addEventListener('change',()=>{ be.initiatedBy=E.by.value.trim(); beSave(); });
+  E.ver=h('input',{type:'text',value:be.schemaVer,spellcheck:'false'}); E.ver.addEventListener('change',()=>{ be.schemaVer=E.ver.value.trim(); beSave(); });
+  E.wait=h('input',{type:'checkbox',checked:be.wait!==false}); E.wait.addEventListener('change',()=>{ be.wait=E.wait.checked; beSave(); });
+  E.trOut=beOut();
+  const bFill=h('button',{class:'btn',title:'One key per input field of the Start node'},'Fill from Start');
+  bFill.onclick=()=>{ E.inputs.value=JSON.stringify(beInputsFromStart(),null,2); E.inputs.classList.remove('invalid'); };
+  const bTrig=h('button',{class:'btn primary',title:'POST /workflows/{id}/trigger?wait=…'},'Trigger');
+  bTrig.onclick=()=>beRun(bTrig,E.trOut,async()=>{
+    const id=needId(); let inputs;
+    try{ inputs=JSON.parse(E.inputs.value.trim()||'{}'); }catch(e){ throw new Error('Inputs is not valid JSON: '+e.message); }
+    if(!inputs || typeof inputs!=='object' || Array.isArray(inputs)) throw new Error('Inputs must be a JSON object { … }');
+    be.inputs[lib.currentId]=inputs; beSave();
+    const d=await beCall('POST',`/workflows/${enc(id)}/trigger?wait=${E.wait.checked}`,{inputs, inputSchemaVersion:E.ver.value.trim()||'1.0', initiatedBy:E.by.value.trim()||'workflow-builder'});
+    const run=beIdOf(d,ID_KEYS.run);
+    if(run){ be.runId=run; beSave(); E.run.value=run; }
+    return (run ? `✓ Run ${run}\n` : '✓ Triggered (no run id found in the answer)\n')+bePretty(d);
+  });
+
+  /* run */
+  E.run=h('input',{type:'text',spellcheck:'false',placeholder:'run id — filled in after Trigger',value:be.runId});
+  E.run.addEventListener('change',()=>{ be.runId=E.run.value.trim(); beSave(); });
+  E.runOut=beOut(); E.evList=h('div',{class:'beevents'}); E.evList.hidden=true;
+  const needRun=()=>{ const r=E.run.value.trim(); if(!r) throw new Error('Type a run id, or Trigger first'); be.runId=r; beSave(); return r; };
+  const bGet=h('button',{class:'btn',title:'GET /workflow-runs/{runId}'},'Get run');
+  bGet.onclick=()=>beRun(bGet,E.runOut,async()=>bePretty(await beCall('GET',`/workflow-runs/${enc(needRun())}`)));
+  E.evBtn=h('button',{class:'btn primary',title:'GET /workflow-runs/{runId}/events (text/event-stream)'},'Watch events');
+  E.evBtn.onclick=()=>beEvents ? beStopEvents() : beWatchEvents(needRunSafe());
+  const needRunSafe=()=>{ try{ return needRun(); }catch(e){ beSay(E.runOut,'⚠ '+e.message,'err'); return null; } };
+
+  /* list */
+  E.list=h('div',{class:'belist'}); E.listOut=beOut();
+  const bList=h('button',{class:'btn',title:'GET /workflows'},'Refresh');
+  bList.onclick=()=>beRun(bList,E.listOut,async()=>{ const d=await beCall('GET','/workflows'); beRenderList(d); return ''; });
+
+  /* calls */
+  E.log=h('div',{class:'belog'});
+
+  const row=(...k)=>h('div',{class:'berow'},...k);
+  beDlg.append(h('div',{id:'beCard',role:'dialog','aria-label':'Backend'},
+    h('div',{id:'beHead'},h('b',{},'Backend'),h('small',{},' — call the agent and workflow API'),h('button',{class:'btn',title:'Close (Esc)',onclick:closeBe},'×')),
+    h('div',{id:'beBody'},
+      sec('Connection',[row(lbl('Base URL',E.base),test), E.conn,
+        h('small',{class:'note'},'Kept in this browser only. The backend must allow CORS for this page, see docs/backend-api.md.')]),
+      sec('This workflow',[h('div',{class:'note'},'Open workflow: ',E.wfName),
+        lbl('Backend id',E.wfId,'Filled in when Save draft creates the workflow. Paste an id to work on a workflow that is already on the backend.'),
+        h('div',{class:'grid2'},lbl('schemaName (create only)',E.schema),lbl('displayName (create only)',E.disp)),
+        h('div',{class:'bebar'},bSave,bRev,bPub,h('span',{class:'sp'}),bBody,bUnlink), E.wfOut]),
+      sec('Trigger',[lbl('inputs (JSON)',E.inputs),
+        h('div',{class:'grid2'},lbl('initiatedBy',E.by),lbl('inputSchemaVersion',E.ver)),
+        h('div',{class:'bebar'},h('label',{class:'chk',title:'wait=true: the call returns when the run has finished'},E.wait,' Wait for the run to finish'),h('span',{class:'sp'}),bFill,bTrig), E.trOut]),
+      sec('Run',[row(lbl('Run id',E.run),bGet,E.evBtn), E.runOut, E.evList]),
+      sec('Workflows on the backend',[h('div',{class:'bebar'},bList,h('small',{class:'note'},'Link one to the open workflow, or open it as a new workflow here.')), E.listOut, E.list],false),
+      sec('Calls',[E.log],false))));
+  document.body.append(beDlg);
+}
+
+/** The workflows in a GET /workflows answer: an array, or one wrapped in items / data / value / workflows */
+function beList(d){
+  if(Array.isArray(d)) return d;
+  if(d && typeof d==='object') for(const k of ['items','data','value','workflows','results']) if(Array.isArray(d[k])) return d[k];
+  return [];
+}
+const beDefOf=w=>w && (w.workflowDefinition || w.draft?.workflowDefinition || w.definition || w.draftDefinition || (Array.isArray(w.nodes) ? w : null));
+function beRenderList(d){
+  const box=beEls.list, list=beList(d); box.textContent='';
+  if(!list.length){ box.append(h('div',{class:'note'},d && !Array.isArray(d) && typeof d==='object' && !beList(d).length ? 'No list found in the answer — see Calls.' : 'No workflows on the backend.')); return; }
+  const cur=wfLink()?.id;
+  for(const w of list){
+    const id=beIdOf(w,ID_KEYS.wf), name=w.displayName||w.DisplayName||w.name||w.schemaName||id||'(no name)';
+    const meta=[w.schemaName||w.SchemaName, w.status||w.Status||w.state, w.version!=null?`v${w.version}`:null].filter(Boolean).join(' · ');
+    const open=h('button',{class:'btn sm',title:'Load its definition onto a new workflow here'},'Open');
+    open.onclick=()=>beRun(open,beEls.listOut,async()=>{
+      let def=beDefOf(w);
+      if(!def){ const full=await beCall('GET',`/workflows/${enc(id)}`); def=beDefOf(full); }      // GET /workflows/{id}: not in the curl list (unverified)
+      if(!def) throw new Error('The backend did not send a workflowDefinition for this workflow.');
+      importFromObject({workflowDefinition:def}, name); setWfLink(id); beRefresh();
+      return `✓ Opened "${name}" as a new workflow, linked to ${id}`;
+    });
+    box.append(h('div',{class:'wfrow'+(id&&id===cur?' cur':'')},
+      h('div',{class:'wfinfo'},h('b',{},name),h('small',{},h('code',{},id||'no id'),meta?' · '+meta:'')),
+      h('div',{class:'wfact'},
+        h('button',{class:'btn sm',title:'Use this backend id for the open workflow (Save draft will overwrite it)',onclick:()=>{ if(!id) return; setWfLink(id); beRenderList(d); beSay(beEls.listOut,`✓ The open workflow is now linked to ${id}`,'ok'); }},'Link here'),
+        open)));
+  }
+}
+
+/* --- run events (server-sent events over fetch, so errors and headers stay visible) --- */
+let beEvents=null;      // AbortController of the running stream
+function beStopEvents(){ if(beEvents) beEvents.abort(); beEvents=null; if(beEls.evBtn) beEls.evBtn.textContent='Watch events'; }
+function beAddEvent(ev){
+  const box=beEls.evList; box.hidden=false;
+  let data=ev.data; try{ data=JSON.stringify(JSON.parse(ev.data),null,2); }catch(e){}
+  box.append(h('details',{class:'beev'},h('summary',{},h('b',{},ev.event||'message'),ev.id?h('code',{},' #'+ev.id):'',h('small',{},' '+new Date().toLocaleTimeString())),h('pre',{},data)));
+  box.scrollTop=box.scrollHeight;
+}
+/** Split an SSE text stream into events: blank line between events, "event:", "data:" (joined by newlines), "id:" */
+function beParseSse(buf,emit){
+  const parts=buf.split(/\r?\n\r?\n/); const rest=parts.pop();
+  for(const p of parts){
+    const ev={event:'',data:[],id:''};
+    for(const line of p.split(/\r?\n/)){
+      if(!line || line.startsWith(':')) continue;
+      const i=line.indexOf(':'), k=i<0?line:line.slice(0,i), v=i<0?'':line.slice(i+1).replace(/^ /,'');
+      if(k==='data') ev.data.push(v); else if(k==='event') ev.event=v; else if(k==='id') ev.id=v;
+    }
+    if(ev.data.length || ev.event) emit({...ev, data:ev.data.join('\n')});
+  }
+  return rest;
+}
+async function beWatchEvents(runId){
+  if(!runId) return;
+  const E=beEls; E.evList.textContent=''; E.evList.hidden=true; beSay(E.runOut,'Waiting for events…','');
+  beEvents=new AbortController(); E.evBtn.textContent='Stop';
+  let n=0;
+  try{
+    const res=await beCall('GET',`/workflow-runs/${enc(runId)}/events`,undefined,{accept:'text/event-stream', stream:true, signal:beEvents.signal});
+    const rd=res.body.getReader(), dec=new TextDecoder(); let buf='';
+    for(;;){
+      const {value,done}=await rd.read(); if(done) break;
+      buf=beParseSse(buf+dec.decode(value,{stream:true}),ev=>{ n++; beAddEvent(ev); });
+      beSay(E.runOut,`${n} event(s) · streaming…`,'');
+    }
+    beParseSse(buf+'\n\n',ev=>{ n++; beAddEvent(ev); });
+    beSay(E.runOut,`✓ Stream ended · ${n} event(s)`,'ok');
+  }catch(e){
+    if(e.name==='AbortError') beSay(E.runOut,`Stopped · ${n} event(s)`,''); else beSay(E.runOut,'⚠ '+e.message,'err');
+  }finally{ beEvents=null; E.evBtn.textContent='Watch events'; }
+}
+
+/* --- calls log --- */
+const beCurl=e=>[`curl --request ${e.method} \\`, `  --url '${e.url}'`+(e.accept!=='application/json'||e.body!==undefined?' \\':''),
+  ...(e.accept!=='application/json' ? [`  --header 'Accept: ${e.accept}'`+(e.body!==undefined?' \\':'')] : []),
+  ...(e.body!==undefined ? [`  --header 'Content-Type: application/json' \\`, `  --data '${JSON.stringify(e.body,null,2).replace(/'/g,"'\\''")}'`] : [])].join('\n');
+function beRenderLog(){
+  const box=beEls.log; if(!box) return; box.textContent='';
+  if(!beLog.length){ box.append(h('div',{class:'note'},'No calls yet.')); return; }
+  for(const e of beLog){
+    const st=e.status==null ? '…' : e.status===0 ? 'no answer' : e.status;
+    box.append(h('details',{class:'becall'+(e.status>=200&&e.status<300?' ok':e.status==null?'':' bad')},
+      h('summary',{},h('b',{},e.method),' ',h('code',{},e.url.replace(beBase(),'')||e.url),h('small',{},` · ${st}`+(e.ms!=null?` · ${e.ms} ms`:'')+` · ${new Date(e.at).toLocaleTimeString()}`)),
+      e.body!==undefined ? h('div',{},h('small',{class:'note'},'Request body'),h('pre',{},JSON.stringify(e.body,null,2))) : null,
+      e.response!==undefined ? h('div',{},h('small',{class:'note'},'Answer'),h('pre',{},bePretty(e.response))) : null,
+      e.error ? h('pre',{class:'beout err'},e.error) : null,
+      h('div',{class:'bebar'},h('button',{class:'btn sm',onclick:async ev=>{ if(await copyText(beCurl(e))) toast('✓ curl copied','ok'); }},'Copy as curl'))));
+  }
+}
+
+/** Fill the dialog with the open workflow's link and names */
+function beRefresh(){
+  const E=beEls, it=curItem(), l=wfLink();
+  E.wfName.textContent=it ? it.name : '—';
+  E.wfId.value=l ? l.id : '';
+  E.schema.value=fileSlug(); E.disp.value=it ? it.name : '';
+  E.schema.disabled=E.disp.disabled=!!l;
+  E.base.value=be.baseUrl; E.run.value=be.runId||'';
+  const saved=be.inputs[lib.currentId];
+  E.inputs.value=JSON.stringify(saved && typeof saved==='object' ? saved : beInputsFromStart(),null,2); E.inputs.classList.remove('invalid');
+  beRenderLog();
+}
+function openBe(){ if(!beEls.base) buildBeDialog(); beRefresh(); beDlg.hidden=false; }
+function closeBe(){ beDlg.hidden=true; }
+$('#btnBackend').onclick=openBe;
+window.addEventListener('keydown',ev=>{
+  if(beDlg.hidden || !$('#exp').hidden) return;      // the body preview (Export dialog) sits on top and closes first
+  if(ev.key==='Escape'){ ev.preventDefault(); closeBe(); }
+  ev.stopPropagation();      // no canvas shortcuts (Delete, Ctrl+Z …) while the dialog is open
+},true);
+
+/* --- Agents tab: Backend section of the selected agent --- */
+function agBackendSec(rec){
+  const link=be.ag[rec.id], id=h('input',{type:'text',spellcheck:'false',value:link?link.id:'',placeholder:'not on the backend yet — Create makes it'});
+  const out=beOut();
+  const setLink=v=>{ v=String(v||'').trim(); if(v) be.ag[rec.id]={id:v, at:Date.now()}; else delete be.ag[rec.id]; beSave(); id.value=v; };
+  id.addEventListener('change',()=>setLink(id.value));
+  const need=()=>{ const v=id.value.trim(); if(!v) throw new Error('This agent is not on the backend yet. Click Create first, or paste its backend id.'); return v; };
+  const bCreate=h('button',{class:'btn primary',title:'POST /agents'},'Create on backend');
+  const bUpd=h('button',{class:'btn',title:'PUT /agents/{id}/draft'},'Update draft');
+  const bPub=h('button',{class:'btn',title:'POST /agents/{id}/publish'},'Publish');
+  const bBody=h('button',{class:'btn',title:'See the JSON that Create / Update draft send'},'Show body');
+  bCreate.onclick=()=>beRun(bCreate,out,async()=>{
+    if(id.value.trim() && !confirm(`This agent is already linked to ${id.value.trim()}.\nCreate another agent on the backend?`)) return;
+    const d=await beCall('POST','/agents',beAgentCreateBody(rec)), nid=beIdOf(d,ID_KEYS.ag);
+    if(nid) setLink(nid);
+    return nid ? `✓ Created · backend id ${nid}` : '✓ Created, but the answer has no id I can read — paste it above:\n'+bePretty(d).slice(0,600);
+  });
+  bUpd.onclick=()=>beRun(bUpd,out,async()=>{ const v=need(); await beCall('PUT',`/agents/${enc(v)}/draft`,{draft:beAgentDraft(rec)}); return '✓ Draft updated'; });
+  bPub.onclick=()=>beRun(bPub,out,async()=>{ const v=need(); const d=await beCall('POST',`/agents/${enc(v)}/publish`); return '✓ Published'+(d?': '+bePretty(d):''); });
+  bBody.onclick=()=>showExp(`Body of POST /agents — ${agName(rec)}`,JSON.stringify(beAgentCreateBody(rec),null,2),'Update draft sends only { "draft": … }.','agent-backend');
+  return sec('Backend',[
+    h('small',{class:'note'},'Base URL: ',h('code',{},beBase()||'—'),' — change it in Backend (top bar).'),
+    lbl('Backend id',id,'The id the backend gave this agent. It is not the AgentId GUID above.'),
+    h('div',{class:'bebar'},bCreate,bUpd,bPub,h('span',{class:'sp'}),bBody), out],!!link);
+}

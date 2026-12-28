@@ -594,3 +594,39 @@ body.tab-envs .wf-only{display:none !important}
 .envpop-list{font:11.5px ui-monospace,Consolas,monospace; color:var(--text); word-break:break-all}
 .envpop-bar{display:flex; justify-content:flex-end; gap:6px}
 .envpop-note{color:#9a6200; font-size:11px}
+
+/* ---------- Backend dialog (js/backend.js, docs/backend-api.md) ---------- */
+#be{position:fixed; inset:0; z-index:90; background:rgba(20,25,45,.45); display:grid; place-items:center; padding:16px}      /* under #exp: Show body opens on top */
+#be[hidden]{display:none}
+#beCard{--c:var(--accent); width:min(820px,100%); max-height:92vh; background:var(--panel); border-radius:16px; display:flex; flex-direction:column;
+  box-shadow:0 30px 80px -20px rgba(0,0,0,.5); overflow:hidden}
+#beHead{display:flex; align-items:center; gap:4px; padding:14px 16px; border-bottom:1px solid var(--line)}
+#beHead b{font-size:15px} #beHead small{color:var(--muted)}
+#beHead .btn{margin-left:auto; padding:2px 10px; font-size:18px; line-height:1.2}
+#beBody{overflow:auto; padding:4px 18px 18px}
+#beBody input:not([type=checkbox]), #beBody textarea{width:100%; font:inherit; font-size:13px; padding:7px 10px; border:1px solid var(--line); border-radius:9px; background:#fff; color:var(--text);
+  user-select:text; -webkit-user-select:text; box-sizing:border-box}
+#beBody input:focus, #beBody textarea:focus{outline:2px solid color-mix(in srgb, var(--c) 30%, transparent); border-color:var(--c)}
+#beBody input:disabled{background:#f4f5f8; color:var(--muted)}
+#beBody textarea{font-family:ui-monospace,Consolas,monospace; font-size:12px; resize:vertical; min-height:80px}
+#beBody textarea.invalid{border-color:var(--bad)}
+#beBody details{border-bottom:1px solid var(--line); padding:10px 0}
+#beBody summary{cursor:pointer; font-weight:600; font-size:13px; padding:4px 0; list-style:none; display:flex; align-items:center; gap:6px}
+#beBody summary::-webkit-details-marker{display:none}
+#beBody summary::before{content:"▸"; color:var(--muted); font-size:11px; transition:transform .15s}
+#beBody details[open] > summary::before{transform:rotate(90deg)}
+#beBody details details{border:0; padding:4px 0}
+#beBody details details > summary{font-weight:400; font-size:12px}
+.berow{display:flex; align-items:flex-end; gap:8px} .berow .fld{flex:1; min-width:0} .berow > .btn{margin-bottom:8px}
+.bebar{display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:8px 0} .bebar .sp{flex:1}
+.bebar .chk{display:flex; align-items:center; gap:6px; font-size:13px; cursor:pointer}
+.beout{margin:6px 0 0; padding:8px 10px; border-radius:9px; background:#f4f5f8; font:12px/1.5 ui-monospace,Consolas,monospace; white-space:pre-wrap; word-break:break-word;
+  max-height:260px; overflow:auto; user-select:text; -webkit-user-select:text}
+.beout.ok{background:#effaf3; color:#14532d} .beout.err{background:#fff5f5; color:#b30635}
+.beevents{max-height:320px; overflow:auto; margin-top:8px; border:1px solid var(--line); border-radius:10px; padding:4px 10px; background:#fff}
+.beev summary code{color:var(--muted)} .beev summary small, .becall summary small{color:var(--muted)}
+.beev pre, .becall pre{margin:4px 0; padding:8px; background:#f4f5f8; border-radius:8px; font:11.5px/1.45 ui-monospace,Consolas,monospace; white-space:pre-wrap; word-break:break-word; max-height:240px; overflow:auto; user-select:text; -webkit-user-select:text}
+.becall.ok > summary b{color:#14532d} .becall.bad > summary b{color:#b30635}
+.belist .wfrow{margin-top:6px}
+#agEditor .bebar{margin:8px 0}
+@media (max-width:600px){ .berow{flex-wrap:wrap} .berow .fld{flex-basis:100%} }

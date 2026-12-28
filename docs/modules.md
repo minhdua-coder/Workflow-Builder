@@ -41,6 +41,7 @@ docs/               specs for the backend and notes on behaviour
 | `library.js` | The Workflows dialog: create, open, rename, duplicate, delete |
 | `agents.js` | The Agents tab, agent JSON, and keeping Agent nodes in step with their agent; `setTab` switches between the three tabs |
 | `environments.js` | The Environments tab (variables kept in localStorage), the environment picker in the top bar (`state.envId`), filling in `{{$key}}` on export (`resolveEnv`) and its Validate checks (`envIssues`) (docs/environments.md) |
+| `backend.js` | The Backend dialog and the Backend section of an agent: calls to the agent and workflow API (create, save draft, review, publish, trigger, runs, run events, list), the request bodies, the calls log (docs/backend-api.md) |
 | `history.js` | Undo and redo: the Undo / Redo buttons, snapshots taken after each save (docs/undo.md) |
 | `main.js` | `boot()` and `window.__wf` (handles for debugging and tests) |
 
