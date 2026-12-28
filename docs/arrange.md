@@ -34,6 +34,7 @@ What the button arranges depends on what is selected. Its label says which:
 * Inside the part, the rules above apply (case order, lanes, Loop boxes, End last). Nodes of the part with no edge to another node of the part go in a row under it.
 * Edges between the part and the rest are drawn as a direct curve (their old lane belonged to the old places). Bends made by hand on edges of the part follow the rule above; other edges are not touched.
 * The part may now be bigger than before and lie on top of nodes outside it. Nothing outside is moved to make room: a message names the nodes that now overlap, so they can be moved by hand, or Undo puts everything back.
+* **The view stays.** Arranging a part does not zoom or jump to fit the whole workflow (Arrange of the whole workflow still does). The zoom never changes; the canvas only pans when part of the arranged nodes would be outside it, and then by the least needed to bring them in (for a part bigger than the canvas: its left or top edge).
 * One Arrange is one undo step. A selected node with nothing after it (an End, for instance): nothing moves and a message says so.
 * An imported workflow without positions is always arranged whole.
 

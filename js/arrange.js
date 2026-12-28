@@ -245,8 +245,19 @@ async function autoLayout(whole){
   els.forEach(el=>el.classList.add('animating')); $('#groups').classList.add('animating');      // group frames glide along with their nodes
   state.nodes.forEach(placeNode);
   // redraw edges while the nodes move
-  const t0=performance.now(); (function tick(){ if(state!==st) return; renderEdges(); if(performance.now()-t0<520) requestAnimationFrame(tick); else { els.forEach(el=>el.classList.remove('animating')); $('#groups').classList.remove('animating'); fit(); } })();
+  const t0=performance.now(); (function tick(){ if(state!==st) return; renderEdges(); if(performance.now()-t0<520) requestAnimationFrame(tick); else { els.forEach(el=>el.classList.remove('animating')); $('#groups').classList.remove('animating'); scope ? showPart(scope.ids) : fit(); } })();
   save();
+}
+/** After arranging a part: keep the zoom and, where the part is already in view, the view too, so the change can be seen in place.
+ *  Only when part of it lies outside the canvas, pan the least needed to bring it in (a part wider or taller than the canvas: its left / top edge). */
+function showPart(ids){
+  const ns=state.nodes.filter(n=>ids.has(n.id)); if(!ns.length) return;
+  const {k,x,y}=state.view, r=canvas.getBoundingClientRect(), pad=40;
+  const x0=Math.min(...ns.map(n=>n.x))*k+x, x1=Math.max(...ns.map(n=>n.x+widthOf(n)))*k+x;
+  const y0=Math.min(...ns.map(n=>n.y))*k+y, y1=Math.max(...ns.map(n=>n.y+sizeOf(n).h+LABEL_ROOM))*k+y;
+  const move=(a,b,size)=>b-a>size-2*pad ? (a<pad || a>size-pad ? pad-a : 0) : a<pad ? pad-a : b>size-pad ? size-pad-b : 0;
+  const dx=move(x0,x1,r.width), dy=move(y0,y1,r.height); if(!dx && !dy) return;
+  state.view={k,x:x+dx,y:y+dy}; applyView(); save(true);
 }
 
 function validate(){
