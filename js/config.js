@@ -63,7 +63,20 @@ function moveCase(n,i,j){
 /* Merge: the mirror image. meta.inputs[i] = {alias} ↔ the edge that ends at input dot i (e.inPort = i, TargetHandle input-i).
  * The edge says where a branch comes from, so two outputs of one Conditional Split can go straight into the same Merge. */
 const hasInputs = n => !!n && n.type==='merge';
-const inputSlots = n => [...n.meta.inputs.keys(), n.meta.inputs.length];      // one dot per branch + 1 empty dot
+/** Input dots, top to bottom: one per branch + 1 empty dot. Connected dots are ordered by how high their source node stands, so edges arrive
+ *  in the order their sources lie and do not cross; several edges from one Switch / Conditional Split / If-Else keep that node's case order.
+ *  Only the place of a dot on screen changes: branch i keeps inputs[i] and TargetHandle input-i, so the JSON stays the same.
+ *  Branches without an edge and the empty dot follow in branch order. */
+function inputSlots(n){
+  const all=[...n.meta.inputs.keys(), n.meta.inputs.length], key=new Map();
+  for(const i of all){
+    const e=inEdge(n,i), s=e && byId(e.from); if(!e) continue;
+    const y=!s ? Infinity : hasCases(s) ? s.y+sizeOf(s).h/2 : portPos(s, inBody(s,n) ? 'loop' : 'out', undefined, true).y;      // a case node by its middle: its dot order depends on this node (no loop between the two)
+    key.set(i,[y, !s ? 0 : s.id, e.port==='default' ? 1e6 : Number.isInteger(e.port) ? e.port : 0]);
+  }
+  const used=all.filter(i=>key.has(i)).sort((a,b)=>{ const p=key.get(a), q=key.get(b); return (p[0]-q[0]) || (p[1]<q[1]?-1:p[1]>q[1]?1:0) || (p[2]-q[2]) || a-b; });
+  return [...used, ...all.filter(i=>!key.has(i))];
+}
 const inEdge = (n,i) => state.edges.find(e=>e.to===n.id && e.inPort===i);
 const nextInput = n => { let i=0; while(inEdge(n,i)) i++; return i; };         // a named branch that lost its edge is used again first
 /** Name proposed for a branch: the case label when the edge comes straight from a Switch / Conditional Split, otherwise the name of its last node ("Đọc OCR" → docOCR). */
@@ -103,7 +116,9 @@ function moveInput(n,i,j){
   state.edges.forEach(e=>{ if(e.to===n.id) e.inPort = e.inPort===i ? j : e.inPort===j ? i : e.inPort; });
   renderEdges(); save();
 }
-const dotsOf = n => hasCases(n) ? switchSlots(n).length : hasInputs(n) ? inputSlots(n).length : 0;
+/** Number of output dots of a Switch / Conditional Split / If-Else, without ordering them (sizeOf must not depend on where other nodes stand). */
+const caseDots = n => isIf(n) ? 2 : new Set([...state.edges.filter(e=>e.from===n.id && Number.isInteger(e.port)).map(e=>e.port), ...(n.type==='split' ? n.meta.cases.keys() : [])]).size+2;
+const dotsOf = n => hasCases(n) ? caseDots(n) : hasInputs(n) ? n.meta.inputs.length+1 : 0;
 const sizeOf = n => ({w:NODE_W, h: Math.max(NODE_H, dotsOf(n)*PORT_STEP+(dotsOf(n)?20:0))});
 const widthOf = n => sizeOf(n).w;
 const STORE = 'workflow-builder-v1';          // legacy key (single workflow) — only used to migrate data into the library

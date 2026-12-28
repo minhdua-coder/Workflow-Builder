@@ -49,12 +49,12 @@ function syncInputs(n){
   const el=els.get(n.id); if(!el) return;
   const sl=inputSlots(n), nameOf=i=>n.meta.inputs[i] ? n.meta.inputs[i].alias.trim() : null;
   const offIn=i=>!nodeOff(n) && edgeOff(inEdge(n,i));      // the branch into input i is disabled (js/branches.js)
-  const sig=JSON.stringify(sl.map(i=>[!!inEdge(n,i),nameOf(i),offIn(i)]));
+  const sig=JSON.stringify(sl.map(i=>[i,!!inEdge(n,i),nameOf(i),offIn(i)]));
   if(el._sig===sig) return; el._sig=sig;
   el.querySelectorAll('.port.in,.plabel').forEach(x=>x.remove());
   const hgt=sizeOf(n).h; el.style.height=hgt+'px';
-  sl.forEach(i=>{
-    const used=!!inEdge(n,i), nm=nameOf(i), top=hgt/2+(i-(sl.length-1)/2)*PORT_STEP;
+  sl.forEach((i,at)=>{
+    const used=!!inEdge(n,i), nm=nameOf(i), top=hgt/2+(at-(sl.length-1)/2)*PORT_STEP;
     el.append(h('div',{class:'port in '+(used?'used':'free')+(offIn(i)?' off':''),'data-side':'in','data-port':i,style:`top:${top}px`,
       title:nm==null ? 'Connect a node here to add a branch' : `Branch ${i+1}${nm?` "${nm}"`:''} — ${used?'connected':'not connected, drag from this dot to connect a node'}`}));
     if(nm!=null) el.append(h('div',{class:'plabel pl-in'+(nm&&used?'':' empty')+(offIn(i)?' off':''),style:`top:${top-14}px`},nm||'⚠ no name'));
