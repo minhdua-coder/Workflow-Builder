@@ -162,6 +162,45 @@ function outputSchemaSec(n){
   draw();
   return sec('outputSchema — returned result (optional)',[h('label',{class:'chk'},i,'Include outputSchema'),box]);
 }
+/** Agent result cache (docs/node-agent-cache.md): on / off, and how long the backend keeps a result. Off = no cache key in the JSON. */
+function cacheSec(n){
+  const m=n.meta; if(!m.cache) m.cache=newCache();
+  const c=m.cache, box=h('div'), issues=h('div');
+  const showIssues=()=>{ issues.textContent=''; const l=cacheIssues(n); if(l.length) issues.append(h('div',{class:'note err'},'⚠ '+l.join('\n'))); };
+  const draw=()=>{
+    box.textContent='';
+    if(!c.enabled){
+      box.append(h('small',{class:'note'},'Off — every run calls the model. The cache key is left out of the JSON.'));
+      return;
+    }
+    const known=CACHE_TTL_PRESETS.some(([v])=>v===c.ttlSeconds || (v!==null && Number(c.ttlSeconds)===v && String(c.ttlSeconds).trim()!==''));
+    const pick=h('select',{id:'cacheTtl'}, CACHE_TTL_PRESETS.map(([v,t])=>h('option',{value:v===null?'none':String(v)},t)), h('option',{value:'custom'},'Custom (seconds)…'));
+    pick.value = c.ttlSeconds===null ? 'none' : known ? String(Number(c.ttlSeconds)) : 'custom';
+    const secs=h('input',{type:'number',id:'cacheTtlSecs',min:1,step:1,placeholder:'seconds',value:c.ttlSeconds===null?'':c.ttlSeconds});
+    const row=h('div',{style:'display:grid;gap:8px'},pick,secs);
+    const custom=on=>{ secs.hidden=!on; row.style.gridTemplateColumns=on?'1fr 110px':'1fr'; };
+    custom(pick.value==='custom');
+    pick.addEventListener('change',()=>{
+      if(pick.value==='none') c.ttlSeconds=null;
+      else if(pick.value==='custom'){ custom(true); if(c.ttlSeconds===null) c.ttlSeconds=CACHE_TTL_DEFAULT; secs.value=c.ttlSeconds; secs.focus(); }
+      else c.ttlSeconds=Number(pick.value);
+      custom(pick.value==='custom'); if(pick.value!=='custom') secs.value = c.ttlSeconds===null ? '' : c.ttlSeconds;
+      showIssues(); commit();
+    });
+    secs.addEventListener('input',()=>{ c.ttlSeconds = secs.value==='' ? '' : Number(secs.value); showIssues(); commit(); });
+    box.append(
+      h('label',{class:'fld'},h('span',{},'Keep a result for (ttlSeconds)'),row),
+      issues,
+      h('small',{class:'note'},'Before calling the model the backend builds a key from the agent and its version, the model settings, the prompt values after {{ }} and node references are filled in, the files (by content) and the outputSchema. '
+        +'Same key and not expired → the saved result is returned and the model is not called. Change any of these and the agent runs again. Errors and results that fail the outputSchema are never saved. '
+        +'To force a fresh call for one run, tick "Bypass cache" in Backend → Trigger.'));
+    showIssues();
+  };
+  const i=h('input',{type:'checkbox',id:'cacheOn',checked:!!c.enabled});
+  i.addEventListener('change',()=>{ c.enabled=i.checked; if(c.enabled && String(c.ttlSeconds).trim()==='') c.ttlSeconds=CACHE_TTL_DEFAULT; draw(); commit(); });
+  draw();
+  return sec('Cache — reuse the result when the input is unchanged',[h('label',{class:'chk'},i,'Use cached result'),box]);
+}
 function agIdInput(n){
   const i=tin(n.meta,'agentId',{ph:'Agent GUID'});
   i.addEventListener('change',()=>{      // after typing: refresh the picker / note, and take the agent's output schema when it has one
@@ -199,6 +238,7 @@ function applyNodeJson(n,text){
     if(n.meta.outputSchemaEmpty){ meta.outputSchemaEmpty=true; meta.outputSchemaKept=n.meta.outputSchemaKept; } }
   else if(n.type==='agent' && meta.outputSchemaEmpty && n.meta.outputSchemaEmpty && n.meta.outputSchemaKept)      // still empty: the schema put aside stays, with the schemaId / version from the JSON
     meta.outputSchemaKept={...n.meta.outputSchemaKept, schemaId:meta.outputSchema.schemaId, version:meta.outputSchema.version, description:meta.outputSchema.description};
+  if(n.type==='agent' && !meta.cache.enabled && n.meta.cache) meta.cache.ttlSeconds=n.meta.cache.ttlSeconds;      // cache key removed = off; keep the chosen time for when it is switched on again
   const otherAgent=n.type==='agent' && lc(meta.agentId)!==lc(n.meta.agentId);
   if(hasCases(n)){      // a switched-off case is not part of the JSON: keep it off (by position) when the node JSON is applied
     meta.cases.forEach((c,i)=>{ if(n.meta.cases[i]?.off) c.off=true; });
@@ -601,6 +641,7 @@ function buildPanel(n){
         sec('filePaths — files the agent looks at',[listEditor(m.filePaths,[{key:'alias',ph:'document'},{key:'path',ph:'context.fileUrl',ac:'path'}],newPathRow,'Add file'),
           h('small',{class:'note'},'Optional. alias → path to a file link, or to a list of links (image or PDF). The backend downloads the file and attaches it for the model; the prompt refers to it by its alias. With no entries the key is left out of the JSON.')]),
         outputSchemaSec(n),
+        cacheSec(n),
         h('datalist',{id:'bindingModes'},h('option',{value:'reference'})));
       break;
 

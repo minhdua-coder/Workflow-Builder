@@ -30,19 +30,19 @@ docs/               specs for the backend and notes on behaviour
 | `toolbar.js` | The component list, grouped by function (`PALETTE_GROUPS` in config.js, icons only with the name in a tooltip on hover or long-press, folded groups kept in localStorage; UI only, not in the JSON), drag or click to add, and Fit |
 | `groups.js` | Groups: named frames around nodes (display only), picking several nodes (selection box, Shift+click; docs/selection.md), Group / Ungroup, `Groups` in the JSON (docs/groups.md) |
 | `arrange.js` | Arrange with ELK (`planLayout`, `runElk`, `setLanes`), Arrange of a part (`arrangeScope`, `downstream`), Validate, Reset, the Export and Import dialogs |
-| `node-meta.js` | Node metadata: defaults, conditions, cases, aliases, mappings, schemas, the File node's operations (docs/node-file.md), the Aggregate checks (docs/node-aggregate.md), the Join checks (docs/node-join.md), and the checks Validate runs on them |
+| `node-meta.js` | Node metadata: defaults, conditions, cases, aliases, mappings, schemas, the File node's operations (docs/node-file.md), the Aggregate checks (docs/node-aggregate.md), the Join checks (docs/node-join.md), the Agent result cache settings (`cacheIn`, `cacheOut`, `cacheIssues`, docs/node-agent-cache.md), and the checks Validate runs on them |
 | `node-ifelse.js` | The If/Else node (nodeType `if/else`): its one branch, the true / false outputs, export and import in the backend shape (`routeEdgeKey`, `elseRouteEdgeKey`), the panel editor, Validate checks and its output (the context passed on unchanged) (docs/node-if-else.md) |
 | `scopes.js` | Data scopes: what each node receives and produces (`contextAt`, `outputOf`, `varsAt`), the Data scopes panel |
 | `node-refs.js` | Node references `nodes.<nodeId>.<field>`: what each node's output is for a later node (`nodeOutputFor`), Validate, suggestions, rename, the nodes section of the Data scopes panel, and the way back from the short-lived `previous` format (docs/node-references.md) |
 | `workflow-json.js` | The exported format: `nodeToJson`, `buildDefinition`, `importWorkflow`, edge `Appearance` |
-| `panel.js` | The config panel of a node, its editors (the Agent outputSchema as JSON / YAML text) and the per-node JSON editor |
+| `panel.js` | The config panel of a node, its editors (the Agent outputSchema as JSON / YAML text, the Agent Cache section) and the per-node JSON editor |
 | `panel-edge.js` | The edge panel: a selected edge opens the right-hand panel like a node (Connection, Line: shape / pattern / width / colour, Label, Path, Debugging, Delete edge; calls `edgeAct` in edges.js), and the grip on the panel's left edge that changes its width (min 280 px, the canvas keeps at least 260 px, double-click or Home = 360 px, arrow keys ±16 px; kept in localStorage `wf-panel-width-v1`, not in the workflow) |
 | `autocomplete.js` | Variable suggestions in `{{ }}` and in variable fields |
 | `env-highlight.js` | `{{$key}}` in node fields: coloured marks on a layer above the field (green defined, amber switched off, red missing) and the popover that shows and changes the value in the environment (docs/environments.md) |
 | `library.js` | The Workflows dialog: create, open, rename, duplicate, delete |
 | `agents.js` | The Agents tab, agent JSON, and keeping Agent nodes in step with their agent; `setTab` switches between the three tabs |
 | `environments.js` | The Environments tab (variables kept in localStorage), the environment picker in the top bar (`state.envId`), filling in `{{$key}}` on export (`resolveEnv`) and its Validate checks (`envIssues`) (docs/environments.md) |
-| `backend.js` | The Backend dialog and the Backend section of an agent: calls to the agent and workflow API (create, save draft, review, publish, trigger, runs, run events, list), the request bodies, the calls log (docs/backend-api.md) |
+| `backend.js` | The Backend dialog and the Backend section of an agent: calls to the agent and workflow API (create, save draft, review, publish, trigger, runs, run events, list), the request bodies, Bypass cache on Trigger and the count of cache hits while a run is followed, the calls log (docs/backend-api.md, docs/node-agent-cache.md) |
 | `history.js` | Undo and redo: the Undo / Redo buttons, snapshots taken after each save (docs/undo.md) |
 | `main.js` | `boot()` and `window.__wf` (handles for debugging and tests) |
 

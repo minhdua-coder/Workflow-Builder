@@ -4,7 +4,7 @@
    the selected agent. Kept in this browser (localStorage, key BE_KEY): the base URL, which backend id belongs to which
    local workflow / agent, the trigger inputs and the last run id. Nothing else is stored and no key or token is sent. */
 const BE_KEY='wf-backend-v1';
-let be={baseUrl:'http://localhost:5100', initiatedBy:'workflow-builder', schemaVer:'1.0', trMode:'follow', runId:'', wf:{}, ag:{}, inputs:{}};
+let be={baseUrl:'http://localhost:5100', initiatedBy:'workflow-builder', schemaVer:'1.0', trMode:'follow', bypassCache:false, runId:'', wf:{}, ag:{}, inputs:{}};
 try{ const o=JSON.parse(localStorage.getItem(BE_KEY)); if(o && typeof o==='object') be={...be, ...o, wf:o.wf||{}, ag:o.ag||{}, inputs:o.inputs||{}}; }catch(e){}
 const beSave=()=>{ try{ localStorage.setItem(BE_KEY,JSON.stringify(be)); }catch(e){} };
 const beBase=()=>String(be.baseUrl||'').trim().replace(/\/+$/,'');
@@ -68,7 +68,8 @@ function beEventKind(ev){
   const node=o.nodeId ?? o.NodeId ?? o.node?.nodeId ?? o.node?.id ?? o.data?.nodeId ?? null;
   const st=String(o.status ?? o.Status ?? o.state ?? o.data?.status ?? '').toLowerCase();
   const end=/complet|succe|finish|done|ended|skip|fail|error|fault/.test(name) || beTerminal(st);
-  if(node!=null && !/^(run|workflow)/.test(name)) return {node:String(node), done:end && !/start|begin|running|progress/.test(name)};
+  const hit=/cache.?hit/.test(name) || o.cacheHit===true || o.data?.cacheHit===true || o.cache?.hit===true;      // docs/node-agent-cache.md
+  if(node!=null && !/^(run|workflow)/.test(name)) return {node:String(node), done:(end||hit) && !/start|begin|running|progress/.test(name), hit};
   if(/run|workflow/.test(name) && end) return {runEnd:true, status:o.status||o.Status||o.state||'', failed:/fail|error|fault|cancel/.test(name+' '+st)};
   return {};
 }
@@ -176,6 +177,7 @@ function buildBeDialog(){
   E.ver=h('input',{type:'text',value:be.schemaVer,spellcheck:'false'}); E.ver.addEventListener('change',()=>{ be.schemaVer=E.ver.value.trim(); beSave(); });
   E.mode=h('select',{},h('option',{value:'follow'},'Show progress — wait=false, then follow the run events'),h('option',{value:'wait'},'Wait for the answer — wait=true (no progress, only seconds)'));
   E.mode.value=be.trMode==='wait' ? 'wait' : 'follow'; E.mode.addEventListener('change',()=>{ be.trMode=E.mode.value; beSave(); });
+  E.bypass=h('input',{type:'checkbox',checked:!!be.bypassCache}); E.bypass.addEventListener('change',()=>{ be.bypassCache=E.bypass.checked; beSave(); });
   E.trOut=beOut();
   const bFill=h('button',{class:'btn',title:'One key per input field of the Start node'},'Fill from Start');
   bFill.onclick=()=>{ E.inputs.value=JSON.stringify(beInputsFromStart(),null,2); E.inputs.classList.remove('invalid'); };
@@ -208,7 +210,7 @@ function buildBeDialog(){
     trBtn(true); beSay(E.trOut,'',''); trStart();
     const total=beNodeCount();
     try{
-      const d=await beCall('POST',`/workflows/${enc(id)}/trigger?wait=${!follow}`,{inputs, inputSchemaVersion:E.ver.value.trim()||'1.0', initiatedBy:E.by.value.trim()||'workflow-builder'},{signal:ac.signal});
+      const d=await beCall('POST',`/workflows/${enc(id)}/trigger?wait=${!follow}`,{inputs, inputSchemaVersion:E.ver.value.trim()||'1.0', initiatedBy:E.by.value.trim()||'workflow-builder', ...(E.bypass.checked?{bypassCache:true}:{})},{signal:ac.signal});
       const run=beIdOf(d,ID_KEYS.run), st0=beStatusOf(d);
       if(run){ be.runId=run; beSave(); E.run.value=run; }
       if(!follow || beTerminal(st0)){
@@ -218,13 +220,14 @@ function buildBeDialog(){
       if(!run){ trEnd(false,'No run id'); return beSay(E.trOut,'⚠ Triggered, but the answer has no run id, so the progress cannot be followed.\n'+bePretty(d),'err'); }
       beSay(E.trOut,`Run ${run} started.`,'');
       /* follow the events */
-      const done=new Set(); let runEnd=null, counted=0;
+      const done=new Set(), hits=new Set(); let runEnd=null, counted=0;
+      const hitTxt=()=>hits.size?` · ${hits.size} from cache`:'';
       const show=()=>{
         if(!total || !counted) return trSet(counted?'Running':'Running · waiting for node events',null);
-        const pct=Math.min(99,Math.round(done.size/total*100)); trSet(`${done.size}/${total} nodes · ${pct}%`,pct);
+        const pct=Math.min(99,Math.round(done.size/total*100)); trSet(`${done.size}/${total} nodes · ${pct}%`+hitTxt(),pct);
       };
       show();
-      const how=await beWatchEvents(run, ev=>{ const k=beEventKind(ev); if(k.node && k.done){ counted++; done.add(k.node); } if(k.runEnd) runEnd=k; if(!runEnd) show(); });
+      const how=await beWatchEvents(run, ev=>{ const k=beEventKind(ev); if(k.node && k.done){ counted++; done.add(k.node); } if(k.node && k.hit) hits.add(k.node); if(k.runEnd) runEnd=k; if(!runEnd) show(); });
       if(stopped) throw abortErr();
       /* the final state comes from the run itself; when the events did not show the end, ask every 2 s until it ends */
       let fin=null;
@@ -236,7 +239,7 @@ function buildBeDialog(){
         await new Promise((r,j)=>{ const t=setTimeout(r,2000); ac.signal.addEventListener('abort',()=>{ clearTimeout(t); j(abortErr()); },{once:true}); });
       }
       const st=beTerminal(beStatusOf(fin)) ? beStatusOf(fin) : (runEnd?.status||beStatusOf(fin)||''), bad=beFailed(st)||!!runEnd?.failed;
-      trEnd(!bad, (st||'Finished')+(total&&counted?` · ${done.size}/${total} nodes`:''));
+      trEnd(!bad, (st||'Finished')+(total&&counted?` · ${done.size}/${total} nodes`:'')+hitTxt());
       beSay(E.trOut,`${bad?'⚠':'✓'} Run ${run}${st?' · '+st:''}\n`+bePretty(fin),bad?'err':'ok');
     }catch(e){
       if(e.name==='AbortError'){ trEnd(false,'Stopped watching'); beSay(E.trOut,'Stopped watching. The run on the backend is not cancelled.',''); }
@@ -276,6 +279,7 @@ function buildBeDialog(){
       sec('Trigger',[lbl('inputs (JSON)',E.inputs),
         h('div',{class:'grid2'},lbl('initiatedBy',E.by),lbl('inputSchemaVersion',E.ver)),
         lbl('While it runs',E.mode),
+        h('label',{class:'chk',title:'Sends bypassCache: true — Agent nodes with Cache on call the model again and save the new result (docs/node-agent-cache.md)'},E.bypass,'Bypass cache — call the model again for this run'),
         h('div',{class:'bebar'},h('span',{class:'sp'}),bFill,bTrig), E.trBusy, E.trOut]),
       sec('Run',[row(lbl('Run id',E.run),bGet,E.evBtn), E.runOut, E.evList]),
       sec('Workflows on the backend',[h('div',{class:'bebar'},bList,h('small',{class:'note'},'Link one to the open workflow, or open it as a new workflow here.')), E.listOut, E.list],false),

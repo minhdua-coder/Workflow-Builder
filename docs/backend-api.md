@@ -17,7 +17,7 @@ and request bodies below are what that file shows. **Unverified** marks what the
 | Update workflow | `PUT /workflows/{workflowId}` | `{ workflowDefinition }` | Save draft |
 | Review workflow | `POST /workflows/{workflowId}/review` | none | Review |
 | Publish workflow | `POST /workflows/{workflowId}/publish` | none | Publish |
-| Trigger workflow | `POST /workflows/{workflowId}/trigger?wait=true` (or `wait=false`, see below) | `{ inputs, inputSchemaVersion: "1.0", initiatedBy }` | Trigger |
+| Trigger workflow | `POST /workflows/{workflowId}/trigger?wait=true` (or `wait=false`, see below) | `{ inputs, inputSchemaVersion: "1.0", initiatedBy }`, plus `bypassCache: true` when **Bypass cache** is ticked (docs/node-agent-cache.md) | Trigger |
 | Get run | `GET /workflow-runs/{runId}` | — | Get run |
 | Run events | `GET /workflow-runs/{runId}/events`, `Accept: text/event-stream` | — | Watch events |
 | List workflows | `GET /workflows` | — | Workflows on the backend → Refresh, and Connection → Test |

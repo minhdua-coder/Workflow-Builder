@@ -275,7 +275,7 @@ function defaultMeta(type){
     case 'start' : return {inputSchema:newSchema('workflow.input'), inputDefaults:[]};
     case 'http'  : return {url:'', method:'GET', headers:[], queryBindings:[], body:'', responsePath:'$',
                            executionPolicy:{maxRetries:2, retryDelayMs:100}, globalOutputs:[]};
-    case 'agent' : return {outputSchemaOn:true, outputSchema:newSchema('agent.output',false), bindingMode:'reference', agentId:'', agentRevisionNo:1, promptPaths:[], filePaths:[]};
+    case 'agent' : return {outputSchemaOn:true, outputSchema:newSchema('agent.output',false), bindingMode:'reference', agentId:'', agentRevisionNo:1, promptPaths:[], filePaths:[], cache:newCache()};
     case 'loop'  : return {mode:'SequentialForEach', collectionPath:'$.data', itemAlias:'currentItem', indexAlias:'currentIndex', maxIterations:100, continueOnIterationError:false, bodyNodeIds:[]};
     case 'tool'  : return {toolRegistryId:'', argumentBindings:[]};
     case 'setvar': return {mappings:[], globalOutputs:[]};   // rows: see newMapping()
@@ -296,7 +296,31 @@ function normalizeNode(n){
   n.meta = Object.assign(defaultMeta(n.type), n.meta||{});
   if(oldPaths) aliasPathsIn(n.meta);
   if(n.type==='agent'){ n.meta.promptPaths=promptPathsIn(n.meta,n); delete n.promptPaths;   // saved before promptPaths moved into metadata
-    n.meta.filePaths=pathRowsIn(n.meta.filePaths); }
+    n.meta.filePaths=pathRowsIn(n.meta.filePaths); n.meta.cache=cacheIn(n.meta.cache,true); }
+}
+/* Agent result cache (docs/node-agent-cache.md): metadata.cache = { enabled: true, ttlSeconds: N | null }, exported only when it is on.
+   In the browser the node keeps {enabled, ttlSeconds} also when off, so the chosen time comes back when it is switched on again.
+   ttlSeconds null = no expiry (kept until the agent, its version or the input changes). */
+const CACHE_TTL_DEFAULT=86400;      // 1 day
+const CACHE_TTL_PRESETS=[[3600,'1 hour'],[21600,'6 hours'],[86400,'1 day'],[604800,'7 days'],[2592000,'30 days'],[null,'No expiry']];
+const newCache=()=>({enabled:false, ttlSeconds:CACHE_TTL_DEFAULT});
+/** metadata.cache → internal; kept=true reads a browser copy (where enabled may be false) */
+function cacheIn(c,kept=false){
+  if(c===true) return {enabled:true, ttlSeconds:CACHE_TTL_DEFAULT};
+  if(!c || typeof c!=='object') return newCache();
+  const t=c.ttlSeconds===null ? null : (c.ttlSeconds===undefined || c.ttlSeconds==='' ? (kept?'':CACHE_TTL_DEFAULT) : c.ttlSeconds);
+  return {enabled: kept ? !!c.enabled : c.enabled!==false, ttlSeconds:t};
+}
+/** internal → metadata.cache, or undefined when it is off (no key at all) */
+function cacheOut(m){
+  const c=m&&m.cache; if(!c || !c.enabled) return undefined;
+  return {enabled:true, ttlSeconds: c.ttlSeconds===null ? null : (Number(c.ttlSeconds)||0)};
+}
+/** Agent: messages for the cache settings */
+function cacheIssues(n){
+  const c=n.meta.cache; if(!c || !c.enabled || c.ttlSeconds===null) return [];
+  const t=Number(c.ttlSeconds);
+  return String(c.ttlSeconds).trim()!=='' && Number.isInteger(t) && t>=1 ? [] : ['cache: ttlSeconds must be a whole number of seconds, 1 or more (or choose No expiry)'];
 }
 /* Agent promptPaths = metadata.promptPaths [{alias, path}]. Older shape: a list of plain path strings on the node itself (beside metadata). */
 const newPathRow=()=>({alias:'', path:''});     // a row of promptPaths / filePaths

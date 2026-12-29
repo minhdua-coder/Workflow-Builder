@@ -22,6 +22,7 @@ function nodeToJson(n){
           bindingMode:m.bindingMode, agentId:m.agentId, agentRevisionNo:Number(m.agentRevisionNo)||0,
           promptPaths:pathRowsOut(m.promptPaths)};
       if(pathRowsOut(m.filePaths).length) md.filePaths=pathRowsOut(m.filePaths);      // optional: no entries → no key at all
+      if(cacheOut(m)) md.cache=cacheOut(m);      // optional: cache off → no key at all (docs/node-agent-cache.md)
       break;
     case 'loop':
       md={mode:m.mode, collectionPath:m.collectionPath, itemAlias:m.itemAlias, indexAlias:m.indexAlias,
@@ -98,7 +99,8 @@ function metaFromJson(type,md,node){
       }); break;
     case 'agent':
       Object.assign(d,{outputSchemaOn:md.outputSchema!=null, outputSchema:schemaIn(md.outputSchema,d.outputSchema), bindingMode:md.bindingMode||'reference',
-        agentId:md.agentId||'', agentRevisionNo:md.agentRevisionNo??1, promptPaths:promptPathsIn(md,node), filePaths:pathRowsIn(md.filePaths)});
+        agentId:md.agentId||'', agentRevisionNo:md.agentRevisionNo??1, promptPaths:promptPathsIn(md,node), filePaths:pathRowsIn(md.filePaths),
+        cache:md.cache!=null ? cacheIn(md.cache) : newCache()});      // no key = off
       if(md.outputSchema!=null && isEmptySchema(d.outputSchema)) d.outputSchemaEmpty=true;      // fields [] + allowAdditionalFields true = "Empty schema" checked, so the agent sync does not fill it again
       break;
     case 'loop':
