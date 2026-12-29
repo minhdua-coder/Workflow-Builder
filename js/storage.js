@@ -13,6 +13,7 @@ function updateStat(){
 }
 /** Auto-save the open workflow. viewOnly=true: only pan/zoom changed, so "last edited" is not updated. */
 function save(viewOnly){
+  if(!viewOnly) followContext();      // a node put in between: context references of the node after it keep their data (js/ctx-follow.js)
   const it=lib.items[lib.currentId];
   if(it){ it.state=state; if(!viewOnly) it.updated=Date.now(); }
   persist(); updateStat(); histNote();

@@ -115,6 +115,40 @@ Loop over a list from an earlier Agent, and a body node that reads the current i
 * **Renaming a `nodeId`** rewrites every `nodes.<old>` and `{{nodes:<old>…}}` in the workflow; undo brings both back. Duplicating a node
   gives it a new `nodeId`; references keep pointing to the original.
 
+## Inserting a node in between (builder only)
+
+Added 29 Dec 2026 at anh Đua's request. `context.x`, `$.x` and `{{context:x}}` read the output of the node right before. When a node
+**N** is put between **A** and **B** (A → N → B), those references in B would silently read N's output. The builder now rewrites them so
+they keep reading A:
+
+| Before (B after A) | After N is put in between |
+|---|---|
+| `$.data.status` | `nodes.<A>.data.status` |
+| `context.items` | `nodes.<A>.items` |
+| `$` (the whole context) | `nodes.<A>` |
+| `{{context:id}}` (HTTP url, header, body) | `{{nodes:<A>.id}}` |
+| `{{ context.id }}` | `{{ nodes.<A>.id }}` |
+| `$.global.x`, `global.x`, `$.nodes.…`, `{{$key}}` | unchanged |
+
+* **When.** Every time the workflow is saved (after each edit), the builder compares, per node, where its context came from before and
+  now. It rewrites when that changed **and the old source still runs before the node** (a path leads from it to the node). So it works
+  however N was put in: by dragging the end of the edge A → B onto N and connecting N → B, or by deleting A → B and connecting A → N and
+  N → B, also with several nodes in a row, and when a Loop body gets a new first node (`context.currentItem` → `nodes.<loop>.currentItem`).
+  Connecting B to a node that A does not lead to changes nothing: then the new context is meant.
+* **Switch, If/Else, Fork** pass the context on, so the source is the first node behind them that makes an output. A Switch or If/Else
+  put between A and B changes nothing (B's context still holds A's fields). A node put before a Switch rewrites both the Switch's
+  `expressionPath` and the nodes after the Switch. `matchedCase` comes from the nearest Switch: `context.matchedCase.label` changes only
+  when a node is put between that Switch and B (`nodes.<switch>.matchedCase.label`).
+* **Not touched:** a Merge (it reads its branches by name), Start, End, `globalOutputs[].sourcePath` (it reads the node's own output),
+  Filter / Split condition paths (they read the item), a node that has two inputs at that moment, an old source whose `nodeId` cannot
+  be referenced (accents, spaces).
+* A message says which node changed and how many references. **Ctrl+Z** undoes the edge change and the rewrite together.
+* Where each node's context came from is kept as `ctxFrom` in the workflow saved in this browser. It is **not** exported; the exported
+  JSON keeps its shape, only the rewritten path texts differ. A workflow that was saved or imported before this change starts tracking
+  when it is opened.
+* Not handled: putting a node in between while the old source is renamed in the same step; removing the middle node again does not turn
+  `nodes.<A>.x` back into `context.x` (it still reads the right data).
+
 ## Open points for the backend
 
 | # | Question | Builder's proposal |

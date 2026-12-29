@@ -110,6 +110,7 @@ function renameNodeRefs(oldId,newId){
     const u=t.replace(NODE_REF_RE,(m,head,id,rest)=>id===oldId ? head+newId+rest : m);
     if(u!==t){ o[k]=u; changed++; }
   }
+  for(const n of state.nodes) if(Array.isArray(n.ctxFrom)) n.ctxFrom=n.ctxFrom.map(x=>x===oldId?newId:x);      // where the context came from (js/ctx-follow.js)
   return changed;
 }
 /** Data scopes panel: the nodes group (each earlier node, folded, with the fields of its output) */

@@ -19,6 +19,7 @@ function mountState(s){
   for(const e of state.edges) if('routeY' in e){      // saved before return paths followed their Loop: an absolute height
     const l=byId(e.to); if(l && Number.isFinite(e.routeY)) e.run=Math.round(e.routeY-portPos(l,'in').y); delete e.routeY;
   }
+  syncCtxChains();      // where each node's context comes from, so a node put in between later is noticed (js/ctx-follow.js)
   renderPanel(); applyView(); renderEdges(); renderEnvPick();
   if(back){ save(true); toast(backNote(back),'ok'); }
   else if(turned){ save(true); toast(`${turned} disabled branch${turned>1?'es are':' is'} now blocked on ${turned>1?'their edges':'its edge'} (Block from here): same result, left out of the exported JSON`,'ok'); }
