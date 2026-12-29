@@ -837,6 +837,7 @@ function buildPanel(n){
       pbody.append(h('p',{class:'note',style:'margin:12px 0'},'Finish node — it has no config of its own (metadata: {}).'));
       break;
   }
+  pbody.append(aiSec(n));      // AI edit: change this node with a prompt (js/ai-edit.js, docs/ai-edit.md)
   const jsonEd=h('textarea',{id:'jsonEdit',spellcheck:'false',...acAttr(n.type==='http'?'tpl':null)}), jsonErr=h('div',{id:'jsonErr',class:'note'});
   pbody.append(sec('Node JSON',[
     h('small',{class:'note'},'Edit configs / properties as JSON, then click Apply. Paste a full node object (displayName, metadata, position, nodeId) or just the metadata object. Keys left out fall back to their defaults.'+(n.type==='agent' ? ' Without the outputSchema key, outputSchema is switched off.' : '')

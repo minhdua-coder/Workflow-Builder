@@ -736,3 +736,16 @@ body.run-view .edge-flow{display:none}
 .runjson .t-key{color:#0451a5} .runjson .t-str{color:#a31515} .runjson .t-num{color:#098658} .runjson .t-bool{color:#0000ff} .runjson .t-punc{color:#7a828a}
 .runlist .runmore{margin:8px 0}
 .runev .rtype.ex{font-weight:600}
+/* AI edit section of the node panel (js/ai-edit.js) */
+#panel .ai-prompt{width:100%; box-sizing:border-box; min-height:72px; font-family:inherit; font-size:12.5px; line-height:1.45; margin-top:6px}
+#panel .ai-stream{max-height:160px; overflow:auto; white-space:pre-wrap; word-break:break-word; font:11px/1.45 ui-monospace,Consolas,monospace; background:var(--line); padding:6px 8px; border-radius:6px; margin:6px 0 0}
+#panel .ai-notes{font-size:12.5px; line-height:1.5; margin:8px 0 4px; padding:6px 8px; border-left:3px solid #e26276; background:rgba(226,98,118,.07)}
+#panel .ai-diff{font:11px/1.5 ui-monospace,Consolas,monospace; border:1px solid var(--line); border-radius:6px; margin-top:6px; max-height:320px; overflow:auto; padding:4px 0}
+#panel .ai-l{white-space:pre; padding:0 8px}
+#panel .ai-l.add{background:rgba(22,163,74,.13); color:#166534}
+#panel .ai-l.del{background:rgba(224,8,66,.10); color:#9f1239; text-decoration:line-through; text-decoration-color:rgba(159,18,57,.4)}
+#panel .ai-gap{color:var(--muted); padding:0 8px}
+#panel .note.warn{color:#b45309}
+#panel details.ai-set{border:0; padding:6px 0 0}
+#panel details.ai-set > summary{font-weight:400; font-size:12px}
+#panel .ai-set input[type=text], #panel .ai-set textarea{width:100%; box-sizing:border-box}
