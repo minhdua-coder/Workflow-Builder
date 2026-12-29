@@ -55,7 +55,7 @@ function runMergeShape(a,b){
 function runNodeShapes(m){
   const out=new Map(), st=state.nodes.find(n=>n.type==='start');
   for(const r of m.nodes.values()){
-    const done=r.events.filter(e=>RUN_DONE.test(e.type) && !RUN_FAIL.test(e.type));
+    const done=r.events.filter(e=>runEvKind(e.type,m.exec)==='done');      // executor.completed only when the run has executor.* events (js/run-view.js)
     let sh=null;
     for(const e of done){ const o=runOutputOf(e.payload); if(o!==undefined) sh=runMergeShape(sh,runShape(o)); }
     if(sh) out.set(r.key,sh);

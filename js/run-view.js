@@ -20,6 +20,19 @@ function runParse(v,depth=0){
 const runPick=(o,...keys)=>{ for(const k of keys) if(o && o[k]!=null) return o[k]; return undefined; };
 const RUN_FAIL=/fail|error|fault|exception|timeout|timed.?out|cancel|abort|reject/i;
 const RUN_DONE=/complet|succe|finish|done|ended/i;
+/* Which events decide a node's status. When the run has executor-level events (executor.invoked / executor.completed …),
+   only those count: a node is finished on executor.completed alone. Sub-events (http.response, an agent's own
+   "…completed" steps) stay in the logs but never mark a node finished or failed (anh Đua, 29 Dec 2026).
+   executor.invoked is the only start name seen in a real run; the fail / skip names are guesses (docs/backend-api.md).
+   A run without any executor.* event falls back to the name keywords (RUN_DONE / RUN_FAIL). */
+const EX_ANY=/^executor\./i, EX_START=/^executor\.(invoked|started)$/i, EX_DONE=/^executor\.completed$/i;
+const EX_FAIL=/^executor\.(failed|faulted|error|errored|exception|timedout|timeout|cancelled|canceled|aborted)$/i, EX_SKIP=/^executor\.skipped$/i;
+const runExecMode=ev=>ev.some(e=>EX_ANY.test(e.type));
+/** 'done' | 'fail' | 'skip' | 'start' | '' — what one event says about its node (exec: the run has executor.* events) */
+function runEvKind(t,exec){
+  if(exec) return EX_DONE.test(t)?'done' : EX_FAIL.test(t)?'fail' : EX_SKIP.test(t)?'skip' : EX_START.test(t)?'start' : '';
+  return RUN_FAIL.test(t)?'fail' : /skip/i.test(t)?'skip' : RUN_DONE.test(t)?'done' : /invok|start|begin/i.test(t)?'start' : '';
+}
 
 /** The run answer → events in time order and what each node did */
 function runModel(d){
@@ -36,16 +49,17 @@ function runModel(d){
   const nodes=new Map();
   for(const e of ev){ if(!e.node) continue; let n=nodes.get(e.node); if(!n) nodes.set(e.node,n={key:e.node, events:[], runs:0, fails:0}); n.events.push(e); }
   const lastNode=[...ev].reverse().find(e=>e.node)?.node||null;
+  const exec=runExecMode(ev);
   for(const n of nodes.values()){
-    const ex=n.events.filter(e=>/invok|start|begin|complet|succe|finish|fail|error|fault|skip|cancel/i.test(e.type));
-    n.runs=n.events.filter(e=>/invok|start|begin/i.test(e.type)).length || n.events.filter(e=>RUN_DONE.test(e.type)).length || 1;
-    n.fails=n.events.filter(e=>RUN_FAIL.test(e.type)).length;
-    const last=ex[ex.length-1]||n.events[n.events.length-1], lt=last.type;
-    n.status = RUN_FAIL.test(lt) ? 'fail' : /skip/i.test(lt) ? 'skip' : RUN_DONE.test(lt) ? 'ok'
-      : !ended ? 'running' : (failedRun && n.key===lastNode) || (failedRun && ex.length && /invok|start|begin/i.test(lt)) ? 'fail' : 'stopped';
+    const ks=n.events.map(e=>runEvKind(e.type,exec)), ex=n.events.filter((e,i)=>ks[i]);
+    n.runs=ks.filter(k=>k==='start').length || ks.filter(k=>k==='done').length || 1;      // ×N: executor.invoked, not sub-events
+    n.fails=ks.filter(k=>k==='fail').length;
+    const lk=ex.length ? runEvKind(ex[ex.length-1].type,exec) : '';
+    n.status = lk==='fail' ? 'fail' : lk==='skip' ? 'skip' : lk==='done' ? 'ok'
+      : !ended ? 'running' : failedRun && (n.key===lastNode || lk==='start') ? 'fail' : 'stopped';
     n.first=n.events[0].at; n.last=n.events[n.events.length-1].at;
   }
-  return {d, ev, nodes, status, ended, failedRun, lastNode,
+  return {d, ev, nodes, status, ended, failedRun, lastNode, exec,
     runId:String(runPick(d,'workflowRunId','runId','id')??''), workflowId:String(runPick(d,'workflowId','WorkflowId')??''),
     startedAt:runPick(d,'startedAt','StartedAt'), endedAt:runPick(d,'endedAt','EndedAt')};
 }
@@ -91,7 +105,7 @@ function runJsonEl(v){
   return pre;
 }
 function runEventRow(e,withNode){
-  const m=runView.m, t0=Date.parse(m.startedAt), cls=RUN_FAIL.test(e.type)?' fail':RUN_DONE.test(e.type)?' ok':'';
+  const m=runView.m, t0=Date.parse(m.startedAt), k=runEvKind(e.type,m.exec), cls=k==='fail'?' fail':k==='done'?' ok':k?' ex':'';
   const sum=h('summary',{},
     h('span',{class:'rt'},runTime(e.atRaw)), h('span',{class:'rrel'},isFinite(t0)&&isFinite(e.at)?'+'+runDur(e.at-t0):''),
     withNode ? h('a',{class:'rnode'+(byId(e.node)?'':' gone'),title:byId(e.node)?'Show this node\'s events':'Not on this canvas',onclick:ev=>{ ev.preventDefault(); runSelect(e.node,true); }},runName(e.node)) : null,

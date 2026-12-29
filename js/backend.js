@@ -69,6 +69,8 @@ function beEventKind(ev){
   const st=String(o.status ?? o.Status ?? o.state ?? o.data?.status ?? '').toLowerCase();
   const end=/complet|succe|finish|done|ended|skip|fail|error|fault/.test(name) || beTerminal(st);
   const hit=/cache.?hit/.test(name) || o.cacheHit===true || o.data?.cacheHit===true || o.cache?.hit===true;      // docs/node-agent-cache.md
+  if(node!=null && /^executor\./.test(name)) return {node:String(node), done:EX_DONE.test(name)||EX_FAIL.test(name)||EX_SKIP.test(name)||(hit&&!EX_START.test(name)), hit};      // executor-level: only executor.completed (or failed / skipped) ends a node
+  if(node!=null && /^[a-z]+\.[a-z]/.test(name)) return {node:String(node), done:false, hit};      // a sub-event (http.response, …) never ends a node
   if(node!=null && !/^(run|workflow)/.test(name)) return {node:String(node), done:(end||hit) && !/start|begin|running|progress/.test(name), hit};
   if(/run|workflow/.test(name) && end) return {runEnd:true, status:o.status||o.Status||o.state||'', failed:/fail|error|fault|cancel/.test(name+' '+st)};
   return {};

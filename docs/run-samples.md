@@ -14,8 +14,10 @@ its usual text. Typing `nodes.` marks each node that has run data with "fields f
 Every time the page reads `GET /workflow-runs/{runId}`: Show on canvas (and its live refresh every 2 s), Trigger with
 Show progress, and Get run in the Backend dialog.
 
-* For each node (`nodeKey`), its finished events are read (`eventType` with completed / succeeded / finished / done / ended,
-  not failed). Failed, skipped and started events are not used.
+* For each node (`nodeKey`), its `executor.completed` events are read. Sub-events (`http.response`, an agent's own
+  "…completed" steps), failed, skipped and started events are not used. A run with no `executor.*` event at all falls
+  back to events whose name holds completed / succeeded / finished / done / ended (not failed). Same rule as the run
+  preview (docs/backend-api.md).
 * The output is `eventPayloadJson`, parsed like the run preview does (JSON inside JSON too). Keys that describe the event
   (`executorId`, `nodeKey`, `eventType`, `timestamp`, `createdAt`, `runId`, `status`, `durationMs`, `cacheHit`, …) are dropped.
   When what is left is one wrapper key (`output`, `outputs`, `result`, `data`, `value`, `context`, `response`, `payload`),

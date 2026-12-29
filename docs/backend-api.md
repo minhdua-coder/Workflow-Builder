@@ -135,10 +135,23 @@ humanReviewTasks     []
 
 What the page shows:
 
-- Each node of the open workflow gets a mark: green ✓ finished (last event completed), red ✕ failed, pulsing red
-  running (run not ended, last event invoked), amber ■ did not finish (run ended, node invoked but never completed),
-  ↷ skipped, grey = not reached. "×3" = the node ran 3 times (count of `executor.invoked`). When a run fails, the node of
-  the last event, and any node invoked but not completed, count as failed.
+- Only **executor-level events** decide a node's status (anh Đua, 29 Dec 2026): a node is finished on
+  `executor.completed` alone. Sub-events (`http.response`, an agent's own steps, anything else whose name holds
+  "completed") stay in the timeline and the node's log but never mark a node finished or failed.
+  Read as executor-level: `executor.invoked` / `executor.started` (start), `executor.completed` (finished),
+  `executor.failed` / `faulted` / `error` / `errored` / `exception` / `timedout` / `timeout` / `cancelled` / `canceled` /
+  `aborted` (failed), `executor.skipped`. Only `executor.invoked` and `executor.completed` were seen in a real run; the
+  fail and skip names are guesses: **the backend should say what it sends when a node fails**.
+- Each node of the open workflow gets a mark from its last executor-level event: green ✓ finished
+  (`executor.completed`), red ✕ failed, pulsing red running (run not ended, last one `executor.invoked`), amber ■ did not
+  finish (run ended, invoked but never completed), ↷ skipped, grey = not reached. When the run failed, the node of the
+  last event and any node invoked but not completed count as failed. "×3" = the node ran 3 times (count of
+  `executor.invoked`, sub-events not counted).
+- A run with no `executor.*` event at all (another backend) falls back to the old reading: the last event whose name
+  holds completed / succeeded / finished / failed / error / skipped.
+- The same rule feeds the Trigger progress (only `executor.completed`, failed or skipped ends a node; a dotted event
+  name that is not `executor.*` never does) and the `nodes.` suggestions from a run (docs/run-samples.md: outputs are
+  read from `executor.completed` only).
 - Edges between two nodes that both ran are green and thick; the others fade.
 - The panel (bottom left): status, run id, duration, number of events, nodes ran. Tabs:
   **Timeline** (every event in time order, 300 at a time; click a node name to see that node),

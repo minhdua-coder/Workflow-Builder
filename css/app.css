@@ -733,3 +733,4 @@ body.run-view .edge-flow{display:none}
   max-height:320px; overflow:auto; user-select:text; -webkit-user-select:text}
 .runjson .t-key{color:#0451a5} .runjson .t-str{color:#a31515} .runjson .t-num{color:#098658} .runjson .t-bool{color:#0000ff} .runjson .t-punc{color:#7a828a}
 .runlist .runmore{margin:8px 0}
+.runev .rtype.ex{font-weight:600}
