@@ -3,7 +3,7 @@
    failed, running, stopped, skipped, not reached, and how many times it ran), lights the edges between nodes that
    ran, and shows a panel with the whole run in time order, one node's events (click the node), errorJson, and the
    trigger input / output. eventPayloadJson and the other *Json fields come as JSON text: they are parsed (also
-   JSON inside JSON) and shown pretty-printed. While the run is not finished the page reads it again every 2 s. */
+   JSON inside JSON) and shown pretty-printed. While the run is not finished the page reads it again every polling interval (Backend → Connection, bePollMs). */
 let runView=null;      // {runId, wfLocal, data, m (runModel), tab, sel, live, timer, open:Set of event indexes}
 
 /** JSON text → value, also JSON text inside it (up to 3 levels deep each); leftover \uXXXX in text are decoded */
@@ -144,7 +144,7 @@ function runRender(){
       h('b',{},'Run '),h('code',{title:m.runId||v.runId},(m.runId||v.runId).slice(0,13)+'…'),
       h('small',{},` · ${runDur(t1-t0)} · ${m.ev.length} events · ${ran}/${state.nodes.length} nodes ran`),
       h('span',{class:'sp'}),
-      m.ended ? null : h('label',{class:'chk',title:'Read the run again every 2 s until it ends'},live,' Live'),
+      m.ended ? null : h('label',{class:'chk',title:`Read the run again every ${bePollTxt()} until it ends (Backend → Connection → Polling interval)`},live,` Live · ${bePollTxt()}`),
       h('button',{class:'btn sm',title:'GET /workflow-runs/{runId}',onclick:()=>runLoad()},'Refresh'),
       h('button',{class:'btn sm',title:'Close the run preview (Esc)',onclick:runClose},'×')),
     m.workflowId && link && link.id && m.workflowId!==link.id ? h('div',{class:'note warn'},`⚠ This run is of workflow ${m.workflowId}, the open workflow is linked to ${link.id}: the marks may not match.`) : null,
@@ -185,7 +185,9 @@ async function runLoad(){
   catch(e){ if(runView!==v) return; v.err='⚠ '+e.message; if(!v.m){ runRender(); return; } toast(v.err,'err'); }
   runPaint(); runRender(); runSchedule();
 }
-function runSchedule(){ const v=runView; if(!v) return; clearTimeout(v.timer); if(v.live && v.m && !v.m.ended) v.timer=setTimeout(runLoad,2000); }
+function runSchedule(){ const v=runView; if(!v) return; clearTimeout(v.timer); if(v.live && v.m && !v.m.ended) v.timer=setTimeout(runLoad,bePollMs()); }
+/** The interval was changed: use it from the next read on */
+function runReschedule(){ if(runView && runView.timer){ runSchedule(); runRender(); } }
 /** Open the preview for a run id (from the Backend dialog) */
 function runOpen(runId){
   runId=String(runId||'').trim(); if(!runId) return toast('Type a run id first, or Trigger','err');

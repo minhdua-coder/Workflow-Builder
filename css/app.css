@@ -622,7 +622,9 @@ body.tab-envs .wf-only{display:none !important}
 .bebar{display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:8px 0} .bebar .sp{flex:1}
 .bebar .chk{display:flex; align-items:center; gap:6px; font-size:13px; cursor:pointer}
 .beout{margin:6px 0 0; padding:8px 10px; border-radius:9px; background:#f4f5f8; font:12px/1.5 ui-monospace,Consolas,monospace; white-space:pre-wrap; word-break:break-word;
-  max-height:260px; overflow:auto; user-select:text; -webkit-user-select:text}
+  max-height:60vh; min-height:36px; overflow:auto; resize:vertical; position:relative; user-select:text; -webkit-user-select:text}      /* the whole answer: scroll inside, drag the corner for more room */
+.beout .betext{margin:0; font:inherit; white-space:pre-wrap; word-break:break-word; overflow-wrap:anywhere; padding-right:56px}
+.beout .becopy{position:sticky; top:0; float:right; margin:-2px -4px 0 6px; z-index:1; background:#fff}
 .beout.ok{background:#effaf3; color:#14532d} .beout.err{background:#fff5f5; color:#b30635}
 .beevents{max-height:320px; overflow:auto; margin-top:8px; border:1px solid var(--line); border-radius:10px; padding:4px 10px; background:#fff}
 .beev summary code{color:var(--muted)} .beev summary small, .becall summary small{color:var(--muted)}

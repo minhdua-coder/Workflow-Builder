@@ -4,9 +4,13 @@
    the selected agent. Kept in this browser (localStorage, key BE_KEY): the base URL, which backend id belongs to which
    local workflow / agent, the trigger inputs and the last run id. Nothing else is stored and no key or token is sent. */
 const BE_KEY='wf-backend-v1';
-let be={baseUrl:'http://localhost:5100', initiatedBy:'workflow-builder', schemaVer:'1.0', trMode:'follow', bypassCache:false, runId:'', wf:{}, ag:{}, inputs:{}};
+let be={baseUrl:'http://localhost:5100', initiatedBy:'workflow-builder', schemaVer:'1.0', pollSec:2, trMode:'follow', bypassCache:false, runId:'', wf:{}, ag:{}, inputs:{}};
 try{ const o=JSON.parse(localStorage.getItem(BE_KEY)); if(o && typeof o==='object') be={...be, ...o, wf:o.wf||{}, ag:o.ag||{}, inputs:o.inputs||{}}; }catch(e){}
 const beSave=()=>{ try{ localStorage.setItem(BE_KEY,JSON.stringify(be)); }catch(e){} };
+/** How often a run is read again while it runs (Show on canvas, Trigger without events), in ms. Setting: Connection → Polling interval */
+const BE_POLL_MIN=0.5, BE_POLL_MAX=300;
+const bePollMs=()=>{ const v=Number(be.pollSec); return Math.round((Number.isFinite(v) ? Math.min(BE_POLL_MAX,Math.max(BE_POLL_MIN,v)) : 2)*1000); };
+const bePollTxt=()=>`${+(bePollMs()/1000).toFixed(1)} s`;
 const beBase=()=>String(be.baseUrl||'').trim().replace(/\/+$/,'');
 const beLog=[];      // the last calls, newest first (shown in the Calls section)
 const enc=encodeURIComponent;
@@ -19,9 +23,10 @@ function beNetMsg(){
 /** A short reason from an error body: ASP.NET ProblemDetails (title, detail, errors), { message }, or the text itself */
 function beDetail(d){
   if(d==null || d==='') return '';
-  if(typeof d==='string') return d.slice(0,400);
+  if(typeof d==='string') return d;      // the whole answer: nothing is cut
   const errs=d.errors && typeof d.errors==='object' ? Object.entries(d.errors).map(([k,v])=>`${k}: ${[].concat(v).join(', ')}`).join('\n') : '';
-  return [d.title, d.detail, d.message||d.error, errs].filter(x=>x && typeof x==='string').join('\n') || JSON.stringify(d).slice(0,400);
+  const head=[d.title, d.detail, d.message||d.error, errs].filter(x=>x && typeof x==='string').join('\n');
+  return (head ? head+'\n\n' : '')+JSON.stringify(d,null,2);
 }
 /** One API call. JSON in and out. Throws an Error with a readable message. opts.stream: return the Response (for SSE) */
 async function beCall(method,path,body,opts={}){
@@ -115,8 +120,12 @@ function beInputsFromStart(){
 /* --- the Backend dialog --- */
 const beDlg=h('div',{id:'be',hidden:true});
 const beEls={};
-const beOut=(cls)=>{ const e=h('pre',{class:'beout'+(cls?' '+cls:'')}); e.hidden=true; return e; };
-const beSay=(el,text,kind)=>{ el.hidden=!text; el.textContent=text||''; el.className='beout'+(kind?' '+kind:''); };
+/** A result box: the whole text, scrollable and resizable, with Copy */
+const beOut=(cls)=>{
+  const pre=h('pre',{class:'betext'}), cp=h('button',{class:'btn sm becopy',title:'Copy the whole result',onclick:async()=>{ if(await copyText(pre.textContent)) toast('✓ Copied','ok'); }},'Copy');
+  const e=h('div',{class:'beout'+(cls?' '+cls:'')},cp,pre); e.hidden=true; return e;
+};
+const beSay=(el,text,kind)=>{ el.hidden=!text; (el.querySelector('.betext')||el).textContent=text||''; el.className='beout'+(kind?' '+kind:''); };
 /** Run an action from a button: busy state, result or error in the given box */
 async function beRun(btn,out,fn){
   if(btn) btn.disabled=true; beSay(out,'…','');
@@ -136,6 +145,8 @@ function buildBeDialog(){
   E.base=h('input',{type:'url',spellcheck:'false',placeholder:'http://localhost:5100',value:be.baseUrl});
   E.base.addEventListener('change',()=>{ be.baseUrl=E.base.value.trim(); beSave(); });
   E.conn=beOut();
+  E.poll=h('input',{type:'number',min:String(BE_POLL_MIN),max:String(BE_POLL_MAX),step:'0.5',value:String(be.pollSec??2)});
+  E.poll.addEventListener('change',()=>{ const v=Number(E.poll.value); be.pollSec=Number.isFinite(v)&&v>0 ? Math.min(BE_POLL_MAX,Math.max(BE_POLL_MIN,v)) : 2; E.poll.value=String(be.pollSec); beSave(); if(typeof runReschedule==='function') runReschedule(); });
   const test=h('button',{class:'btn'},'Test');
   test.onclick=()=>beRun(test,E.conn,async()=>{ const d=await beCall('GET','/workflows'); const n=beList(d).length; return `✓ Connected · ${n} workflow(s) on the backend`; });
 
@@ -157,18 +168,20 @@ function buildBeDialog(){
       const schemaName=E.schema.value.trim()||fileSlug(), displayName=E.disp.value.trim()||curItem()?.name||schemaName;
       const c=await beCall('POST','/workflows',{schemaName, displayName});
       id=beIdOf(c,ID_KEYS.wf);
-      if(!id) throw new Error('Created, but the answer has no id I can read:\n'+bePretty(c).slice(0,600)+'\nPaste the id into "Backend id" and click Save draft again.');
+      if(!id) throw new Error('Created, but the answer has no id I can read:\n'+bePretty(c)+'\nPaste the id into "Backend id" and click Save draft again.');
       setWfLink(id); lines.push(`✓ Created ${schemaName} · id ${id}`);
+      if(c!=null && c!=='') lines.push('POST /workflows answered:\n'+bePretty(c));
     }
-    await beCall('PUT',`/workflows/${enc(id)}`,body);
+    const pa=await beCall('PUT',`/workflows/${enc(id)}`,body);
     const d=body.workflowDefinition, bad=allIssues().filter(i=>!nodeOff(i.n)).length;
     lines.push(`✓ Draft saved · ${d.nodes.length} nodes, ${d.edges.length} edges`);
     if(missing.length) lines.push(`⚠ Sent as text, not filled: ${missing.map(k=>`{{$${k}}}`).join(', ')}`);
     if(bad) lines.push(`⚠ ${bad} validation problem(s) — click Validate to see them`);
+    if(pa!=null && pa!=='') lines.push('PUT answered:\n'+bePretty(pa));
     return lines.join('\n');
   });
-  bRev.onclick=()=>beRun(bRev,E.wfOut,async()=>{ const id=needId(); const d=await beCall('POST',`/workflows/${enc(id)}/review`); return '✓ Review: '+bePretty(d); });
-  bPub.onclick=()=>beRun(bPub,E.wfOut,async()=>{ const id=needId(); const d=await beCall('POST',`/workflows/${enc(id)}/publish`); return '✓ Published: '+bePretty(d); });
+  bRev.onclick=()=>beRun(bRev,E.wfOut,async()=>{ const id=needId(); const d=await beCall('POST',`/workflows/${enc(id)}/review`); return '✓ Review answered:\n'+bePretty(d); });
+  bPub.onclick=()=>beRun(bPub,E.wfOut,async()=>{ const id=needId(); const d=await beCall('POST',`/workflows/${enc(id)}/publish`); return '✓ Publish answered:\n'+bePretty(d); });
   bBody.onclick=()=>{ try{ const {body}=beWorkflowBody(); const id=wfLink()?.id; showExp(`Body of PUT /workflows/${id||'{id}'}`,JSON.stringify(body,null,2),'Sent by Save draft. {{$…}} are filled in from the environment picked in the top bar.','workflow-draft'); }catch(e){ beSay(E.wfOut,'⚠ '+e.message,'err'); } };
   bUnlink.onclick=()=>{ setWfLink(''); beSay(E.wfOut,'Unlinked. The workflow on the backend is still there.',''); };
 
@@ -187,7 +200,7 @@ function buildBeDialog(){
   /* While Trigger runs: seconds since the click and a red bar.
      Show progress: wait=false, then the run's events say which nodes finished, and the bar fills left to right
      (nodes finished / nodes in the workflow). Without readable node events the bar just moves (no %), and the page
-     asks GET /workflow-runs/{runId} every 2 s until the run ends. Wait for the answer: wait=true, moving bar + seconds. */
+     asks GET /workflow-runs/{runId} every polling interval (bePollMs) until the run ends. Wait for the answer: wait=true, moving bar + seconds. */
   E.trFill=h('i'); E.trTime=h('span',{class:'betime'});
   E.trBusy=h('div',{class:'bebusy'},h('div',{class:'betrack'},E.trFill),E.trTime); E.trBusy.hidden=true;
   let trTimer=null, trStop=null, trT0=0, trTxt='';
@@ -231,7 +244,7 @@ function buildBeDialog(){
       show();
       const how=await beWatchEvents(run, ev=>{ const k=beEventKind(ev); if(k.node && k.done){ counted++; done.add(k.node); } if(k.node && k.hit) hits.add(k.node); if(k.runEnd) runEnd=k; if(!runEnd) show(); });
       if(stopped) throw abortErr();
-      /* the final state comes from the run itself; when the events did not show the end, ask every 2 s until it ends */
+      /* the final state comes from the run itself; when the events did not show the end, ask every polling interval until it ends */
       let fin=null;
       for(let i=0;; i++){
         try{ fin=await beCall('GET',`/workflow-runs/${enc(run)}`,undefined,{signal:ac.signal}); }
@@ -242,7 +255,7 @@ function buildBeDialog(){
         if(beTerminal(beStatusOf(fin)) || runEnd) break;
         if(counted && total){ const pct=Math.min(99,Math.round(done.size/total*100)); trSet(`${done.size}/${total} nodes · ${pct}%`,pct); }
         else if(i===0) trSet('Running · no progress from the events',null);
-        await new Promise((r,j)=>{ const t=setTimeout(r,2000); ac.signal.addEventListener('abort',()=>{ clearTimeout(t); j(abortErr()); },{once:true}); });
+        await new Promise((r,j)=>{ const t=setTimeout(r,bePollMs()); ac.signal.addEventListener('abort',()=>{ clearTimeout(t); j(abortErr()); },{once:true}); });
       }
       const st=beTerminal(beStatusOf(fin)) ? beStatusOf(fin) : (runEnd?.status||beStatusOf(fin)||''), bad=beFailed(st)||!!runEnd?.failed;
       trEnd(!bad, (st||'Finished')+(total&&counted?` · ${done.size}/${total} nodes`:'')+hitTxt());
@@ -278,6 +291,7 @@ function buildBeDialog(){
     h('div',{id:'beHead'},h('b',{},'Backend'),h('small',{},' — call the agent and workflow API'),h('button',{class:'btn',title:'Close (Esc)',onclick:closeBe},'×')),
     h('div',{id:'beBody'},
       sec('Connection',[row(lbl('Base URL',E.base),test), E.conn,
+        lbl('Polling interval (seconds)',E.poll,`How often Show on canvas and Trigger read the run again while it runs (GET /workflow-runs/{runId}). ${BE_POLL_MIN} to ${BE_POLL_MAX}, default 2.`),
         h('small',{class:'note'},'Kept in this browser only. The backend must allow CORS for this page, see docs/backend-api.md.')]),
       sec('This workflow',[h('div',{class:'note'},'Open workflow: ',E.wfName),
         lbl('Backend id',E.wfId,'Filled in when Save draft creates the workflow. Paste an id to work on a workflow that is already on the backend.'),
@@ -393,7 +407,7 @@ function beRefresh(){
   E.wfId.value=l ? l.id : '';
   E.schema.value=fileSlug(); E.disp.value=it ? it.name : '';
   E.schema.disabled=E.disp.disabled=!!l;
-  E.base.value=be.baseUrl; E.run.value=be.runId||'';
+  E.base.value=be.baseUrl; E.run.value=be.runId||''; E.poll.value=String(be.pollSec??2);
   const saved=be.inputs[lib.currentId];
   E.inputs.value=JSON.stringify(saved && typeof saved==='object' ? saved : beInputsFromStart(),null,2); E.inputs.classList.remove('invalid');
   beRenderLog();
@@ -422,9 +436,9 @@ function agBackendSec(rec){
     if(id.value.trim() && !confirm(`This agent is already linked to ${id.value.trim()}.\nCreate another agent on the backend?`)) return;
     const d=await beCall('POST','/agents',beAgentCreateBody(rec)), nid=beIdOf(d,ID_KEYS.ag);
     if(nid) setLink(nid);
-    return nid ? `✓ Created · backend id ${nid}` : '✓ Created, but the answer has no id I can read — paste it above:\n'+bePretty(d).slice(0,600);
+    return nid ? `✓ Created · backend id ${nid}`+(d&&typeof d==='object'?'\n'+bePretty(d):'') : '✓ Created, but the answer has no id I can read — paste it above:\n'+bePretty(d);
   });
-  bUpd.onclick=()=>beRun(bUpd,out,async()=>{ const v=need(); await beCall('PUT',`/agents/${enc(v)}/draft`,{draft:beAgentDraft(rec)}); return '✓ Draft updated'; });
+  bUpd.onclick=()=>beRun(bUpd,out,async()=>{ const v=need(); const d=await beCall('PUT',`/agents/${enc(v)}/draft`,{draft:beAgentDraft(rec)}); return '✓ Draft updated'+(d!=null&&d!==''?'\n'+bePretty(d):''); });
   bPub.onclick=()=>beRun(bPub,out,async()=>{ const v=need(); const d=await beCall('POST',`/agents/${enc(v)}/publish`); return '✓ Published'+(d?': '+bePretty(d):''); });
   bBody.onclick=()=>showExp(`Body of POST /agents — ${agName(rec)}`,JSON.stringify(beAgentCreateBody(rec),null,2),'Update draft sends only { "draft": … }.','agent-backend');
   return sec('Backend',[

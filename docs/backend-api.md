@@ -25,6 +25,13 @@ and request bodies below are what that file shows. **Unverified** marks what the
 
 Default base URL: `http://localhost:5100` (Connection → Base URL, kept in this browser).
 
+**Polling interval** (Connection, seconds, default 2, from 0.5 to 300): how often Show on canvas and Trigger (when the
+events do not show the end) read `GET /workflow-runs/{runId}` again while the run runs. A change applies from the next read.
+
+Results of Save draft, Review, Publish, Trigger, Get run and the agent buttons show the whole answer, pretty JSON,
+in a box that scrolls (drag its corner for more room) with **Copy**. Error answers show title / detail / errors and
+then the whole body.
+
 ### The draft of an agent
 
 The Agents tab keeps PascalCase (`Identity`, `Instructions` …). The backend's draft is camelCase, so
@@ -79,7 +86,7 @@ While Trigger runs, a red bar and the seconds since the click show under the but
   branch that did not run are not counted, so the bar can jump to 100% at the end.
   At the end the page reads `GET /workflow-runs/{runId}` once for the final status and result.
   If the events cannot be read, or none of them names a node, the bar moves without a % ("no progress from the
-  events") and the page asks `GET /workflow-runs/{runId}` every 2 s until the status is final.
+  events") and the page asks `GET /workflow-runs/{runId}` every polling interval (default 2 s) until the status is final.
 - **Wait for the answer**: `trigger?wait=true` as in the curl file. The bar moves without a % and the seconds count
   until the answer comes.
 
@@ -160,7 +167,7 @@ What the page shows:
   Click an event to open its payload.
 - nodeKeys that are not on the canvas are listed ("Not on this canvas"), and the page warns when the run's
   workflowId is not the backend id linked to the open workflow.
-- While the run is not finished (`runStatus` not final and no `endedAt`), the page reads the run again every 2 s
+- While the run is not finished (`runStatus` not final and no `endedAt`), the page reads the run again every polling interval (default 2 s)
   (Live box).
 - Trigger with "Show progress" also counts finished nodes from `nodeEvents` when it asks for the run, so the red bar
   fills even when the events stream gives nothing.
@@ -191,7 +198,7 @@ secure). Newer Chrome may ask once for permission to reach devices on the local 
 
 ## What the page keeps
 
-localStorage key `wf-backend-v1`: base URL, initiatedBy, inputSchemaVersion, the "While it runs" choice, the last run id,
+localStorage key `wf-backend-v1`: base URL, polling interval, initiatedBy, inputSchemaVersion, the "While it runs" choice, the last run id,
 the backend id of each local workflow and agent, and the trigger inputs of each workflow. No token or key.
 Unlink forgets a workflow's backend id; nothing is deleted on the backend. The page has no delete calls.
 
