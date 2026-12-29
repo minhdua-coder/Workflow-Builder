@@ -240,10 +240,6 @@ function applyNodeJson(n,text){
     meta.outputSchemaKept={...n.meta.outputSchemaKept, schemaId:meta.outputSchema.schemaId, version:meta.outputSchema.version, description:meta.outputSchema.description};
   if(n.type==='agent' && !meta.cache.enabled && n.meta.cache) meta.cache.ttlSeconds=n.meta.cache.ttlSeconds;      // cache key removed = off; keep the chosen time for when it is switched on again
   const otherAgent=n.type==='agent' && lc(meta.agentId)!==lc(n.meta.agentId);
-  if(hasCases(n)){      // a switched-off case is not part of the JSON: keep it off (by position) when the node JSON is applied
-    meta.cases.forEach((c,i)=>{ if(n.meta.cases[i]?.off) c.off=true; });
-    if(n.meta.defaultOff) meta.defaultOff=true;
-  }
   n.meta=meta;
   if(otherAgent) applyAgentSchema(n.meta);      // pointed at another agent: its OutputSchema applies, as when the agent is picked
   if(full){
@@ -318,16 +314,16 @@ function listEditor(arr,cols,make,addText){
 }
 /** Selects an edge from the Switch panel (its label can cover a short edge completely, and clicking the label opens the panel). */
 const edgeLink=e=>h('button',{class:'linkbtn',type:'button',title:'Select this edge on the canvas to change its style or path',onclick:()=>{ edgeBar.classList.remove('top'); select({kind:'edge',id:e.id}); }},'Edit edge');
-/** Button that switches output p (case index or 'default') of a Switch / Conditional Split off or on again (js/branches.js). */
+/** Shortcut to Block from here on the edge of output p (case index or 'default') of a Switch / Conditional Split / If/Else (js/branches.js).
+ *  Shown only when the output is connected; it blocks or unblocks that output's edge, exactly like the button in the edge panel. */
 function offBtn(n,p,redraw){
-  const on=caseFlag(n,p);
-  if(caseBlocked(n,p)) return h('button',{class:'xbtn offbtn',type:'button',disabled:true,'aria-disabled':'true',
-    title:'Its edge is blocked: the branch is left out of the export. This button comes back when it is unblocked (select the edge → Unblock)'},h('i',{class:'blk-ic'}));
+  const has=state.edges.some(e=>e.from===n.id && e.port===p), on=caseBlocked(n,p);
+  if(!has) return h('span',{class:'offbtn-none'});
   return h('button',{class:'xbtn offbtn'+(on?' on':''),type:'button','aria-pressed':String(on),
-    title:on ? 'Disabled — greyed on the canvas and left out of the exported JSON. Click to enable it again' : 'Disable this branch for debugging: it turns grey and is left out of the exported JSON (kept in this browser)',
-    onclick:()=>{ setCaseOff(n,p,!on); redraw(); }},on ? '▶' : '⊘');
+    title:on ? 'Blocked from here: this output and everything after it are grey and left out of the exported JSON. Click to unblock' : 'Block from here for debugging: this output and everything after it do not run, turn grey and are left out of the exported JSON',
+    onclick:()=>{ setOutputBlocked(n,p,!on); redraw(); }},h('i',{class:'blk-ic'}));
 }
-const offNote=(n,p)=>caseBlocked(n,p) ? [h('b',{class:'offtag'},'blocked'),' · left out of the export · '] : caseOff(n,p) ? [h('b',{class:'offtag'},'disabled'),' · left out of the export · '] : [];
+const offNote=(n,p)=>caseBlocked(n,p) ? [h('b',{class:'offtag'},'blocked'),' · left out of the export · '] : [];
 /** Switch: each row = one case ↔ one outgoing edge (same index). Editing the label / value updates the edge right away. */
 function casesEditor(n){
   const m=n.meta, box=h('div');
@@ -576,7 +572,7 @@ function buildPanel(n){
   $('#panelIc').innerHTML=cfg.icon;
   panel.style.setProperty('--c',cfg.color);
   pbody.textContent='';
-  if(nodeOff(n)) pbody.append(h('p',{class:'note offnote'},'This node is after a blocked edge or on a disabled branch: it is greyed and left out of the exported JSON. To run it again, select the blocked edge (red and white bar) and press Unblock, or enable the branch on the Switch / Conditional Split it comes from.'));
+  if(nodeOff(n)) pbody.append(h('p',{class:'note offnote'},'This node is after a blocked edge: it is greyed and left out of the exported JSON. To run it again, select the blocked edge (red and white bar) and press Unblock.'));
 
   const idIn=h('input',{type:'text',value:n.id,spellcheck:'false'});
   idIn.addEventListener('change',()=>{
@@ -834,7 +830,7 @@ function buildPanel(n){
   const jsonEd=h('textarea',{id:'jsonEdit',spellcheck:'false',...acAttr(n.type==='http'?'tpl':null)}), jsonErr=h('div',{id:'jsonErr',class:'note'});
   pbody.append(sec('Node JSON',[
     h('small',{class:'note'},'Edit configs / properties as JSON, then click Apply. Paste a full node object (displayName, metadata, position, nodeId) or just the metadata object. Keys left out fall back to their defaults.'+(n.type==='agent' ? ' Without the outputSchema key, outputSchema is switched off.' : '')
-      +(hasCases(n) ? ' This view lists every case, disabled ones too; Export leaves the disabled ones out and numbers the rest again.' : '')),
+      +(hasCases(n) ? ' This view lists every case, blocked ones too; Export leaves the blocked ones out and numbers the rest again.' : '')),
     jsonEd,
     h('div',{class:'jsonbar'},
       h('button',{class:'btn sm',onclick:async()=>{ const ok=await copyText(jsonEd.value,jsonEd); jsonErr.textContent=ok?'✓ Copied':'Copy failed'; jsonErr.className='note '+(ok?'ok':'err'); }},'Copy'),

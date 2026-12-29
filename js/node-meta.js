@@ -295,6 +295,7 @@ function normalizeNode(n){
   const oldPaths = (n.type==='filter' || n.type==='split') && n.meta && !n.meta.aliasPaths;      // aliasPaths is internal, never exported
   n.meta = Object.assign(defaultMeta(n.type), n.meta||{});
   if(oldPaths) aliasPathsIn(n.meta);
+  delete n.meta.defaultOff; if(Array.isArray(n.meta.cases)) n.meta.cases.forEach(c=>{ if(c) delete c.off; });      // "Disable branch" is gone (js/branches.js offFlagsToBlocks)
   if(n.type==='agent'){ n.meta.promptPaths=promptPathsIn(n.meta,n); delete n.promptPaths;   // saved before promptPaths moved into metadata
     n.meta.filePaths=pathRowsIn(n.meta.filePaths); n.meta.cache=cacheIn(n.meta.cache,true); }
 }

@@ -1,7 +1,7 @@
 /* ===================== Edge panel and panel width =====================
    A selected edge opens the same right-hand panel as a node (layout in the style of draw.io's Format panel:
    folding sections, one label and one control per row). Only what an edge already has is shown: the shape,
-   line, width and colour of docs/edge-appearance.md, Block from here / Disable branch (docs/disabled-branches.md),
+   line, width and colour of docs/edge-appearance.md, Block from here (docs/disabled-branches.md),
    Reset path / Reset label and Delete. Nothing here is new in the JSON.
    The panel's left edge is a grip: drag it to change the width of the panel (nodes and edges alike),
    double-click it to put the width back. The width is kept in localStorage (wf-panel-width-v1), not in the workflow. */
@@ -98,8 +98,8 @@ function buildEdgePanel(e){
 
   /* ---- Debugging ---- */
   const blk=h('button',{type:'button',class:'btn sm',onclick:()=>act('block')});
-  const off=h('button',{type:'button',class:'btn sm',onclick:()=>act('off')});
-  const dbgSec=sec('Debugging',[h('div',{class:'ebtns wrap'},blk,off),h('small',{class:'ehint'},'Greyed parts do not run and are left out of the exported JSON.')]);
+  const dbgHint=h('small',{class:'ehint'});
+  const dbgSec=sec('Debugging',[h('div',{class:'ebtns wrap'},blk),dbgHint]);
 
   pbody.append(lblSec,pathSec,dbgSec,
     h('div',{class:'edel'},h('button',{type:'button',class:'btn danger',title:'Delete this edge (Delete key)',onclick:()=>act('delete')},'Delete edge')));
@@ -123,9 +123,10 @@ function buildEdgePanel(e){
     const on=!!x.blocked; blk.textContent=on ? 'Unblock' : 'Block from here'; blk.setAttribute('aria-pressed',on);
     blk.title=on ? 'Blocked from here: this edge and everything after it are grey and left out of the exported JSON — click to run them again'
                  : 'Block from here for debugging: this edge and everything after it do not run, turn grey and are left out of the exported JSON';
-    const sn=byId(x.from), can=isCaseEdge(x), coff=can && caseFlag(sn,x.port);
-    off.hidden=!can; off.disabled=on; off.textContent=coff ? 'Enable branch' : 'Disable branch'; off.setAttribute('aria-pressed',coff);
-    off.title=on ? 'The edge is blocked — unblock it first' : coff ? 'This branch is disabled — click to enable it again' : 'Disable this branch for debugging: it turns grey and is left out of the exported JSON';
+    const sn=byId(x.from), can=isCaseEdge(x);
+    dbgHint.textContent='Greyed parts do not run and are left out of the exported JSON.'+(can ? (isIf(sn)
+      ? ' On this output of an If/Else the edge and its branch are left out; the route keys keep this EdgeId.'
+      : ' This edge leaves a case output: blocking it also takes that case out of the export (later cases move up).') : '');
   };
   edgeSync(e);
 }

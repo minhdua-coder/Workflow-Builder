@@ -10,6 +10,7 @@ const setNameInput=()=>{ const n=curItem()?.name||''; $('#wfName').value=n; docu
 function mountState(s){
   state={nodes:[],edges:s.edges||[],view:s.view||{x:0,y:0,k:1},seq:s.seq||1,counters:s.counters||{}};
   layer.textContent=''; els.clear(); selected=null; picked.clear();
+  const turned=offFlagsToBlocks(s.nodes,state.edges);      // "Disable branch" (removed 29 Dec 2026) → Block from here on that output's edges (js/branches.js)
   for(const n of s.nodes){ normalizeNode(n); state.nodes.push(n); mountNode(n); }
   const gs=groupsIn(s.groups); if(gs.length) state.groups=gs;      // display-only frames (groups.js)
   if(s.envId) state.envId=s.envId;      // the environment this workflow picked (js/environments.js): UI only, not exported
@@ -20,6 +21,7 @@ function mountState(s){
   }
   renderPanel(); applyView(); renderEdges(); renderEnvPick();
   if(back){ save(true); toast(backNote(back),'ok'); }
+  else if(turned){ save(true); toast(`${turned} disabled branch${turned>1?'es are':' is'} now blocked on ${turned>1?'their edges':'its edge'} (Block from here): same result, left out of the exported JSON`,'ok'); }
 }
 function activate(id){
   histStash();

@@ -70,7 +70,7 @@ The node checks its conditions on the data it receives, then sends that data, **
 On import, the output of an edge is found by its `SourceHandle` (`true` / `false`), or, when there is none, by its `EdgeId`: the edge named in `routeEdgeKey` goes to `true`, the one in `elseRouteEdgeKey` to `false`. So the backend sample (edges `e-true` / `e-false` without a `SourceHandle`) imports correctly. The two keys are not stored: on every export they are taken from the edges as they are then, so they always name the current edges.
 
 ### A key without an edge (standard)
-When a branch is switched off for debugging (⊘ Disable branch, or Block from here on its edge), the export leaves out its edge and nodes, but the key keeps the `EdgeId` of that edge ([disabled-branches.md](disabled-branches.md)). An output that is not connected at all exports `""`, which Validate reports.
+When a branch is blocked for debugging (Block from here on its edge, or the block button on the output in the panel), the export leaves out its edge and nodes, but the key keeps the `EdgeId` of that edge ([disabled-branches.md](disabled-branches.md)). An output that is not connected at all exports `""`, which Validate reports.
 
 The backend treats a key that names **no edge of the workflow** (or `""`) as **"this branch ends here"**: when that output is taken, the run continues on no edge from this node, and the run ends normally when nothing else is running, as at an End node. It is not an error at run time. The backend validator may warn about it, but must not reject the workflow.
 
@@ -119,7 +119,7 @@ The next node receives **the context the If/Else received, unchanged**, on both 
 * Two fixed dots on the right: green **true** on top, orange **false** below. Each connects to one node; a third edge is refused.
 * The edge label shows `true: <branchName>` or `false`; a `true` edge without a condition shows a warning.
 * Panel: `branchName`, `logicOperator`, the condition rows (property with suggestions · operator · value) and the two outputs with their `EdgeId`.
-* **⊘ Disable branch** (panel or edge toolbar) and **Block from here** work as for a Switch: the branch is greyed and left out of the export; the keys stay ([above](#a-key-without-an-edge-standard)).
+* **Block from here** (edge panel, or the block button on the output in the node panel) works as for a Switch: the branch is greyed and left out of the export; the keys stay ([above](#a-key-without-an-edge-standard)).
 * A Merge branch fed straight from an If/Else is named after `branchName` for `true` and `else` for `false`.
 * Undo / Redo, copy / paste, Duplicate, Arrange and the Node JSON editor work as for other nodes. In the Node JSON editor `routeEdgeKey` / `elseRouteEdgeKey` are shown but not taken on Apply; the edges decide them.
 * Validate reports: empty `branchName`, no condition (the backend then always takes `false`), a condition with a value but no property, a property that uses `variables.` or does not start with `context.`, `global.`, `input.` or `nodes.`, a `global.` / `input.` / `context.` name that is not known there, an unknown operator, an empty value where one is required, an output without an edge (its key would be `""`), extra branches, and two branches with the same name.

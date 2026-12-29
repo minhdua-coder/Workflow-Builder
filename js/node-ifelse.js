@@ -6,7 +6,7 @@
  * Inside the builder it reuses the outputs of a Switch / Conditional Split (hasCases):
  *   port 0         = the "true" output  ↔ meta.cases[0] = {label: branchName, logicOperator, conditions:[{property, operator, value}]}
  *   port 'default' = the "false" output (else)
- * so connecting, ⊘ Disable branch, Block from here, Merge branch names, undo and copy work as for those nodes.
+ * so connecting, Block from here, Merge branch names, undo and copy work as for those nodes.
  * Export: SourceHandle "true" / "false"; routeEdgeKey / elseRouteEdgeKey = the EdgeId of the edge on that output.
  * meta.moreBranches = branches after the first found in imported JSON: kept as they are and exported again, Validate warns. */
 
@@ -41,7 +41,7 @@ function ifCondOut(c){
   if(!ifNoValue(c.operator)) o.value=String(c.value??'');      // the backend sample writes the value as text ("5")
   return o;
 }
-/** EdgeId of the edge on output p (0 = true, 'default' = false), '' when none. Uses every edge, also one on a disabled branch. */
+/** EdgeId of the edge on output p (0 = true, 'default' = false), '' when none. Uses every edge, also a blocked one. */
 const ifEdgeKey=(n,p)=>state.edges.find(e=>e.from===n.id && e.port===p)?.id||'';
 /** metadata for the export, in the backend shape */
 function ifMetaOut(n){

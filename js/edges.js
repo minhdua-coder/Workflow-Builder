@@ -48,7 +48,7 @@ function fixPorts(){
 function syncInputs(n){
   const el=els.get(n.id); if(!el) return;
   const sl=inputSlots(n), nameOf=i=>n.meta.inputs[i] ? n.meta.inputs[i].alias.trim() : null;
-  const offIn=i=>!nodeOff(n) && edgeOff(inEdge(n,i));      // the branch into input i is disabled (js/branches.js)
+  const offIn=i=>!nodeOff(n) && edgeOff(inEdge(n,i));      // the branch into input i is blocked (js/branches.js)
   const sig=JSON.stringify(sl.map(i=>[i,!!inEdge(n,i),nameOf(i),offIn(i)]));
   if(el._sig===sig) return; el._sig=sig;
   el.querySelectorAll('.port.in,.plabel').forEach(x=>x.remove());
@@ -76,7 +76,7 @@ function syncSwitch(n){
     d.title=iff ? `${nameOf(p)} output — ${p==='default' ? 'taken when the conditions do not hold' : 'taken when the conditions hold'}. `+(used.has(p) ? 'Already connected' : 'Drag from this dot to connect a node')
       : dflt ? (used.has(p)?'Default output already connected':split ? 'Default output — gets the items that match no case. Drag from this dot to connect a node' : 'Default output — taken when no case matches. Drag from this dot to connect a node')
                  : (nameOf(p) ? nameOf(p)+' — ' : '')+(used.has(p)?'Output already connected':nameOf(p) ? 'drag from this dot to connect a node' : 'Drag from this dot to connect another node');
-    if(caseOff(n,p)) d.title=`${dflt ? 'default' : nameOf(p)||`Case ${p+1}`} — disabled: greyed and left out of the exported JSON. Enable it again in the panel or the edge toolbar`;
+    if(caseOff(n,p)) d.title=`${dflt ? 'default' : nameOf(p)||`Case ${p+1}`} — blocked: greyed and left out of the exported JSON. Select its edge and press Unblock`;
     d.style.top=top+'px';
     el.appendChild(d);
     if(dflt || iff){ const lb=document.createElement('div'); lb.className='plabel pl-dflt'+(iff && !dflt ? ' pl-true' : '')+(caseOff(n,p)?' off':''); lb.textContent=iff ? nameOf(p) : 'default'; lb.style.top=(top-7)+'px'; el.appendChild(lb); }
@@ -143,8 +143,8 @@ function renderEdges(){
       const lt=svgEl('text',{class:'edge-lbl',x:(rg.xl+rg.xr)/2,y:rg.yb-(sel?14:6)}); lt.textContent='continue'; g.append(lt);
     }
     let lab=ret ? null : edgeLabel(e);
-    if(lab && caseOff(s,e.port)) lab={...lab, text:(caseBlocked(s,e.port) ? 'blocked · ' : 'off · ')+lab.text, empty:false, off:true};
-    else if(lab && off) lab={...lab, empty:false, off:true};      // a case of a Switch / Conditional Split that lies inside a disabled branch: grey too
+    if(lab && caseOff(s,e.port)) lab={...lab, text:'blocked · '+lab.text, empty:false, off:true};
+    else if(lab && off) lab={...lab, empty:false, off:true};      // a case of a Switch / Conditional Split that lies after a blocked edge: grey too
     if(lab){   // Switch / Conditional Split: the case label + value are shown on the edge (click to open the panel and edit)
       const pt=labelAt(e,geo,vis,len);
       const pill=svgEl('g',{class:'edge-pill'+(lab.empty?' empty':'')+(lab.off?' off':'')+(ed && (ed.kind==='label' || ed.kind==='rot') && ed.id===e.id && ed.moved?' dragging':''),'data-case-edge':e.id,
@@ -304,8 +304,7 @@ function leaveStepped(e,shape){
     grp(btn('line','','Solid line',ic('<path d="M2,8 H20"/>')), btn('line','dashed','Dashed line',ic('<path d="M2,8 H20" stroke-dasharray="3.4 4.4"/>'))),
     grp(btn('width','1.2','Thin line',ic('<path d="M3,8 H19" stroke-width="1.2"/>')), btn('width','','Normal line',ic('<path d="M3,8 H19" stroke-width="2.4"/>')), btn('width','4','Thick line',ic('<path d="M3,8 H19" stroke-width="5"/>'))),
     grp(...EDGE_COLORS.map(([n,c])=>{ const b=btn('color',c,n+' color','<i></i>','sw'); b.style.setProperty('--sw',c||'linear-gradient(135deg,#adb1b5 50%,#e00842 50%)'); return b; })),
-    grp(btn('block','','Block from here for debugging: this edge and everything after it do not run, turn grey and are left out of the exported JSON','Block from here','act'),
-        btn('off','','Disable this branch for debugging: it turns grey and is left out of the exported JSON','Disable branch','act')),
+    grp(btn('block','','Block from here for debugging: this edge and everything after it do not run, turn grey and are left out of the exported JSON','Block from here','act')),
     grp(btn('reset','','Put the path back to automatic','Reset path','act'), btn('lreset','','Put the label back in its usual place, upright','Reset label','act'), btn('delete','','Delete this edge (Delete key)','Delete','act danger')));
   edgeBar.addEventListener('click',ev=>{
     const b=ev.target.closest('button'), e=selEdge(); if(!b || !e) return;
@@ -316,7 +315,6 @@ function leaveStepped(e,shape){
 function edgeAct(e,k,v){
   if(k==='delete') return removeEdge(e.id);
   if(k==='block'){ setEdgeBlocked(e,!e.blocked); return; }
-  if(k==='off'){ const s=byId(e.from); setCaseOff(s,e.port,!caseFlag(s,e.port)); return; }
   if(k==='lreset'){ delete e.lbl; delete e.lrot; renderEdges(); save(); return; }
   if(k==='reset'){ if(!hasOwnPath(e)) delete e.lane; delete e.points; delete e.route; delete e.run; renderEdges(); save(); return; }
   if(k==='shape') return setEdgeStyle('shape', v===(isRet(e)?'step':'curved') ? undefined : v, e);
@@ -338,12 +336,6 @@ function syncEdgeBar(){
       const on=!!e.blocked; b.textContent=on ? 'Unblock' : 'Block from here'; b.setAttribute('aria-pressed',on);
       b.title=on ? 'Blocked from here: this edge and everything after it are grey and left out of the exported JSON — click to run them again'
                  : 'Block from here for debugging: this edge and everything after it do not run, turn grey and are left out of the exported JSON';
-    }
-    if(k==='off'){      // only for an edge that leaves a case or the default output of a Switch / Conditional Split; locked while the edge is blocked
-      const s=byId(e.from), can=isCaseEdge(e), on=can && caseFlag(s,e.port), blk=!!e.blocked;
-      b.hidden=!can; b.disabled=blk; b.textContent=on ? 'Enable branch' : 'Disable branch'; b.setAttribute('aria-pressed',on);
-      b.title=blk ? 'The edge is blocked — unblock it first; this button comes back then'
-          : on ? 'This branch is disabled (grey, left out of the exported JSON) — click to enable it again' : 'Disable this branch for debugging: it turns grey and is left out of the exported JSON';
     }
   });
 }

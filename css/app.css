@@ -531,10 +531,11 @@ body.tab-agents .wf-only{display:none !important}
 .edge-g.picked .edge, .edge-g.picked .edge-flow{filter:drop-shadow(0 0 2.5px var(--accent))}
 #marquee[hidden]{display:none}
 
-/* disabled branch controls in the Switch / Conditional Split panel */
+/* Block from here shortcut on each output in the Switch / Conditional Split / If/Else panel */
 .xbtn.offbtn{font-size:12px}
 .xbtn.offbtn:hover{background:var(--ch-100); border-color:var(--ch-300); color:var(--text)}
-.xbtn.offbtn.on{background:#eef0f2; border-color:#9aa0a6; color:#333d47}
+.xbtn.offbtn.on{background:#fdecef; border-color:var(--bad); color:var(--text)}
+.offbtn-none{display:inline-block; width:24px}
 .lrow.case-off > :not(.offbtn), .fcard.case-off > :not(.top), .fcard.case-off .top > :not(.offbtn), .dfltbox.case-off > :not(.offbtn){opacity:.5}
 .case-off input,.case-off select{background:#f3f4f5}
 .dfltbox.ifout{margin-top:10px; padding:7px 9px; border:1px solid var(--warn); border-radius:8px; background:#fffaf0; font-size:12px}

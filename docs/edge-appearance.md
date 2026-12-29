@@ -45,7 +45,7 @@ Every field is optional; only what differs from the default is written.
 
 ## Edge panel in the builder
 Clicking an edge opens the right-hand panel, the same panel as a node (js/panel-edge.js), laid out like draw.io's Format panel with folding sections:
-**Connection** (From / To node, a click opens that node; the case output with **Edit case**; EdgeId), **Line** (Shape, Pattern, Width 1 – 8 with Thin / Normal / Thick, Color: the presets or any `#rrggbb`), **Label** (only for an edge with a case label: Reset label), **Path** (Reset path), **Debugging** (Block from here, Disable branch) and **Delete edge**. These write exactly the `Appearance` fields above; nothing new goes in the JSON. The floating edge toolbar is no longer shown.
+**Connection** (From / To node, a click opens that node; the case output with **Edit case**; EdgeId), **Line** (Shape, Pattern, Width 1 – 8 with Thin / Normal / Thick, Color: the presets or any `#rrggbb`), **Label** (only for an edge with a case label: Reset label), **Path** (Reset path), **Debugging** (Block from here) and **Delete edge**. These write exactly the `Appearance` fields above; nothing new goes in the JSON. The floating edge toolbar is no longer shown.
 The panel's width can be changed by dragging its left edge (mouse, pen or touch); double-click the edge to put it back to 360 px. The width is kept in the browser only.
 
 ## Moving an edge in the builder

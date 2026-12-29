@@ -15,7 +15,7 @@ const lc=x=>String(x??'').trim().toLowerCase();
 const isMatchedCase=name=>lc(String(name??'').split('.')[0])===lc(MATCHED_CASE);
 /** nodes with an edge into n (each node once) */
 const prevOf=n=>{ const use=liveFor(n); return [...new Set(state.edges.filter(e=>e.to===n.id && use(e)).map(e=>e.from))].map(byId).filter(Boolean); };
-/** Edges that count for node r: all of them inside a disabled branch, otherwise only the enabled ones (js/branches.js) */
+/** Edges that count for node r: all of them for a node after a blocked edge, otherwise only the ones that still run (js/branches.js) */
 const liveFor=r=>{ const off=offParts(); return !off.any || off.nodes.has(r.id) ? ()=>true : e=>!off.edges.has(e.id); };
 /** names the Start node declares: inputSchema fields + inputDefaults keys */
 function startFieldNames(){
@@ -61,7 +61,7 @@ function outKeys(q,n,seen=[]){
   if(q.type==='aggregate') return {from:q, keys:[...new Set([q.meta.outputVariable.trim(), AGG_COUNT])].filter(Boolean), closed:!!q.meta.outputVariable.trim()};      // exactly these two keys (docs/node-aggregate.md)
   if(q.type==='join') return {from:q, keys:[...new Set([q.meta.outputVariable.trim(), ...JOIN_RESERVED])].filter(Boolean), closed:!!q.meta.outputVariable.trim()};      // exactly these four keys (docs/node-join.md)
   if(q.type==='split') return {from:q, keys:[...new Set([q.meta.outputVariable.trim(), FIRST_ITEM])].filter(Boolean), closed:!!q.meta.outputVariable.trim()};      // exactly these two keys
-  if(hasInputs(q)){ const ins=q.meta.inputs.filter((x,i)=>nodeOff(q) || !edgeOff(inEdge(q,i)));      // a disabled branch is left out
+  if(hasInputs(q)){ const ins=q.meta.inputs.filter((x,i)=>nodeOff(q) || !edgeOff(inEdge(q,i)));      // a blocked branch is left out
     return {from:q, keys:ins.map(x=>x.alias.trim()).filter(Boolean), closed:ins.every(x=>x.alias.trim())}; }      // exactly the branch names
   return {from:q, keys:[], closed:false};
 }
@@ -215,7 +215,7 @@ function splitOutput(q,n,seen){
 /** Merge: one field per branch, holding what the last node of that branch put out */
 function mergeOutput(q,seen){
   const fields=q.meta.inputs.flatMap((x,i)=>{
-    const e=inEdge(q,i), s=e && byId(e.from); if(!s || !x.alias.trim() || (edgeOff(e) && !nodeOff(q))) return [];      // a disabled branch is left out
+    const e=inEdge(q,i), s=e && byId(e.from); if(!s || !x.alias.trim() || (edgeOff(e) && !nodeOff(q))) return [];      // a blocked branch is left out
     const o=seen.includes(q) ? {fields:[]} : outputOf(s,q,[...seen,q]), skip=maySkip(q,e), known=!unknownIn({from:s,...o}) && s.type!=='start', lab=edgeLabel(e)?.text;
     return [{name:x.alias.trim(), type:(known ? 'object' : 'any')+(skip ? ' | null' : ''), children:o.fields,
       note:`output of "${s.name}"${lab && lab!==x.alias.trim() ? ` (${lab})` : ''}${known ? '' : ' — fields are not known'}${skip ? ' · null when this branch did not run' : ''}`}];
