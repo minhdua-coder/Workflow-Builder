@@ -70,7 +70,7 @@ function offFlagsToBlocks(nodes,edges){
   return k;
 }
 /** Name of output p for messages: Case 2 "VIP" / default */
-const outName=(n,p)=>isIf(n) ? (p==='default' ? 'the false output' : `the true output${String(n.meta.cases[0]?.label??'').trim() ? ` "${n.meta.cases[0].label.trim()}"` : ''}`) : p==='default' ? 'default' : `Case ${p+1}${String(n.meta.cases[p]?.label??'').trim() ? ` "${n.meta.cases[p].label.trim()}"` : ''}`;
+const outName=(n,p)=>isFork(n) ? forkName(n,p) : isIf(n) ? (p==='default' ? 'the false output' : `the true output${String(n.meta.cases[0]?.label??'').trim() ? ` "${n.meta.cases[0].label.trim()}"` : ''}`) : p==='default' ? 'default' : `Case ${p+1}${String(n.meta.cases[p]?.label??'').trim() ? ` "${n.meta.cases[p].label.trim()}"` : ''}`;
 
 /** Grey the switched-off nodes on the canvas (edges and dots are drawn by renderEdges / syncSwitch). */
 function paintOff(){

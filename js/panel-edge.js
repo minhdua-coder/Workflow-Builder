@@ -53,7 +53,7 @@ function buildEdgePanel(e){
   const conn=[row('From',nodeBtn(s)), row('To',nodeBtn(d))];
   if(lab){
     const edit=Number.isInteger(e.port) && hasCases(s) && !isIf(s)
-      ? h('button',{type:'button',class:'linkbtn',title:'Open the node at this case to change its label / value',onclick:()=>{ pendingFocus={id:e.from, idx:e.port}; select({kind:'node',id:e.from},'keep'); renderPanel(true); }},'Edit case')
+      ? h('button',{type:'button',class:'linkbtn',title:isFork(s) ? 'Open the Fork at this branch to change its name' : 'Open the node at this case to change its label / value',onclick:()=>{ pendingFocus={id:e.from, idx:e.port}; select({kind:'node',id:e.from},'keep'); renderPanel(true); }},isFork(s) ? 'Edit branch' : 'Edit case')
       : null;
     conn.push(row('Output',h('span',{class:'eout'},h('span',{class:'eouttxt'+(lab.empty?' bad':'')},lab.text),edit)));
   }
@@ -126,6 +126,7 @@ function buildEdgePanel(e){
     const sn=byId(x.from), can=isCaseEdge(x);
     dbgHint.textContent='Greyed parts do not run and are left out of the exported JSON.'+(can ? (isIf(sn)
       ? ' On this output of an If/Else the edge and its branch are left out; the route keys keep this EdgeId.'
+      : isFork(sn) ? ' This edge leaves a Fork branch: blocking it also takes that branch out of the export (later branches move up).'
       : ' This edge leaves a case output: blocking it also takes that case out of the export (later cases move up).') : '');
   };
   edgeSync(e);

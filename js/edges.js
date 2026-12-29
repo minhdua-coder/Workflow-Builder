@@ -26,6 +26,7 @@ function fixPorts(){
     const own=state.edges.filter(e=>e.from===n.id);
     if(!hasCases(n)){ own.forEach(e=>{ delete e.port; }); continue; }
     if(isIf(n)){ fixIfPorts(n); continue; }      // If/Else: true (0) and false ('default') only
+    if(isFork(n)) fixForkPorts(n);      // Fork: no default output
     const taken=new Set();
     let hasDefault=false;      // at most one edge can leave from the fixed "default" dot
     for(const e of own){
@@ -64,7 +65,8 @@ function syncInputs(n){
 function syncSwitch(n){
   const el=els.get(n.id); if(!el) return;
   const sl=switchSlots(n), used=new Set(state.edges.filter(e=>e.from===n.id).map(e=>e.port));
-  const split=n.type==='split', iff=isIf(n), nameOf=p=>iff ? (p==='default' ? 'false' : 'true') : split && n.meta.cases[p] ? `Case ${p+1}${n.meta.cases[p].label.trim() ? ` "${n.meta.cases[p].label.trim()}"` : ''}` : '';
+  const split=n.type==='split', iff=isIf(n), fork=isFork(n), nameOf=p=>iff ? (p==='default' ? 'false' : 'true') : fork ? (n.meta.cases[p] ? forkName(n,p) : '') : split && n.meta.cases[p] ? `Case ${p+1}${n.meta.cases[p].label.trim() ? ` "${n.meta.cases[p].label.trim()}"` : ''}` : '';
+  if(fork){ const sm=el.querySelector('.lbl small'); if(sm) sm.textContent=forkModeLabel(n); }      // the node shows how its branches run
   const sig=sl.map(p=>p+(used.has(p)?'u':'f')+(caseOff(n,p)?'x':'')+nameOf(p)).join(',');
   if(el._sig===sig) return; el._sig=sig;
   el.querySelectorAll('.port.out,.plabel').forEach(x=>x.remove());
@@ -87,6 +89,7 @@ function syncSwitch(n){
 function edgeLabel(e){
   const s=byId(e.from);
   if(isIf(s)) return ifEdgeLabel(s,e);
+  if(isFork(s)) return forkEdgeLabel(s,e);
   if(hasCases(s) && e.port==='default') return {text:'default', empty:false, dflt:true};
   if(!hasCases(s) || !Number.isInteger(e.port)) return null;
   const c=s.meta.cases[e.port], cut=(t,max=28)=>t.length>max ? t.slice(0,max-1)+'…' : t;

@@ -711,6 +711,16 @@ function buildPanel(n){
           h('small',{class:'note'},'New node: the backend has to implement it first (docs/node-conditional-split.md).')]));
       break; }
 
+    case 'fork': {
+      pbody.append(
+        h('p',{class:'note',style:'margin:12px 0 0'},'Splits the flow into several branches without any condition: every branch runs, and every branch receives the same data, the context this node received, unchanged. Put a Merge after the branches to wait for all of them and read each result under its own name.'),
+        sec('Branches',[forkEditor(n),
+          h('small',{class:'note'},'Drag from the empty dot of the node to another node → a branch is added. Branch i ↔ SourceHandle output-i.'),
+          h('small',{class:'note'},'If a branch fails, the run fails and the Merge does not start. Parallel: branches already running are stopped. Sequential: later branches do not start. Inside a Loop body continueOnIterationError decides as usual.'),
+          h('small',{class:'note'},'A branch cannot read the nodes of another branch (nodes.<nodeId>), not even in sequential mode: read them after the Merge.'),
+          h('small',{class:'note'},'New node: the backend has to implement it first (docs/node-fork.md).')]));
+      break; }
+
     case 'merge': {
       const issues=h('div',{id:'fltIssues'}); refreshFilterIssues(n,issues);
       pbody.append(

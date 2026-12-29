@@ -17,7 +17,7 @@ docs/               specs for the backend and notes on behaviour
 
 | File | What it holds |
 |---|---|
-| `config.js` | Sizes, node types (`TYPES`, `PALETTE`, icons), storage keys, helpers for Switch / Conditional Split / If/Else outputs and Merge inputs |
+| `config.js` | Sizes, node types (`TYPES`, `PALETTE`, icons), storage keys, helpers for Switch / Conditional Split / If/Else / Fork outputs and Merge inputs |
 | `state.js` | The `state` object, the selection, DOM handles (`$`, `canvas`, `world`, …), `svgEl` |
 | `util.js` | `byId`, `toast`, screen ↔ canvas coordinates, `applyView` |
 | `geometry.js` | Where ports sit and how every edge is drawn: `edgeGeom`, curves, steps, lanes, Loop return paths (`returnGeom`), which part of an edge is under the pointer |
@@ -32,6 +32,7 @@ docs/               specs for the backend and notes on behaviour
 | `arrange.js` | Arrange with ELK (`planLayout`, `runElk`, `setLanes`), Arrange of a part (`arrangeScope`, `downstream`), Validate, Reset, the Export and Import dialogs |
 | `node-meta.js` | Node metadata: defaults, conditions, cases, aliases, mappings, schemas, the File node's operations (docs/node-file.md), the Aggregate checks (docs/node-aggregate.md), the Join checks (docs/node-join.md), the Agent result cache settings (`cacheIn`, `cacheOut`, `cacheIssues`, docs/node-agent-cache.md), and the checks Validate runs on them |
 | `node-ifelse.js` | The If/Else node (nodeType `if/else`): its one branch, the true / false outputs, export and import in the backend shape (`routeEdgeKey`, `elseRouteEdgeKey`), the panel editor, Validate checks and its output (the context passed on unchanged) (docs/node-if-else.md) |
+| `node-fork.js` | The Fork node (nodeType `fork`): branches without a condition that all run, `mode` parallel / sequential, the output dots (no `default`), export and import (`mode`, `branches[{alias}]`), the panel editor, Validate checks and its output (the context passed on unchanged to every branch) (docs/node-fork.md) |
 | `scopes.js` | Data scopes: what each node receives and produces (`contextAt`, `outputOf`, `varsAt`), the Data scopes panel |
 | `node-refs.js` | Node references `nodes.<nodeId>.<field>`: what each node's output is for a later node (`nodeOutputFor`), Validate, suggestions, rename, the nodes section of the Data scopes panel, and the way back from the short-lived `previous` format (docs/node-references.md) |
 | `workflow-json.js` | The exported format: `nodeToJson`, `buildDefinition`, `importWorkflow`, edge `Appearance` |

@@ -44,6 +44,9 @@ function nodeToJson(n){
       md={collectionPath:m.collectionPath, itemAlias:m.itemAlias,
           cases:m.cases.map(c=>({label:c.label, matchMode:c.matchMode, conditions:conditionsOut(c.conditions)})), outputVariable:m.outputVariable};
       break;
+    case 'fork':
+      md=forkMetaOut(n);      // {mode, branches:[{alias}]} (docs/node-fork.md)
+      break;
     case 'merge':
       md={inputs:m.inputs.map(x=>({alias:x.alias}))};
       break;
@@ -131,6 +134,8 @@ function metaFromJson(type,md,node){
         joinType:String(md.joinType??d.joinType), multipleMatches:String(md.multipleMatches??d.multipleMatches), outputVariable:String(md.outputVariable??d.outputVariable)}); break; }
     case 'file':
       Object.assign(d,{operation:String(md.operation??d.operation), filePath:String(md.filePath??''), skip:limitIn(md.skip), take:limitIn(md.take)}); break;
+    case 'fork':
+      Object.assign(d,forkMetaIn(md)); break;
     case 'merge':
       d.inputs=(Array.isArray(md.inputs)?md.inputs:[]).map(x=>({alias:String((typeof x==='string' ? x : x?.alias)??'')})); break;
     case 'ifelse':

@@ -6,6 +6,7 @@ Joins branches that run in the same run. It **waits until every branch that runs
 
 ## Rules
 1. A branch that **did not run is not waited for**: a Conditional Split branch without items (it is [skipped](node-conditional-split.md), settled 22 Dec 2026) or the outputs that a Switch did not take.
+   After a [Fork](node-fork.md) every branch runs, so the Merge waits for all of them and none of them is `null`.
 2. The node runs one time per run (inside a Loop body: one time per iteration), after the last branch that runs has finished.
 3. There is no "continue with the first branch" option. This was considered and rejected.
 4. The order in which the branches finish does not change the output.

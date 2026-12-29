@@ -6,10 +6,12 @@ const GAP_X = 104;          // Arrange: room between two columns
 const PORT_STEP = 22;       // vertical gap between the Switch output dots
 /** Switch and Conditional Split share their outputs: meta.cases[i] ↔ the edge from dot i (SourceHandle output-i) + the fixed "default" dot.
  *  Switch sends the whole run into one branch; Conditional Split divides a list, so several branches can get items in the same run. */
-const hasCases = n => !!n && (n.type==='switch' || n.type==='split' || n.type==='ifelse');
+const hasCases = n => !!n && (n.type==='switch' || n.type==='split' || n.type==='ifelse' || n.type==='fork');
+/** Fork (nodeType "fork") reuses these outputs without the "default" dot: port i = branch i, every branch runs (js/node-fork.js, docs/node-fork.md) */
+const isFork = n => !!n && n.type==='fork';
 /** If/Else (nodeType "if/else") reuses these outputs with exactly two dots: port 0 = true, 'default' = false (js/node-ifelse.js, docs/node-if-else.md) */
 const isIf = n => !!n && n.type==='ifelse';
-const newCase = n => n.type==='split' ? {label:'', matchMode:'all', conditions:[newCondition()]} : isIf(n) ? newIfBranch() : {label:'',value:''};
+const newCase = n => isFork(n) ? newForkBranch(n) : n.type==='split' ? {label:'', matchMode:'all', conditions:[newCondition()]} : isIf(n) ? newIfBranch() : {label:'',value:''};
 /** Output dots, top to bottom = connected ports + 1 empty dot to connect more + the fixed "default" dot (port 'default').
  *  Conditional Split also shows a dot for every case that is not connected yet.
  *  The connected dots are ordered by how high their target node stands, so edges leave in the order their targets lie and do not cross.
@@ -18,13 +20,13 @@ const newCase = n => n.type==='split' ? {label:'', matchMode:'all', conditions:[
 function switchSlots(n){
   if(isIf(n)) return [0,'default'];      // If/Else: always the true and the false dot
   const own=state.edges.filter(e=>e.from===n.id && Number.isInteger(e.port)), used=[...new Set(own.map(e=>e.port))];
-  const rest=[]; if(n.type==='split') n.meta.cases.forEach((c,i)=>{ if(!used.includes(i)) rest.push(i); });
+  const rest=[]; if(n.type==='split' || isFork(n)) n.meta.cases.forEach((c,i)=>{ if(!used.includes(i)) rest.push(i); });
   let p=0; while(used.includes(p) || rest.includes(p)) p++;    // empty dot = the smallest port (case) that has no edge yet
   rest.push(p);
   const y=new Map();
   for(const e of own){ if(y.has(e.port)) continue; const d=byId(e.to); y.set(e.port, !d ? Infinity : inBody(d,n) ? 1e9 : portPos(d,'in',e.inPort,true).y); }      // plain: the order must not depend on port sides (they depend on sizes)
   used.sort((a,b)=>(y.get(a)-y.get(b)) || a-b);
-  return [...used,...rest.sort((a,b)=>a-b),'default'];   // the "default" dot is always the last one and never goes away
+  return isFork(n) ? [...used,...rest.sort((a,b)=>a-b)] : [...used,...rest.sort((a,b)=>a-b),'default'];      // Fork: no default output   // the "default" dot is always the last one and never goes away
 }
 const nextPort = n => { if(isIf(n)) return ifNextPort(n) ?? 'default'; const used=new Set(state.edges.filter(e=>e.from===n.id && Number.isInteger(e.port)).map(e=>e.port)); let p=0; while(used.has(p)) p++; return p; };
 /** Switch case: how it compares the value at expressionPath. No operator (every case made before "is null" existed) = equals the text in `value`.
@@ -33,7 +35,7 @@ const IS_NULL='isNull';
 const caseOp = c => { const o=String(c?.operator??'').trim(); return !o || o.toLowerCase()==='equals' ? 'equals' : o.toLowerCase()==='isnull' ? IS_NULL : o; };
 const isNullCase = c => caseOp(c)===IS_NULL;
 const caseOut = c => ({label:c.label, ...(caseOp(c)==='equals' ? {} : {operator:caseOp(c)}), ...(isNullCase(c) ? {} : {value:c.value})});
-const blankCase = c => !c || (caseOp(c)==='equals' && !String(c.label??'').trim() && !String(c.value??'').trim() && !(c.conditions||[]).some(filledCondition));
+const blankCase = c => !c || ('alias' in c && !('label' in c) ? !String(c.alias??'').trim() || forkAutoAlias(c.alias) : (caseOp(c)==='equals' && !String(c.label??'').trim() && !String(c.value??'').trim() && !(c.conditions||[]).some(filledCondition)));
 /** Edge i ↔ case i (SourceHandle output-i). Make sure every port in use has a case. */
 function ensureCases(n){
   const mx=Math.max(-1,...state.edges.filter(e=>e.from===n.id && Number.isInteger(e.port)).map(e=>e.port));
@@ -43,6 +45,12 @@ function ensureCases(n){
 function trimCases(n){
   if(isIf(n)) return;      // If/Else always keeps its one branch
   const inUse=i=>state.edges.some(e=>e.from===n.id && e.port===i);
+  if(isFork(n)){      // Fork: a branch with a name the builder gave goes with its edge, wherever it stands; later ports move up (as Merge does with its inputs)
+    for(let i=n.meta.cases.length-1; i>=0; i--) if(blankCase(n.meta.cases[i]) && !inUse(i)){
+      n.meta.cases.splice(i,1); state.edges.forEach(e=>{ if(e.from===n.id && Number.isInteger(e.port) && e.port>i) e.port--; });
+    }
+    return;
+  }
   while(n.meta.cases.length && blankCase(n.meta.cases[n.meta.cases.length-1]) && !inUse(n.meta.cases.length-1)) n.meta.cases.pop();
 }
 /** Remove case i with its edge; later ports shift down by 1 so edge ↔ case stays aligned. */
@@ -82,7 +90,7 @@ const nextInput = n => { let i=0; while(inEdge(n,i)) i++; return i; };         /
 /** Name proposed for a branch: the case label when the edge comes straight from a Switch / Conditional Split, otherwise the name of its last node ("Đọc OCR" → docOCR). */
 function aliasBase(e){
   const s=byId(e.from), c=hasCases(s) && s.meta.cases[e.port];
-  const text=!hasCases(s) ? s?.name : isIf(s) ? (e.port==='default' ? 'else' : String(c?.label??'').trim() || 'ifTrue') : e.port==='default' ? 'default' : String(c?.label??'').trim() || String(c?.value??'').trim() || `case ${(e.port||0)+1}`;
+  const text=!hasCases(s) ? s?.name : isFork(s) ? String(c?.alias??'').trim() || `branch ${(e.port||0)+1}` : isIf(s) ? (e.port==='default' ? 'else' : String(c?.label??'').trim() || 'ifTrue') : e.port==='default' ? 'default' : String(c?.label??'').trim() || String(c?.value??'').trim() || `case ${(e.port||0)+1}`;
   const w=String(text??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').replace(/Đ/g,'D').split(/[^A-Za-z0-9_]+/).filter(Boolean);
   const a=w.map((x,i)=>i ? x[0].toUpperCase()+x.slice(1) : x===x.toUpperCase() ? x.toLowerCase() : x[0].toLowerCase()+x.slice(1)).join('');
   return !a ? `branch${e.inPort+1}` : /^\d/.test(a) ? 'branch'+a : a;
@@ -117,7 +125,7 @@ function moveInput(n,i,j){
   renderEdges(); save();
 }
 /** Number of output dots of a Switch / Conditional Split / If-Else, without ordering them (sizeOf must not depend on where other nodes stand). */
-const caseDots = n => isIf(n) ? 2 : new Set([...state.edges.filter(e=>e.from===n.id && Number.isInteger(e.port)).map(e=>e.port), ...(n.type==='split' ? n.meta.cases.keys() : [])]).size+2;
+const caseDots = n => isIf(n) ? 2 : new Set([...state.edges.filter(e=>e.from===n.id && Number.isInteger(e.port)).map(e=>e.port), ...(n.type==='split' || isFork(n) ? n.meta.cases.keys() : [])]).size+(isFork(n) ? 1 : 2);
 const dotsOf = n => hasCases(n) ? caseDots(n) : hasInputs(n) ? n.meta.inputs.length+1 : 0;
 const sizeOf = n => ({w:NODE_W, h: Math.max(NODE_H, dotsOf(n)*PORT_STEP+(dotsOf(n)?20:0))});
 const widthOf = n => sizeOf(n).w;
@@ -136,6 +144,7 @@ const ICONS = {
   ifelse: svgIcon('<path d="M12 3.5 20.5 12 12 20.5 3.5 12z"/><path d="M10 10.2a2.1 2.1 0 1 1 2.6 2c-.4.1-.6.5-.6.9v.4"/><circle cx="12" cy="15.9" r=".6" fill="currentColor" stroke="none"/>'),
   switch: svgIcon('<path d="M3 12h4.5"/><path d="M7.5 12c3.5 0 3-6 7.5-6H20"/><path d="M7.5 12c3.5 0 3 6 7.5 6H20"/><path d="M17.5 3.5 20 6l-2.5 2.5M17.5 15.5 20 18l-2.5 2.5"/>'),
   split : svgIcon('<path d="M3 6h3.5M3 12h3.5M3 18h3.5"/><path d="M10 12h2.5c2.5 0 2-6 4.5-6h3.5M12.5 12h8M12.5 12c2.5 0 2 6 4.5 6h3.5"/><path d="M18.5 4l2 2-2 2M18.5 10l2 2-2 2M18.5 16l2 2-2 2"/>'),
+  fork  : svgIcon('<circle cx="4.5" cy="12" r="1.6" fill="currentColor" stroke="none"/><path d="M6 12h3M9 12c3 0 3-6.5 6.5-6.5H20M9 12h11M9 12c3 0 3 6.5 6.5 6.5H20"/>'),
   merge : svgIcon('<path d="M3.5 6h3.5c2.5 0 2 6 4.5 6H20M3.5 12h8M3.5 18h3.5c2.5 0 2-6 4.5-6"/><path d="M17 9l3 3-3 3"/>'),
   filter: svgIcon('<path d="M3.5 5h17l-6.5 8v6.5l-4-2V13z"/>'),
   file  : svgIcon('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/>'),
@@ -154,6 +163,7 @@ const TYPES = {
   ifelse:{label:'If/Else',      sub:'True or false',  icon:ICONS.ifelse, color:'#b5651d', slug:'if'},
   switch:{label:'Switch',       sub:'Branch',         icon:ICONS.switch, color:'#c64a67'},
   split :{label:'Conditional Split', sub:'Split a list',  icon:ICONS.split,  color:'#a8483a'},
+  fork  :{label:'Fork',         sub:'Run branches',   icon:ICONS.fork,   color:'#2f6f8f'},
   merge :{label:'Merge',        sub:'Join branches',  icon:ICONS.merge,  color:'#2b7a78'},
   filter:{label:'Filter',       sub:'Filter a list',  icon:ICONS.filter, color:'#7a5195'},
   file  :{label:'File',         sub:'Work on a file', icon:ICONS.file,   color:'#3d6b99'},
@@ -167,10 +177,10 @@ const PALETTE_GROUPS = [
   {id:'ai',    label:'AI',            types:['agent']},
   {id:'integ', label:'Integrations',  types:['http','tool']},
   {id:'data',  label:'Data & files',  types:['setvar','filter','aggregate','join','file']},
-  {id:'flow',  label:'Flow control',  types:['loop','ifelse','switch','split','merge','end']},
+  {id:'flow',  label:'Flow control',  types:['loop','ifelse','switch','split','fork','merge','end']},
 ];
 const PALETTE = PALETTE_GROUPS.flatMap(g=>g.types);
 const PAL_KEY = 'workflow-builder-palette-v1';   // which palette groups are folded
 // nodeType trong JSON (nodeCode = "workflow." + nodeType)
-const NODE_TYPE = {start:'start', end:'end', http:'http', agent:'agent', setvar:'set_variable', loop:'loop', ifelse:'if/else', switch:'switch', split:'conditional_split', merge:'merge', filter:'filter', aggregate:'aggregate', join:'join', file:'file', tool:'mcp_tool'};
+const NODE_TYPE = {start:'start', end:'end', http:'http', agent:'agent', setvar:'set_variable', loop:'loop', ifelse:'if/else', switch:'switch', split:'conditional_split', fork:'fork', merge:'merge', filter:'filter', aggregate:'aggregate', join:'join', file:'file', tool:'mcp_tool'};
 for(const k in TYPES) TYPES[k].nt = NODE_TYPE[k];

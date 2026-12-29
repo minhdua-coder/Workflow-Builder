@@ -91,7 +91,8 @@ function branchNodes(n,x){
 function maySkip(n,x){
   const ins=state.edges.filter(e=>e.to===n.id).map(e=>({e,nodes:branchNodes(n,e)})), me=ins.find(i=>i.e===x);
   const portsTo=(s,i)=>state.edges.filter(o=>o.from===s.id && (o===i.e || i.nodes.has(o.to))).map(o=>o.port);
-  return [...me.nodes].map(byId).filter(hasCases).some(s=>{ const mine=portsTo(s,me); return ins.some(i=>{ const p=portsTo(s,i); return i!==me && !(p.length && p.every(k=>mine.includes(k))); }); });
+  return [...me.nodes].map(byId).filter(s=>hasCases(s) && !isFork(s)).some(      // every branch of a Fork runs, so a Fork never makes a branch skippable
+    s=>{ const mine=portsTo(s,me); return ins.some(i=>{ const p=portsTo(s,i); return i!==me && !(p.length && p.every(k=>mine.includes(k))); }); });
 }
 const BRANCH_RE=/^[A-Za-z_][A-Za-z0-9_-]*$/;      // no dot: context.a.b would be field b of branch a
 /** Merge: messages for the branches and their names */
@@ -282,6 +283,7 @@ function defaultMeta(type){
     case 'switch': return {expressionPath:'', cases:[], defaultCase:''};
     case 'ifelse': return {cases:[newIfBranch()], moreBranches:[]};      // one branch (true) + the false output (js/node-ifelse.js)
     case 'split' : return {collectionPath:'$.data', itemAlias:'item', aliasPaths:true, cases:[], outputVariable:'items'};
+    case 'fork'  : return {mode:FORK_DEFAULT_MODE, cases:[]};      // [{alias}] ↔ the edge from output dot i (js/node-fork.js)
     case 'merge' : return {inputs:[]};       // [{alias}] ↔ the edge into input dot i
     case 'filter': return {collectionPath:'$.data', itemAlias:'item', aliasPaths:true, matchMode:'all', conditions:[], limit:'', outputVariable:'filteredItems'};
     case 'aggregate': return {collectionPath:'', itemAlias:'item', valuePath:'item.url', skipEmpty:true, flatten:false, unique:false, outputVariable:'values'};
