@@ -1,12 +1,15 @@
 /* ===================== Config panel ===================== */
 const panel=$('#panel'), pbody=$('#panelBody');
-let panelId=null, curNode=null;
+let panelId=null, curNode=null, panelEdge=null;      // panelEdge: id of the edge the panel shows (js/panel-edge.js)
 
-function hidePanel(){ acClose(); panel.hidden=true; panelId=null; markScopes(null); }
+function hidePanel(){ acClose(); panel.hidden=true; panelId=null; panelEdge=null; markScopes(null); }
 
 function renderPanel(force){
+  const e = selected && selected.kind==='edge' ? state.edges.find(x=>x.id===selected.id) : null;
+  if(e){ renderEdgePanel(e,force); return; }      // an edge opens the same panel (js/panel-edge.js)
   const n = selected && selected.kind==='node' ? byId(selected.id) : null;
-  if(!n){ acClose(); panel.hidden=true; panelId=null; curNode=null; markScopes(null); return; }
+  if(!n){ acClose(); panel.hidden=true; panelId=null; panelEdge=null; curNode=null; markScopes(null); return; }
+  panelEdge=null;
   if(!force && panelId===n.id && !panel.hidden) return;      // clicking the same node again: keep the panel as is and don't lose focus
   const st=pbody.scrollTop, same=panelId===n.id;
   panelId=n.id; panel.hidden=false; buildPanel(n);
@@ -528,6 +531,7 @@ function renameNode(oldId,newId){
 
 function buildPanel(n){
   acClose(); curNode=n; const cfg=TYPES[n.type], m=n.meta;
+  panel.classList.remove('edgemode'); $('#panelSub').textContent='Node config'; $('#panelDup').hidden=false;
   $('#panelTitle').textContent=cfg.label;
   $('#panelIc').innerHTML=cfg.icon;
   panel.style.setProperty('--c',cfg.color);

@@ -43,6 +43,11 @@ Every field is optional; only what differs from the default is written.
 * Moving an end of an edge to another node follows the same rules as drawing a new edge. The style is kept; the bends and the label position are dropped (kept when only the output dot of the same two nodes changes).
 * `Label` is a share of the path, not a fixed point, so the label follows when nodes move, a bend is moved, the shape changes or **Arrange** runs; the offset stays the same. On import an invalid `Label` position (Position not a number from 0 to 1) is ignored and the label goes back to its usual place; `Rotation` is read on its own: a number is rounded and brought into -179 – 180 (for example -190 → 170), anything else is ignored. The turn stays the same when the edge changes direction (it is not tied to the line). Edges without a case label (Loop, plain edges) have no `Label`.
 
+## Edge panel in the builder
+Clicking an edge opens the right-hand panel, the same panel as a node (js/panel-edge.js), laid out like draw.io's Format panel with folding sections:
+**Connection** (From / To node, a click opens that node; the case output with **Edit case**; EdgeId), **Line** (Shape, Pattern, Width 1 – 8 with Thin / Normal / Thick, Color: the presets or any `#rrggbb`), **Label** (only for an edge with a case label: Reset label), **Path** (Reset path), **Debugging** (Block from here, Disable branch) and **Delete edge**. These write exactly the `Appearance` fields above; nothing new goes in the JSON. The floating edge toolbar is no longer shown.
+The panel's width can be changed by dragging its left edge (mouse, pen or touch); double-click the edge to put it back to 360 px. The width is kept in the browser only.
+
 ## Moving an edge in the builder
 * **Ends**: when an edge is selected (click it), each end shows a green handle with a white x, like draw.io, centred exactly where the edge meets the node's dot. Nothing shows on hover. Over a handle the pointer becomes a plus (`crosshair`). Drag a handle to another node, or to a dot of a Switch, Conditional Split or Merge, to move that end. Display only: the JSON does not change.
 * **Curved**: drag the plus in the middle of a part, or the line itself, to add a bend; drag a bend to move it, double-click it to remove it.

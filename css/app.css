@@ -377,7 +377,7 @@ body.connecting .node.drop-ok .port.target, body.connecting .node.drop-ok .port{
 #app{position:relative}
 #panel{
   --c:var(--accent);
-  width:360px; flex:none; background:var(--panel); border-left:1px solid var(--line);
+  position:relative; width:var(--pw,360px); flex:none; background:var(--panel); border-left:1px solid var(--line);
   display:flex; flex-direction:column; min-height:0; z-index:20;
 }
 #panelHead{display:flex; align-items:center; gap:10px; padding:12px 14px; border-bottom:1px solid var(--line)}
@@ -496,7 +496,7 @@ body.tab-agents .wf-only{display:none !important}
 @media (max-width:900px){ header .stat{display:none} }
 @media (max-width:720px){
   aside{width:150px} #hint{display:none}
-  #panel{width:min(360px,86vw)}
+  #panel{width:min(var(--pw,360px),86vw)}
 }
 
 #panel details.scp-node{border:0; padding:1px 0}
@@ -642,3 +642,47 @@ body.tab-envs .wf-only{display:none !important}
 .betime{font:600 12px ui-monospace,Consolas,monospace; color:var(--accent); white-space:nowrap; min-width:120px; text-align:right}
 .bebusy.done .betime{color:#14532d} .bebusy.fail .betime{color:var(--bad)}
 @media (prefers-reduced-motion:reduce){ .bebusy.on .betrack i{animation-duration:3s} }
+
+/* ---------- Panel width grip and the edge panel (js/panel-edge.js) ---------- */
+#panelGrip{position:absolute; left:-5px; top:0; bottom:0; width:10px; cursor:col-resize; z-index:30; touch-action:none; outline:none}
+#panelGrip::after{content:""; position:absolute; left:4px; top:0; bottom:0; width:2px; background:transparent; transition:background .12s}
+#panelGrip:hover::after, #panelGrip.on::after, #panelGrip:focus-visible::after{background:var(--accent)}
+#panelGrip::before{content:""; position:absolute; left:2px; top:50%; width:6px; height:34px; margin-top:-17px; border-radius:3px;
+  background:var(--ch-300); opacity:0; transition:opacity .12s}
+#panelGrip:hover::before, #panelGrip.on::before, #panelGrip:focus-visible::before{opacity:1; background:var(--accent)}
+@media (pointer:coarse){ #panelGrip{width:22px; left:-11px} #panelGrip::after{left:10px} #panelGrip::before{left:8px; opacity:.9} }
+body.panel-resizing, body.panel-resizing *{cursor:col-resize !important; user-select:none !important; -webkit-user-select:none !important}
+body.panel-resizing iframe{pointer-events:none}
+
+#panel .erow{display:grid; grid-template-columns:72px minmax(0,1fr); align-items:center; gap:4px 10px; margin:7px 0}
+#panel .erow .elbl{font-size:12px; color:var(--muted)}
+#panel .erow .ehint, #panel .ehint{grid-column:1 / -1; color:var(--muted); font-size:11.5px; line-height:1.35}
+#panel .enode{display:inline-flex; align-items:baseline; gap:6px; text-align:left; text-decoration:none; min-width:0; overflow:hidden}
+#panel .enode code{font-size:11px; color:var(--muted)}
+#panel .eout{display:flex; align-items:center; gap:10px; min-width:0}
+#panel .eouttxt{font-size:12.5px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+#panel .eouttxt.bad{color:var(--warn)}
+#panel .eseg{display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; background:#fff; justify-self:start}
+#panel .esegb{font:inherit; font-size:12px; height:28px; min-width:36px; padding:0 8px; border:0; border-right:1px solid var(--line);
+  background:transparent; color:var(--text); cursor:pointer; display:inline-flex; align-items:center; justify-content:center}
+#panel .esegb:last-child{border-right:0}
+#panel .esegb:hover{background:var(--ch-100)}
+#panel .esegb[aria-pressed=true]{background:color-mix(in srgb,var(--accent) 10%,#fff); color:var(--accent)}
+#panel .esegb svg{width:22px; height:16px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; pointer-events:none}
+#panel .ewrow, #panel .ecrow, #panel .ebtns{display:flex; align-items:center; gap:8px; flex-wrap:wrap; min-width:0}
+#panel .ebtns.wrap{margin:6px 0 4px}
+#panel .eunit{display:inline-flex; align-items:center; gap:4px}
+#panel .eunit i{font-style:normal; font-size:11.5px; color:var(--muted)}
+#panel input.ewidth{width:64px}
+#panel .eswatch{display:grid; grid-template-columns:repeat(7,24px); gap:5px}
+#panel .eswb{width:24px; height:24px; border-radius:6px; border:1px solid var(--line); background:var(--sw); cursor:pointer; padding:0}
+#panel .eswb[aria-pressed=true]{outline:2px solid var(--accent); outline-offset:1px}
+#panel input.ecolor{width:30px; height:26px; padding:1px 2px; border-radius:6px; cursor:pointer}
+#panel input.ecolor.on{outline:2px solid var(--accent); outline-offset:1px}
+#panel .emuted{font-size:12px; color:var(--muted)}
+#panel .btn.sm{font-size:12px; padding:4px 10px; margin:0}
+#panel .btn.sm:disabled{opacity:.45; cursor:default}
+#panel .btn.sm[aria-pressed=true]{border-color:var(--bad); color:var(--bad)}
+#panel .edel{padding:14px 0 0}
+#panelHead #panelDup[hidden]{display:none}
+#panel.edgemode #panelClose{margin-left:auto !important}

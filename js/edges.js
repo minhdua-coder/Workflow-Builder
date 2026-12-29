@@ -276,8 +276,8 @@ function drawHandles(){
 const EDGE_COLORS=[['Default',''],['Charcoal','#333d47'],['Red','#e00842'],['Amber','#d97706'],['Green','#16a34a'],['Blue','#2563eb'],['Purple','#5856d6']];
 const selEdge=()=>selected && selected.kind==='edge' ? state.edges.find(e=>e.id===selected.id) : null;
 /** Set (or with undefined: clear) one style key of the selected edge. */
-function setEdgeStyle(key,val){
-  const e=selEdge(); if(!e) return;
+function setEdgeStyle(key,val,e=selEdge()){
+  if(!e) return;
   if(key==='shape'){ leaveStepped(e,val); if(e.lane && e.lane.back && val!=='step') delete e.lane; }
   const st={...e.style}; if(val===undefined) delete st[key]; else st[key]=val;
   if(Object.keys(st).length) e.style=st; else delete e.style;
@@ -309,18 +309,24 @@ function leaveStepped(e,shape){
     grp(btn('reset','','Put the path back to automatic','Reset path','act'), btn('lreset','','Put the label back in its usual place, upright','Reset label','act'), btn('delete','','Delete this edge (Delete key)','Delete','act danger')));
   edgeBar.addEventListener('click',ev=>{
     const b=ev.target.closest('button'), e=selEdge(); if(!b || !e) return;
-    const k=b.dataset.k, v=b.dataset.v;
-    if(k==='delete') return removeEdge(e.id);
-    if(k==='block'){ setEdgeBlocked(e,!e.blocked); return; }
-    if(k==='off'){ const s=byId(e.from); setCaseOff(s,e.port,!caseFlag(s,e.port)); return; }
-    if(k==='lreset'){ delete e.lbl; delete e.lrot; renderEdges(); save(); return; }
-    if(k==='reset'){ if(!hasOwnPath(e)) delete e.lane; delete e.points; delete e.route; delete e.run; renderEdges(); save(); return; }
-    if(k==='shape') return setEdgeStyle('shape', v===(isRet(e)?'step':'curved') ? undefined : v);
-    setEdgeStyle(k, v==='' ? undefined : k==='width' ? Number(v) : v);
+    edgeAct(e,b.dataset.k,b.dataset.v);
   });
 })();
+/** One edge action, from the edge toolbar or the edge panel (js/panel-edge.js). */
+function edgeAct(e,k,v){
+  if(k==='delete') return removeEdge(e.id);
+  if(k==='block'){ setEdgeBlocked(e,!e.blocked); return; }
+  if(k==='off'){ const s=byId(e.from); setCaseOff(s,e.port,!caseFlag(s,e.port)); return; }
+  if(k==='lreset'){ delete e.lbl; delete e.lrot; renderEdges(); save(); return; }
+  if(k==='reset'){ if(!hasOwnPath(e)) delete e.lane; delete e.points; delete e.route; delete e.run; renderEdges(); save(); return; }
+  if(k==='shape') return setEdgeStyle('shape', v===(isRet(e)?'step':'curved') ? undefined : v, e);
+  setEdgeStyle(k, v==='' ? undefined : k==='width' ? Number(v) : v, e);
+}
+/** The floating edge toolbar is no longer shown: a selected edge opens the right-hand panel like a node (js/panel-edge.js). The bar's code stays for its button logic. */
 function syncEdgeBar(){
-  const e=selEdge(); edgeBar.hidden=!e; if(!e) return;
+  edgeBar.hidden=true;
+  if(typeof syncEdgePanel==='function') syncEdgePanel();
+  const e=selEdge(); if(!e) return;
   const ret=isRet(e), st=e.style||{}, cur={shape:edgeShape(e,ret), line:st.line||'', width:String(st.width||''), color:st.color||''};
   edgeBar.querySelectorAll('button').forEach(b=>{
     const k=b.dataset.k;

@@ -36,6 +36,7 @@ docs/               specs for the backend and notes on behaviour
 | `node-refs.js` | Node references `nodes.<nodeId>.<field>`: what each node's output is for a later node (`nodeOutputFor`), Validate, suggestions, rename, the nodes section of the Data scopes panel, and the way back from the short-lived `previous` format (docs/node-references.md) |
 | `workflow-json.js` | The exported format: `nodeToJson`, `buildDefinition`, `importWorkflow`, edge `Appearance` |
 | `panel.js` | The config panel of a node, its editors (the Agent outputSchema as JSON / YAML text) and the per-node JSON editor |
+| `panel-edge.js` | The edge panel: a selected edge opens the right-hand panel like a node (Connection, Line: shape / pattern / width / colour, Label, Path, Debugging, Delete edge; calls `edgeAct` in edges.js), and the grip on the panel's left edge that changes its width (min 280 px, the canvas keeps at least 260 px, double-click or Home = 360 px, arrow keys ±16 px; kept in localStorage `wf-panel-width-v1`, not in the workflow) |
 | `autocomplete.js` | Variable suggestions in `{{ }}` and in variable fields |
 | `env-highlight.js` | `{{$key}}` in node fields: coloured marks on a layer above the field (green defined, amber switched off, red missing) and the popover that shows and changes the value in the environment (docs/environments.md) |
 | `library.js` | The Workflows dialog: create, open, rename, duplicate, delete |
