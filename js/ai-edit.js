@@ -4,10 +4,12 @@
    (default http://localhost:47821, POST /api/chat, body {messages}). The service holds the Azure AI Foundry key and streams
    the Chat Completions answer back; this page never sees or sends a key. The answer is checked and shown as a diff;
    Apply goes through applyNodeJson (same checks as the Node JSON editor) and is one Undo step.
-   Kept in this browser (localStorage, key LLM_KEY): the service address, the extra instructions, "send specs", and the
-   last prompt of each node (per workflow). Nothing here changes the exported workflow JSON. */
+   Each node has its own LLM settings (n.llm = {serviceUrl, extra, docs}, kept with the workflow in this browser like
+   ctxFrom, never exported): an empty address means the default address. Kept in localStorage (key LLM_KEY): the default
+   address and the last prompt of each node (per workflow). Nothing here changes the exported workflow JSON. */
 const LLM_KEY='wf-llm-v1';
-let llm={serviceUrl:'http://localhost:47821', extra:'', docs:true, prompts:{}};
+const LLM_DEFAULT_URL='http://localhost:47821';
+let llm={serviceUrl:LLM_DEFAULT_URL, prompts:{}};
 try{ const o=JSON.parse(localStorage.getItem(LLM_KEY)); if(o && typeof o==='object') llm={...llm, ...o, prompts:o.prompts&&typeof o.prompts==='object'?o.prompts:{}}; }catch(e){}
 const llmSave=()=>{ try{ localStorage.setItem(LLM_KEY,JSON.stringify(llm)); }catch(e){} };
 const LLM_PROMPTS_MAX=300;      // remembered prompts, the oldest are dropped
@@ -20,6 +22,16 @@ const LLM_DOCS_ALL=['node-references.md'];
 const llmRuns=new Map();        // "<workflow id>/<node id>" -> {busy, text, error, proposal, ctrl, applied}
 const llmKey=id=>(lib.currentId||'-')+'/'+id;
 const docCache=new Map();
+/** The settings node n uses: its own, else the defaults */
+const llmCfg=n=>{ const o=n.llm||{}; return {serviceUrl:String(o.serviceUrl||'').trim()||llm.serviceUrl||LLM_DEFAULT_URL, extra:o.extra||'', docs:o.docs!==false}; };
+function llmSet(n,patch){
+  const o={...(n.llm||{}), ...patch};
+  if(!String(o.serviceUrl||'').trim()) delete o.serviceUrl;
+  if(!String(o.extra||'').trim()) delete o.extra;
+  if(o.docs!==false) delete o.docs;
+  if(Object.keys(o).length) n.llm=o; else delete n.llm;
+  save();
+}
 
 /** Service address → URL of its API. Only this computer is accepted, so the workflow is never sent anywhere else by mistake. */
 function llmServiceUrl(address){
@@ -45,8 +57,8 @@ function llmSse(onData){
   return {push(t){ buf+=t; const parts=buf.split('\n'); buf=parts.pop(); parts.forEach(line); }, end(){ if(buf) line(buf); buf=''; }};
 }
 /** Same contract as PowerTools (js/core/foundry.js, mode "service"): POST {messages}, the answer streamed as Chat Completions chunks (or one JSON). */
-async function llmChat(messages,{signal,onText}={}){
-  const url=llmServiceUrl(llm.serviceUrl), body=JSON.stringify({messages});
+async function llmChat(address,messages,{signal,onText}={}){
+  const url=llmServiceUrl(address), body=JSON.stringify({messages});
   if(body.length>LLM_BODY_MAX) throw new Error(`The request is too large for the service (${Math.round(body.length/1024)} KB, at most ${Math.round(LLM_BODY_MAX/1024)} KB). Untick "Send specs" or shorten the workflow.`);
   let res;
   try{ res=await fetch(url,{method:'POST', headers:{'Content-Type':'application/json'}, body, signal, credentials:'omit', referrerPolicy:'no-referrer'}); }
@@ -70,8 +82,8 @@ async function llmChat(messages,{signal,onText}={}){
   return {text, finish};
 }
 /** Connection test that costs no model call: an empty message list gets "Thiếu messages" (400) from the service once the page is allowed in. */
-async function llmTest(){
-  const url=llmServiceUrl(llm.serviceUrl);
+async function llmTest(address){
+  const url=llmServiceUrl(address);
   let res; try{ res=await fetch(url,{method:'POST', headers:{'Content-Type':'application/json'}, body:'{"messages":[]}', credentials:'omit', referrerPolicy:'no-referrer'}); }
   catch(e){ throw new Error(llmNetMsg(url)); }
   if(res.status===400) return 'Service reached and this page is allowed. Azure itself is checked on the first real prompt.';
@@ -112,11 +124,11 @@ const LLM_SYSTEM=[
 ].join('\n');
 async function llmMessages(n,prompt){
   const cur=nodeToJson(n), tpl=llmTemplate(n), wf=llmWorkflow(), vars=llmVars(n);
-  const docs=[];
-  if(llm.docs) for(const d of [...(LLM_DOCS[n.type]||[]), ...LLM_DOCS_ALL]){ const t=await llmDoc(d); if(t) docs.push(`--- docs/${d} ---\n${t}`); }
+  const docs=[], cfg=llmCfg(n);
+  if(cfg.docs) for(const d of [...(LLM_DOCS[n.type]||[]), ...LLM_DOCS_ALL]){ const t=await llmDoc(d); if(t) docs.push(`--- docs/${d} ---\n${t}`); }
   const user=[
     'Request from the user:\n'+prompt.trim(),
-    llm.extra && llm.extra.trim() ? 'Standing instructions from the user (apply to every node):\n'+llm.extra.trim() : '',
+    cfg.extra.trim() ? 'Standing instructions from the user for this node:\n'+cfg.extra.trim() : '',
     `Node type: ${TYPES[n.type].label} (nodeType "${TYPES[n.type].nt}")`,
     'Current node JSON:\n'+JSON.stringify(cur,null,2),
     tpl ? 'Empty template of this node type:\n'+JSON.stringify(tpl,null,2) : '',
@@ -194,7 +206,7 @@ async function llmSend(n,prompt){
   const run={busy:true, text:'', ctrl:new AbortController()}; llmRuns.set(key,run); aiRefresh(n.id);
   try{
     const msgs=await llmMessages(n,prompt);
-    await llmChat(msgs,{signal:run.ctrl.signal, onText:t=>{ run.text=t; aiStream(n.id); }});
+    await llmChat(llmCfg(n).serviceUrl,msgs,{signal:run.ctrl.signal, onText:t=>{ run.text=t; aiStream(n.id); }});
     const n2=byId(n.id); if(!n2) throw new Error('The node was removed meanwhile');
     run.proposal=llmProposal(n2,run.text);
   }catch(e){ run.error=e.name==='AbortError' ? 'Stopped.' : e.message; }
@@ -222,23 +234,30 @@ function aiRefresh(id){
   const old=document.getElementById('aiSec'); if(!old || !curNode || curNode.id!==id) return;
   const open=old.open; const fresh=aiSec(curNode); fresh.open=open; old.replaceWith(fresh);
 }
-function aiSettings(){
-  const url=h('input',{type:'text',value:llm.serviceUrl,placeholder:'http://localhost:47821',spellcheck:'false'});
-  const extra=h('textarea',{rows:'3',placeholder:'(optional) sent with every prompt, e.g. "Write displayName in Vietnamese"'}); extra.value=llm.extra||'';
-  const docs=h('input',{type:'checkbox',checked:!!llm.docs});
+function aiSettings(n){
+  const own=n.llm||{}, cfg=llmCfg(n);
+  const url=h('input',{type:'text',value:own.serviceUrl||'',placeholder:llm.serviceUrl||LLM_DEFAULT_URL,spellcheck:'false'});
+  const extra=h('textarea',{rows:'3',placeholder:'(optional) sent with every prompt of this node, e.g. "Write displayName in Vietnamese"'}); extra.value=own.extra||'';
+  const docs=h('input',{type:'checkbox',checked:cfg.docs});
   const msg=h('div',{class:'note'});
-  url.addEventListener('change',()=>{ llm.serviceUrl=url.value.trim(); llmSave(); });
-  extra.addEventListener('change',()=>{ llm.extra=extra.value; llmSave(); });
-  docs.addEventListener('change',()=>{ llm.docs=docs.checked; llmSave(); });
+  url.addEventListener('change',()=>llmSet(n,{serviceUrl:url.value.trim()}));
+  extra.addEventListener('change',()=>llmSet(n,{extra:extra.value}));
+  docs.addEventListener('change',()=>llmSet(n,{docs:docs.checked}));
   const test=h('button',{class:'btn sm',type:'button',onclick:async()=>{
-    llm.serviceUrl=url.value.trim(); llmSave(); msg.textContent='Testing…'; msg.className='note';
-    try{ msg.textContent='✓ '+await llmTest(); msg.className='note ok'; }catch(e){ msg.textContent='⚠ '+e.message; msg.className='note err'; }
+    msg.textContent='Testing '+(url.value.trim()||llm.serviceUrl)+' …'; msg.className='note';
+    try{ msg.textContent='✓ '+await llmTest(url.value.trim()||llm.serviceUrl); msg.className='note ok'; }catch(e){ msg.textContent='⚠ '+e.message; msg.className='note err'; }
   }},'Test');
-  const d=h('details',{class:'ai-set'},h('summary',{},'LLM service'),
-    lbl('Service address',url,'The PowerTools service on this computer (npm start). It holds the Azure AI Foundry key; this page sends no key.'),
-    h('div',{class:'jsonbar'},test), msg,
-    lbl('Standing instructions',extra),
-    h('label',{class:'chk'},docs,' Send the spec of the node type (docs/) with the prompt'));
+  const asDef=h('button',{class:'btn sm',type:'button',title:'Nodes without their own address use the default',onclick:()=>{
+    const v=url.value.trim(); if(!v){ msg.textContent='Type an address first'; msg.className='note err'; return; }
+    try{ llmServiceUrl(v); }catch(e){ msg.textContent='⚠ '+e.message; msg.className='note err'; return; }
+    llm.serviceUrl=v; llmSave(); llmSet(n,{serviceUrl:''}); aiRefresh(n.id); toast('✓ Default LLM address: '+v,'ok');
+  }},'Make default');
+  const d=h('details',{class:'ai-set'},h('summary',{},'LLM service for this node'+(n.llm ? ' · own settings' : '')),
+    lbl('Service address',url,`Empty = the default (${llm.serviceUrl||LLM_DEFAULT_URL}). The PowerTools service on this computer (npm start); it holds the Azure AI Foundry key, this page sends none.`),
+    h('div',{class:'jsonbar'},asDef,test), msg,
+    lbl('Instructions for this node',extra),
+    h('label',{class:'chk'},docs,' Send the spec of the node type (docs/) with the prompt'),
+    h('small',{class:'note'},'Kept with this node in the workflow (this browser, Undo, Duplicate), not in the exported JSON.'));
   return d;
 }
 function aiSec(n){
@@ -262,7 +281,7 @@ function aiSec(n){
       h('button',{class:'btn sm',type:'button',onclick:()=>{ llmRuns.delete(key); aiRefresh(n.id); }},'Discard'),
       h('button',{class:'btn primary sm',type:'button',onclick:()=>llmApply(n)},'Apply')));
   }
-  kids.push(aiSettings());
+  kids.push(aiSettings(n));
   const d=sec('AI edit',kids,!!(run.busy||run.error||run.proposal||run.applied||ta.value));
   d.id='aiSec';
   return d;
