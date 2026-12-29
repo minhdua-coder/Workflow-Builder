@@ -749,3 +749,24 @@ body.run-view .edge-flow{display:none}
 #panel details.ai-set{border:0; padding:6px 0 0}
 #panel details.ai-set > summary{font-weight:400; font-size:12px}
 #panel .ai-set input[type=text], #panel .ai-set textarea{width:100%; box-sizing:border-box}
+/* AI settings dialog (js/ai-edit.js): same look as the Backend dialog */
+#aiDlg{position:fixed; inset:0; z-index:90; background:rgba(20,25,45,.45); display:grid; place-items:center; padding:16px}
+#aiDlg[hidden]{display:none}
+#aiCard{--c:var(--accent); width:min(640px,100%); max-height:92vh; background:var(--panel); border-radius:16px; display:flex; flex-direction:column;
+  box-shadow:0 30px 80px -20px rgba(0,0,0,.5); overflow:hidden}
+#aiHead{display:flex; align-items:center; gap:4px; padding:14px 16px; border-bottom:1px solid var(--line)}
+#aiHead b{font-size:15px} #aiHead small{color:var(--muted)}
+#aiHead .btn{margin-left:auto; padding:2px 10px; font-size:18px; line-height:1.2}
+#aiBody{overflow:auto; padding:4px 18px 18px}
+#aiBody input:not([type=checkbox]), #aiBody textarea, #aiBody select{width:100%; font:inherit; font-size:13px; padding:7px 10px; border:1px solid var(--line); border-radius:9px; background:#fff; color:var(--text);
+  user-select:text; -webkit-user-select:text; box-sizing:border-box}
+#aiBody input:focus, #aiBody textarea:focus{outline:2px solid color-mix(in srgb, var(--c) 30%, transparent); border-color:var(--c)}
+#aiBody input:disabled{background:#f4f5f8; color:var(--muted)}
+#aiBody textarea{font-family:ui-monospace,Consolas,monospace; font-size:12px; resize:vertical; min-height:80px}
+#aiBody textarea.invalid{border-color:var(--bad)}
+#aiBody details{border-bottom:1px solid var(--line); padding:10px 0}
+#aiBody summary{cursor:pointer; font-weight:600; font-size:13px; padding:4px 0; list-style:none; display:flex; align-items:center; gap:6px}
+#aiBody summary::-webkit-details-marker{display:none}
+#aiBody summary::before{content:"▸"; color:var(--muted); font-size:11px; transition:transform .15s}
+#aiBody details[open] > summary::before{transform:rotate(90deg)}
+#aiBody details details{border:0; padding:4px 0}

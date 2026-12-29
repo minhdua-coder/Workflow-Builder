@@ -1,29 +1,27 @@
 # AI edit: change a node with a prompt
 
-The node panel has an **AI edit** section (above Node JSON). Type what should change in this node, click
-**Send to AI** (or Ctrl+Enter), look at the change, then **Apply** or **Discard**.
+The node panel has an **AI edit** section (above Node JSON) with only a prompt box: type what should change in this
+node, click **Send to AI** (or Ctrl+Enter), look at the change, then **Apply** or **Discard**. Everything else is set
+once, for every node, in the AI settings dialog.
 
 The page talks to an LLM through the local forwarding service of PowerTools
 (`minhdua-coder/PowerTools`, `npm start` or `service/start.bat`), which forwards to Azure AI Foundry. The Azure
 endpoint, key and model live only in that service's `config.env` / `.env`. This page sends no key and keeps none.
 
-## Settings per node (AI edit → LLM service for this node)
+## AI settings (top bar ✨ AI, or Settings in the AI edit section)
 
-Every node has its own settings. They are kept with the node in the workflow, in this browser (`n.llm`, like
-`ctxFrom`): they follow Undo / Redo, Duplicate, copy / paste and the Workflows library, and they are **not** in the
-exported workflow JSON (Import JSON starts without them).
+One shared place for every node and every workflow, kept in this browser only (localStorage `wf-llm-v1`), never in
+the exported workflow JSON:
 
 | Setting | Default | Meaning |
 |---|---|---|
-| Service address | empty = the default address | Only `http://localhost:<port>` or `http://127.0.0.1:<port>` is accepted, so the workflow is never sent to another machine by mistake. |
-| Make default | | Makes the typed address the default for every node that has no address of its own (default of the default: `http://localhost:47821`, kept in localStorage `wf-llm-v1`). |
-| Test | | Sends `{"messages":[]}` to this node's address. The service answers 400 ("Thiếu messages") without calling Azure, which shows that it runs and allows this page. Azure itself is checked on the first real prompt. |
-| Instructions for this node | empty | Sent with every prompt of this node (for example "write displayName in Vietnamese"). |
-| Send the spec of the node type | on | Adds the node type's spec from `docs/` (for example `node-if-else.md`) and `node-references.md`, at most 14,000 characters each. |
+| Service address | `http://localhost:47821` | Only `http://localhost:<port>` or `http://127.0.0.1:<port>` is accepted, so the workflow is never sent to another machine by mistake. |
+| Test | | Sends `{"messages":[]}`. The service answers 400 ("Thiếu messages") without calling Azure, which shows that it runs and allows this page. Azure itself is checked on the first real prompt. |
+| Instructions | empty | Sent with every prompt (for example "write displayName in Vietnamese"). |
+| Spec / context | empty | Facts every node should follow (naming rules, the backend's limits, sample data), sent with every prompt. |
+| Also send the spec of the node type | on | Adds the node type's spec from `docs/` (for example `node-if-else.md`) and `node-references.md`, at most 14,000 characters each. |
 
-Kept in localStorage `wf-llm-v1`: the default address and the last prompt of each node (per workflow, the newest
-300). The prompt box opens with the node's last prompt. The section's title shows "· own settings" when the node has
-any.
+The same key keeps the last prompt of each node (per workflow, the newest 300); the prompt box opens with it.
 
 ## The request
 
@@ -42,7 +40,7 @@ JSON object. The service refuses bodies over 1 MiB; the page stops at 900 KB and
 The user message holds, in this order:
 
 1. the prompt;
-2. the node's instructions, when set;
+2. the instructions and the spec / context from AI settings, when set;
 3. the node type (label and `nodeType`);
 4. the node's current JSON, exactly as Export writes it (`nodeToJson`);
 5. the empty template of its type: the same node with default metadata, so the model sees every key;
@@ -88,6 +86,6 @@ The service only answers pages listed in its `ALLOWED_ORIGINS` (PowerTools `serv
 ## Tested
 
 With PowerTools `serve.js` (`createService`) on port 47821 and a fake Azure endpoint that streams SSE, in headless
-Chromium: Test (no model call), prompt and context sent, per-node address and instructions (not exported, Undo, Duplicate), diff, unknown keys warned, notes shown, Apply, Undo / Redo,
+Chromium: Test (no model call), prompt and context sent, shared instructions and spec (not exported), diff, unknown keys warned, notes shown, Apply, Undo / Redo,
 prompt kept per node, refused answers (type change, non-JSON, duplicate id), a page origin not allowed, a page from
 `file://`. Not tested against the real service with Azure AI Foundry, in Firefox, Safari or on a phone.

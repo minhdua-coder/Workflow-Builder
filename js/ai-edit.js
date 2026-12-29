@@ -4,12 +4,13 @@
    (default http://localhost:47821, POST /api/chat, body {messages}). The service holds the Azure AI Foundry key and streams
    the Chat Completions answer back; this page never sees or sends a key. The answer is checked and shown as a diff;
    Apply goes through applyNodeJson (same checks as the Node JSON editor) and is one Undo step.
-   Each node has its own LLM settings (n.llm = {serviceUrl, extra, docs}, kept with the workflow in this browser like
-   ctxFrom, never exported): an empty address means the default address. Kept in localStorage (key LLM_KEY): the default
-   address and the last prompt of each node (per workflow). Nothing here changes the exported workflow JSON. */
+   The node panel only holds the prompt, the preview and Apply. One shared place, the AI settings dialog (top bar ✨ AI, or
+   Settings in the section), holds the service address, the instructions and the spec / context sent with every prompt,
+   and "send the docs/ spec". Kept in this browser (localStorage, key LLM_KEY), with the last prompt of each node (per
+   workflow). Nothing here changes the exported workflow JSON. */
 const LLM_KEY='wf-llm-v1';
 const LLM_DEFAULT_URL='http://localhost:47821';
-let llm={serviceUrl:LLM_DEFAULT_URL, prompts:{}};
+let llm={serviceUrl:LLM_DEFAULT_URL, extra:'', spec:'', docs:true, prompts:{}};
 try{ const o=JSON.parse(localStorage.getItem(LLM_KEY)); if(o && typeof o==='object') llm={...llm, ...o, prompts:o.prompts&&typeof o.prompts==='object'?o.prompts:{}}; }catch(e){}
 const llmSave=()=>{ try{ localStorage.setItem(LLM_KEY,JSON.stringify(llm)); }catch(e){} };
 const LLM_PROMPTS_MAX=300;      // remembered prompts, the oldest are dropped
@@ -23,15 +24,9 @@ const llmRuns=new Map();        // "<workflow id>/<node id>" -> {busy, text, err
 const llmKey=id=>(lib.currentId||'-')+'/'+id;
 const docCache=new Map();
 /** The settings node n uses: its own, else the defaults */
-const llmCfg=n=>{ const o=n.llm||{}; return {serviceUrl:String(o.serviceUrl||'').trim()||llm.serviceUrl||LLM_DEFAULT_URL, extra:o.extra||'', docs:o.docs!==false}; };
-function llmSet(n,patch){
-  const o={...(n.llm||{}), ...patch};
-  if(!String(o.serviceUrl||'').trim()) delete o.serviceUrl;
-  if(!String(o.extra||'').trim()) delete o.extra;
-  if(o.docs!==false) delete o.docs;
-  if(Object.keys(o).length) n.llm=o; else delete n.llm;
-  save();
-}
+/** The shared settings every prompt uses */
+const llmUrl=()=>String(llm.serviceUrl||'').trim()||LLM_DEFAULT_URL;
+const llmCfg=()=>({serviceUrl:llmUrl(), docs:llm.docs!==false, extra:String(llm.extra||''), spec:String(llm.spec||'')});
 
 /** Service address → URL of its API. Only this computer is accepted, so the workflow is never sent anywhere else by mistake. */
 function llmServiceUrl(address){
@@ -124,16 +119,17 @@ const LLM_SYSTEM=[
 ].join('\n');
 async function llmMessages(n,prompt){
   const cur=nodeToJson(n), tpl=llmTemplate(n), wf=llmWorkflow(), vars=llmVars(n);
-  const docs=[], cfg=llmCfg(n);
+  const docs=[], cfg=llmCfg();
   if(cfg.docs) for(const d of [...(LLM_DOCS[n.type]||[]), ...LLM_DOCS_ALL]){ const t=await llmDoc(d); if(t) docs.push(`--- docs/${d} ---\n${t}`); }
   const user=[
     'Request from the user:\n'+prompt.trim(),
-    cfg.extra.trim() ? 'Standing instructions from the user for this node:\n'+cfg.extra.trim() : '',
+    cfg.extra.trim() ? 'Standing instructions from the user (every node):\n'+cfg.extra.trim() : '',
     `Node type: ${TYPES[n.type].label} (nodeType "${TYPES[n.type].nt}")`,
     'Current node JSON:\n'+JSON.stringify(cur,null,2),
     tpl ? 'Empty template of this node type:\n'+JSON.stringify(tpl,null,2) : '',
     'Variables this node can read:\n'+(vars.length ? vars.join('\n') : '(none known)'),
-    docs.length ? 'Spec:\n'+docs.join('\n\n') : '',
+    cfg.spec.trim() ? 'Spec / context from the user (every node):\n'+cfg.spec.trim() : '',
+    docs.length ? 'Spec of the node type (docs/):\n'+docs.join('\n\n') : '',
     `Workflow JSON${wf.outline ? ' (too large: only node ids, types and names, plus the edges)' : ''}:\n`+wf.text
   ].filter(Boolean).join('\n\n');
   return [{role:'system',content:LLM_SYSTEM},{role:'user',content:user}];
@@ -206,7 +202,7 @@ async function llmSend(n,prompt){
   const run={busy:true, text:'', ctrl:new AbortController()}; llmRuns.set(key,run); aiRefresh(n.id);
   try{
     const msgs=await llmMessages(n,prompt);
-    await llmChat(llmCfg(n).serviceUrl,msgs,{signal:run.ctrl.signal, onText:t=>{ run.text=t; aiStream(n.id); }});
+    await llmChat(llmCfg().serviceUrl,msgs,{signal:run.ctrl.signal, onText:t=>{ run.text=t; aiStream(n.id); }});
     const n2=byId(n.id); if(!n2) throw new Error('The node was removed meanwhile');
     run.proposal=llmProposal(n2,run.text);
   }catch(e){ run.error=e.name==='AbortError' ? 'Stopped.' : e.message; }
@@ -234,32 +230,40 @@ function aiRefresh(id){
   const old=document.getElementById('aiSec'); if(!old || !curNode || curNode.id!==id) return;
   const open=old.open; const fresh=aiSec(curNode); fresh.open=open; old.replaceWith(fresh);
 }
-function aiSettings(n){
-  const own=n.llm||{}, cfg=llmCfg(n);
-  const url=h('input',{type:'text',value:own.serviceUrl||'',placeholder:llm.serviceUrl||LLM_DEFAULT_URL,spellcheck:'false'});
-  const extra=h('textarea',{rows:'3',placeholder:'(optional) sent with every prompt of this node, e.g. "Write displayName in Vietnamese"'}); extra.value=own.extra||'';
-  const docs=h('input',{type:'checkbox',checked:cfg.docs});
+const llmTa=(value,ph,rows,onchange)=>{ const t=h('textarea',{rows:String(rows),placeholder:ph,spellcheck:'false'}); t.value=value||''; t.addEventListener('change',()=>onchange(t.value)); return t; };
+/* --- AI settings dialog: one shared place for every node --- */
+const aiDlg=h('div',{id:'aiDlg',hidden:true});
+function buildAiDlg(){
+  aiDlg.textContent='';
+  const url=h('input',{type:'text',value:llm.serviceUrl||'',placeholder:LLM_DEFAULT_URL,spellcheck:'false'});
+  const docs=h('input',{type:'checkbox',checked:llm.docs!==false});
   const msg=h('div',{class:'note'});
-  url.addEventListener('change',()=>llmSet(n,{serviceUrl:url.value.trim()}));
-  extra.addEventListener('change',()=>llmSet(n,{extra:extra.value}));
-  docs.addEventListener('change',()=>llmSet(n,{docs:docs.checked}));
-  const test=h('button',{class:'btn sm',type:'button',onclick:async()=>{
-    msg.textContent='Testing '+(url.value.trim()||llm.serviceUrl)+' …'; msg.className='note';
-    try{ msg.textContent='✓ '+await llmTest(url.value.trim()||llm.serviceUrl); msg.className='note ok'; }catch(e){ msg.textContent='⚠ '+e.message; msg.className='note err'; }
+  url.addEventListener('change',()=>{ llm.serviceUrl=url.value.trim(); llmSave(); });
+  docs.addEventListener('change',()=>{ llm.docs=docs.checked; llmSave(); });
+  const test=h('button',{class:'btn',type:'button',onclick:async()=>{
+    llm.serviceUrl=url.value.trim(); llmSave(); msg.textContent='Testing '+llmUrl()+' …'; msg.className='note';
+    try{ msg.textContent='✓ '+await llmTest(llmUrl()); msg.className='note ok'; }catch(e){ msg.textContent='⚠ '+e.message; msg.className='note err'; }
   }},'Test');
-  const asDef=h('button',{class:'btn sm',type:'button',title:'Nodes without their own address use the default',onclick:()=>{
-    const v=url.value.trim(); if(!v){ msg.textContent='Type an address first'; msg.className='note err'; return; }
-    try{ llmServiceUrl(v); }catch(e){ msg.textContent='⚠ '+e.message; msg.className='note err'; return; }
-    llm.serviceUrl=v; llmSave(); llmSet(n,{serviceUrl:''}); aiRefresh(n.id); toast('✓ Default LLM address: '+v,'ok');
-  }},'Make default');
-  const d=h('details',{class:'ai-set'},h('summary',{},'LLM service for this node'+(n.llm ? ' · own settings' : '')),
-    lbl('Service address',url,`Empty = the default (${llm.serviceUrl||LLM_DEFAULT_URL}). The PowerTools service on this computer (npm start); it holds the Azure AI Foundry key, this page sends none.`),
-    h('div',{class:'jsonbar'},asDef,test), msg,
-    lbl('Instructions for this node',extra),
-    h('label',{class:'chk'},docs,' Send the spec of the node type (docs/) with the prompt'),
-    h('small',{class:'note'},'Kept with this node in the workflow (this browser, Undo, Duplicate), not in the exported JSON.'));
-  return d;
+  aiDlg.append(h('div',{id:'aiCard',role:'dialog','aria-label':'AI settings'},
+    h('div',{id:'aiHead'},h('b',{},'AI settings'),h('small',{},' — used by AI edit in every node'),h('button',{class:'btn',title:'Close (Esc)',onclick:closeAiDlg},'×')),
+    h('div',{id:'aiBody'},
+      sec('LLM service',[h('div',{class:'berow'},lbl('Service address',url),test), msg,
+        h('small',{class:'note'},`Empty = ${LLM_DEFAULT_URL}. The PowerTools service on this computer (npm start or service/start.bat); it holds the Azure AI Foundry key, this page sends none. Test costs no model call.`)]),
+      sec('Sent with every prompt',[
+        lbl('Instructions',llmTa(llm.extra,'(optional) e.g. "Write displayName in Vietnamese", "Keep keys in camelCase"',3,v=>{ llm.extra=v; llmSave(); })),
+        lbl('Spec / context',llmTa(llm.spec,'(optional) facts every node should follow, e.g. naming rules, the backend\'s limits, sample data',5,v=>{ llm.spec=v; llmSave(); })),
+        h('label',{class:'chk'},docs,' Also send the spec of the node type (docs/)'),
+        h('small',{class:'note'},'Kept in this browser for every workflow, not in the exported JSON (docs/ai-edit.md).')]))));
 }
+function openAiDlg(){ buildAiDlg(); aiDlg.hidden=false; }
+function closeAiDlg(){ aiDlg.hidden=true; }
+document.body.append(aiDlg);
+$('#btnAi').onclick=openAiDlg;
+window.addEventListener('keydown',ev=>{
+  if(aiDlg.hidden) return;
+  if(ev.key==='Escape'){ ev.preventDefault(); closeAiDlg(); }
+  ev.stopPropagation();      // no canvas shortcuts while the dialog is open
+},true);
 function aiSec(n){
   const key=llmKey(n.id), run=llmRuns.get(key)||{}, kids=[];
   const ta=h('textarea',{class:'ai-prompt',rows:'4',spellcheck:'false',placeholder:'What should change in this node? e.g. "Add a header Authorization: Bearer {{$token}}" or "Filter items whose status is active"'});
@@ -267,6 +271,7 @@ function aiSec(n){
   ta.addEventListener('keydown',ev=>{ if(ev.key==='Enter' && (ev.ctrlKey||ev.metaKey) && !run.busy){ ev.preventDefault(); llmSend(n,ta.value); } });
   kids.push(h('small',{class:'note'},'Describe the change. The node JSON, its template, what it can read and the workflow JSON go with it. You see the change before it is applied. Ctrl+Enter sends.'), ta);
   kids.push(h('div',{class:'jsonbar'},
+    h('button',{class:'btn sm',type:'button',title:'AI settings: service address, instructions and spec for every node',onclick:openAiDlg},'Settings'),
     run.busy ? h('button',{class:'btn sm',type:'button',onclick:()=>run.ctrl && run.ctrl.abort()},'Stop')
       : h('button',{class:'btn primary sm',type:'button',onclick:()=>llmSend(n,ta.value)},'Send to AI')));
   if(run.busy) kids.push(h('div',{class:'note'},'Waiting for the model…'), h('pre',{class:'ai-stream'},run.text||''));
@@ -281,7 +286,6 @@ function aiSec(n){
       h('button',{class:'btn sm',type:'button',onclick:()=>{ llmRuns.delete(key); aiRefresh(n.id); }},'Discard'),
       h('button',{class:'btn primary sm',type:'button',onclick:()=>llmApply(n)},'Apply')));
   }
-  kids.push(aiSettings(n));
   const d=sec('AI edit',kids,!!(run.busy||run.error||run.proposal||run.applied||ta.value));
   d.id='aiSec';
   return d;

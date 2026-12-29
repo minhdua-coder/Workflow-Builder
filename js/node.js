@@ -75,7 +75,6 @@ function duplicateNode(id){
   c.name=n.name+' (copy)';
   c.meta=JSON.parse(JSON.stringify(n.meta));
   if(n.sides) c.sides={...n.sides};                   // dot sides chosen in the panel (js/port-sides.js)
-  if(n.llm) c.llm={...n.llm};                         // the node's own LLM service settings (js/ai-edit.js)
   if(c.type==='loop') c.meta.bodyNodeIds=[];          // the nodes in the loop body are not copied along
   if(hasInputs(c)) c.meta.inputs=[];                  // branches belong to edges, which are not copied
   els.get(c.id).querySelector('b').textContent=c.name;
@@ -134,7 +133,7 @@ function placeClip(clip,d){
   for(const o of clip.nodes){
     if(!TYPES[o.type]) continue;
     const c=addNode(o.type, o.x+d, o.y+d);
-    c.name=o.name+' (copy)'; c.meta=JSON.parse(JSON.stringify(o.meta)); if(o.sides) c.sides={...o.sides}; if(o.llm) c.llm={...o.llm};
+    c.name=o.name+' (copy)'; c.meta=JSON.parse(JSON.stringify(o.meta)); if(o.sides) c.sides={...o.sides};
     els.get(c.id).querySelector('b').textContent=c.name;
     map.set(o.id,c.id); made.push(c);
   }
