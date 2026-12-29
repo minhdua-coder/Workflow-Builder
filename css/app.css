@@ -770,3 +770,41 @@ body.run-view .edge-flow{display:none}
 #aiBody summary::before{content:"▸"; color:var(--muted); font-size:11px; transition:transform .15s}
 #aiBody details[open] > summary::before{transform:rotate(90deg)}
 #aiBody details details{border:0; padding:4px 0}
+/* run preview, small bar and popup (replace the old #runPanel) */
+#runBar{position:absolute; top:10px; left:50%; transform:translateX(-50%); z-index:41; display:flex; align-items:center; gap:6px; max-width:calc(100% - 24px);
+  height:32px; padding:0 4px 0 6px; background:var(--panel); border:1px solid var(--line); border-radius:9px; box-shadow:0 6px 18px -8px rgba(20,25,45,.4); font-size:12px; white-space:nowrap}
+#runBar[hidden], #runPop[hidden]{display:none}
+#runBar .runchip{font-size:10.5px; line-height:16px; padding:0 7px}
+#runBar .rid{color:var(--muted); font-size:11px}
+#runBar .rmeta{color:var(--muted)}
+#runBar .rlast{display:flex; align-items:center; gap:4px; min-width:0; max-width:340px; overflow:hidden; color:var(--text); text-decoration:none; padding:2px 6px; border-radius:6px; background:#f4f5f8}
+#runBar .rlast:hover{background:#eceef3}
+#runBar .rlast b{overflow:hidden; text-overflow:ellipsis; font-weight:600}
+#runBar .rlast .rtype{font:11px ui-monospace,Consolas,monospace; color:#374151} #runBar .rlast .rtype.ok{color:#14532d} #runBar .rlast .rtype.fail{color:#b30635}
+#runBar .rlast small{color:var(--muted); font:10.5px ui-monospace,Consolas,monospace}
+#runBar .rmsg{color:var(--muted)} #runBar .rmsg.err{color:#b30635; max-width:420px; overflow:hidden; text-overflow:ellipsis}
+#runBar .rwarn{color:#b45309; cursor:help} #runBar .rkept{color:var(--muted); cursor:pointer}
+#runBar .rsep{width:1px; height:18px; background:var(--line); margin:0 2px}
+#runBar .rlive{display:flex; align-items:center; gap:3px; color:var(--muted); cursor:pointer}
+.rbtn{border:0; background:transparent; color:var(--text); font:inherit; font-size:12px; padding:3px 7px; border-radius:6px; cursor:pointer; line-height:1.2}
+.rbtn:hover{background:#eceef3} .rbtn.on{background:color-mix(in srgb,var(--accent) 12%,#fff); color:var(--accent)}
+#runPop{position:absolute; z-index:42; display:flex; flex-direction:column; background:var(--panel); border:1px solid var(--line); border-radius:12px;
+  box-shadow:0 18px 40px -16px rgba(20,25,45,.45); overflow:hidden; font-size:13px; resize:both; min-width:300px; min-height:200px; overscroll-behavior:contain}
+#runPop .pophead{display:flex; align-items:center; gap:6px; padding:8px 8px 8px 12px; border-bottom:1px solid var(--line); cursor:move; user-select:none}
+#runPop .pophead b{overflow:hidden; text-overflow:ellipsis; white-space:nowrap} #runPop .pophead small{color:var(--muted); white-space:nowrap} #runPop .pophead .sp{flex:1}
+#runPop .runtabs{padding:6px 10px}
+#runPop .runbody{overflow:auto; flex:1; min-height:0; padding:4px 12px 12px; overscroll-behavior:contain}
+#runPop .runbody > .note, #runPop .runbody > small.note{display:block; padding:6px 0 2px}
+#runPop .runjson{max-height:none}
+.runkv{border-collapse:collapse; width:100%; margin-top:6px; font-size:12.5px} .runkv th{text-align:left; color:var(--muted); font-weight:500; padding:4px 12px 4px 0; white-space:nowrap; width:1%}
+.runkv td{padding:4px 0; font-family:ui-monospace,Consolas,monospace; word-break:break-all}
+/* run bar: VS Code-like icons and a thin progress line at the bottom */
+#runBar{overflow:hidden; gap:4px; padding:0 6px 0 2px}
+#runBar .rgrip{display:grid; place-items:center; width:16px; height:28px; color:#9aa0a6; cursor:grab; touch-action:none}
+#runBar .rgrip:active{cursor:grabbing}
+#runBar .ric{display:grid; place-items:center; width:26px; height:26px; padding:0}
+#runBar .ric svg{display:block}
+#runBar .ragain, #runBar .rplay{color:#16a34a} #runBar .rstop{color:#dc2626}
+#runBar .rtime{color:var(--muted); font:11px ui-monospace,Consolas,monospace}
+#runBar .rprog{position:absolute; left:0; bottom:0; height:3px; background:var(--accent); transition:width .4s ease}
+#runBar .rprog.ok{background:#16a34a} #runBar .rprog.fail{background:#b30635}

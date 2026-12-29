@@ -4,7 +4,7 @@
    the selected agent. Kept in this browser (localStorage, key BE_KEY): the base URL, which backend id belongs to which
    local workflow / agent, the trigger inputs and the last run id. Nothing else is stored and no key or token is sent. */
 const BE_KEY='wf-backend-v1';
-let be={baseUrl:'http://localhost:5100', initiatedBy:'workflow-builder', schemaVer:'1.0', pollSec:2, trMode:'follow', bypassCache:false, runId:'', wf:{}, ag:{}, inputs:{}};
+let be={baseUrl:'http://localhost:5100', initiatedBy:'workflow-builder', schemaVer:'1.0', pollSec:2, trMode:'follow', bypassCache:false, trCanvas:true, runId:'', wf:{}, ag:{}, inputs:{}};
 try{ const o=JSON.parse(localStorage.getItem(BE_KEY)); if(o && typeof o==='object') be={...be, ...o, wf:o.wf||{}, ag:o.ag||{}, inputs:o.inputs||{}}; }catch(e){}
 const beSave=()=>{ try{ localStorage.setItem(BE_KEY,JSON.stringify(be)); }catch(e){} };
 /** How often a run is read again while it runs (Show on canvas, Trigger without events), in ms. Setting: Connection → Polling interval */
@@ -192,6 +192,7 @@ function buildBeDialog(){
   E.ver=h('input',{type:'text',value:be.schemaVer,spellcheck:'false'}); E.ver.addEventListener('change',()=>{ be.schemaVer=E.ver.value.trim(); beSave(); });
   E.mode=h('select',{},h('option',{value:'follow'},'Show progress — wait=false, then follow the run events'),h('option',{value:'wait'},'Wait for the answer — wait=true (no progress, only seconds)'));
   E.mode.value=be.trMode==='wait' ? 'wait' : 'follow'; E.mode.addEventListener('change',()=>{ be.trMode=E.mode.value; beSave(); });
+  E.trCanvas=h('input',{type:'checkbox',checked:be.trCanvas!==false}); E.trCanvas.addEventListener('change',()=>{ be.trCanvas=E.trCanvas.checked; beSave(); });
   E.bypass=h('input',{type:'checkbox',checked:!!be.bypassCache}); E.bypass.addEventListener('change',()=>{ be.bypassCache=E.bypass.checked; beSave(); });
   E.trOut=beOut();
   const bFill=h('button',{class:'btn',title:'One key per input field of the Start node'},'Fill from Start');
@@ -233,6 +234,10 @@ function buildBeDialog(){
         return beSay(E.trOut,(run?`${beFailed(st0)?'⚠':'✓'} Run ${run}\n`:'✓ Triggered (no run id found in the answer)\n')+bePretty(d),beFailed(st0)?'err':'ok');
       }
       if(!run){ trEnd(false,'No run id'); return beSay(E.trOut,'⚠ Triggered, but the answer has no run id, so the progress cannot be followed.\n'+bePretty(d),'err'); }
+      if(E.trCanvas.checked){      // follow it on the canvas: the small run bar takes over (js/run-view.js)
+        trEnd(true,'Following on the canvas'); beSay(E.trOut,`✓ Run ${run} started — followed on the canvas.`,'ok');
+        runOpen(run,{t0:trT0}); return;
+      }
       beSay(E.trOut,`Run ${run} started.`,'');
       /* follow the events */
       const done=new Set(), hits=new Set(); let runEnd=null, counted=0;
@@ -300,6 +305,7 @@ function buildBeDialog(){
       sec('Trigger',[lbl('inputs (JSON)',E.inputs),
         h('div',{class:'grid2'},lbl('initiatedBy',E.by),lbl('inputSchemaVersion',E.ver)),
         lbl('While it runs',E.mode),
+        h('label',{class:'chk',title:'With Show progress: close this dialog and follow the run with the small bar and the node marks on the canvas'},E.trCanvas,'Follow the run on the canvas'),
         h('label',{class:'chk',title:'Sends bypassCache: true — Agent nodes with Cache on call the model again and save the new result (docs/node-agent-cache.md)'},E.bypass,'Bypass cache — call the model again for this run'),
         h('div',{class:'bebar'},bShow(),h('span',{class:'sp'}),bFill,bTrig), E.trBusy, E.trOut]),
       sec('Run',[row(lbl('Run id',E.run),bGet,bShow(),E.evBtn), E.runOut, E.evList]),

@@ -160,11 +160,21 @@ What the page shows:
   name that is not `executor.*` never does) and the `nodes.` suggestions from a run (docs/run-samples.md: outputs are
   read from `executor.completed` only).
 - Edges between two nodes that both ran are green and thick; the others fade.
-- The panel (bottom left): status, run id, duration, number of events, nodes ran. Tabs:
-  **Timeline** (every event in time order, 300 at a time; click a node name to see that node),
-  **Node** (click a node on the canvas: its events, how many times it ran, first and last time),
-  **Error** (errorJson), **Input / output** (triggerInputJson, outputJson, the other fields).
-  Click an event to open its payload.
+- **The run bar** (small, floating at the top of the canvas, like VS Code's run toolbar; drag it by ⠿): status,
+  ⏸ pause / ▶ continue reading the run (↻ read again once it ended), ⟲ run again (triggers the same workflow with the
+  inputs kept in Backend → Trigger, `wait=false`, and follows the new run), ■ stop watching (closes the run view; the
+  run on the backend goes on), nodes finished / nodes and the time, the newest event (click it to open that node),
+  ☰ Timeline, and a thin line at the bottom that fills with the finished nodes. No debugger steps: the backend has none.
+- **Click a node** to open its popup next to it: **Timeline** (its events in time order), **Node** (status, how many
+  times it ran, first and last event), **Input / output** (payload of its last `executor.invoked` and last
+  `executor.completed`), **Error** (its failed events and the run's errorJson). Click an event to open its JSON.
+  ☰ Timeline on the bar opens the same popup for the whole run (all events, triggerInputJson / outputJson, errorJson).
+  The popup can be dragged by its head and resized by its corner; Esc closes it.
+- The mouse wheel over the bar or the popup scrolls them and never zooms the canvas.
+- Reading the run again does not rebuild the popup when nothing changed. New events are added at the end of the open
+  timeline; the scroll position and the opened events stay.
+- **Trigger** with "Show progress" and **Follow the run on the canvas** (on by default) closes the dialog as soon as the
+  run id comes back and follows the run with the bar and the node marks. Untick it to keep the progress in the dialog.
 - nodeKeys that are not on the canvas are listed ("Not on this canvas"), and the page warns when the run's
   workflowId is not the backend id linked to the open workflow.
 - While the run is not finished (`runStatus` not final and no `endedAt`), the page reads the run again every polling interval (default 2 s)
