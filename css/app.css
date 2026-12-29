@@ -686,3 +686,49 @@ body.panel-resizing iframe{pointer-events:none}
 #panel .edel{padding:14px 0 0}
 #panelHead #panelDup[hidden]{display:none}
 #panel.edgemode #panelClose{margin-left:auto !important}
+
+/* ---------- Run preview on the canvas (js/run-view.js) ---------- */
+body.run-view .node.run-none{opacity:.45; filter:grayscale(.8)}
+.node.run-ok{border-color:#16a34a; box-shadow:0 0 0 3px rgba(22,163,74,.18)}
+.node.run-fail{border-color:#b30635; box-shadow:0 0 0 3px rgba(179,6,53,.22)}
+.node.run-running{border-color:#e00842; animation:runpulse 1.2s ease-in-out infinite}
+.node.run-stopped{border-color:#d97706; box-shadow:0 0 0 3px rgba(217,119,6,.18)}
+.node.run-skip{border-style:dashed; border-color:#9aa0a6}
+.node.run-cur{animation:runpulse 1.2s ease-in-out infinite}
+.node.run-sel{outline:3px solid #2563eb; outline-offset:3px}
+@keyframes runpulse{0%,100%{box-shadow:0 0 0 2px rgba(224,8,66,.25)} 50%{box-shadow:0 0 0 8px rgba(224,8,66,.08)}}
+.runbadge{position:absolute; top:-9px; left:-8px; min-width:18px; height:18px; padding:0 5px; border-radius:9px; font:700 10.5px/18px system-ui; color:#fff; text-align:center;
+  background:#16a34a; box-shadow:0 2px 6px -2px rgba(0,0,0,.35); pointer-events:none; white-space:nowrap; z-index:3}
+.run-fail .runbadge{background:#b30635} .run-running .runbadge{background:#e00842} .run-stopped .runbadge{background:#d97706} .run-skip .runbadge{background:#9aa0a6}
+body.run-view .edge-g:not(.run-taken) .edge{opacity:.35}
+body.run-view .edge-flow{display:none}
+.edge-g.run-taken .edge{stroke:#16a34a !important; stroke-width:3.2 !important; opacity:1}
+#runPanel{position:absolute; left:12px; bottom:56px; width:min(620px,calc(100% - 24px)); max-height:min(58%,560px); z-index:40; display:flex; flex-direction:column;
+  background:var(--panel); border:1px solid var(--line); border-radius:14px; box-shadow:0 18px 40px -16px rgba(20,25,45,.45); overflow:hidden; font-size:13px}
+#runPanel[hidden]{display:none}
+#runPanel > .beout{margin:10px}
+.runhead{display:flex; align-items:center; gap:6px; padding:10px 12px; border-bottom:1px solid var(--line); flex-wrap:wrap}
+.runhead small{color:var(--muted)} .runhead .sp{flex:1} .runhead .chk{display:flex; align-items:center; gap:4px; font-size:12px; cursor:pointer}
+.runchip{display:inline-block; padding:1px 8px; border-radius:10px; font:600 11px/18px system-ui; color:#fff; background:#9aa0a6}
+.runchip.ok{background:#16a34a} .runchip.fail{background:#b30635} .runchip.running{background:#e00842} .runchip.stopped{background:#d97706} .runchip.skip,.runchip.none{background:#9aa0a6}
+#runPanel .note{padding:4px 12px} #runPanel .note.warn{color:#b45309}
+.runtabs{display:flex; gap:6px; padding:8px 12px; border-bottom:1px solid var(--line); flex-wrap:wrap}
+.runtabs .btn.on{background:color-mix(in srgb,var(--accent) 10%,#fff); border-color:var(--accent); color:var(--accent)}
+.runbody{overflow:auto; padding:6px 12px 12px; min-height:0; flex:1}
+.runbody > .note{padding:4px 0; display:block}
+.runnode{display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:4px 0 6px}
+.runnode small, .runnode code{color:var(--muted)}
+.runev{border-bottom:1px solid #f0f1f4}
+.runev > summary{display:flex; align-items:center; gap:8px; cursor:pointer; padding:5px 2px; list-style:none; font-size:12px}
+.runev > summary::-webkit-details-marker{display:none}
+.runev > summary::before{content:"▸"; color:var(--muted); font-size:10px; transition:transform .15s}
+.runev[open] > summary::before{transform:rotate(90deg)}
+.runev .rt{font-family:ui-monospace,Consolas,monospace; color:var(--text)} .runev .rrel{font-family:ui-monospace,Consolas,monospace; color:var(--muted); min-width:64px}
+.runev .rnode{color:#2563eb; cursor:pointer; text-decoration:none; font-weight:600; max-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.runev .rnode.gone{color:var(--muted); font-weight:400}
+.runev .rtype{font-family:ui-monospace,Consolas,monospace; padding:0 6px; border-radius:6px; background:#f1f3f6; color:#374151}
+.runev .rtype.ok{background:#effaf3; color:#14532d} .runev .rtype.fail{background:#fff5f5; color:#b30635}
+.runjson{margin:4px 0 6px; padding:8px 10px; border-radius:8px; background:#fafbfc; border:1px solid #eef0f3; font:11.5px/1.5 ui-monospace,Consolas,monospace; white-space:pre-wrap; word-break:break-word;
+  max-height:320px; overflow:auto; user-select:text; -webkit-user-select:text}
+.runjson .t-key{color:#0451a5} .runjson .t-str{color:#a31515} .runjson .t-num{color:#098658} .runjson .t-bool{color:#0000ff} .runjson .t-punc{color:#7a828a}
+.runlist .runmore{margin:8px 0}

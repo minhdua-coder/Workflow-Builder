@@ -18,7 +18,7 @@ and request bodies below are what that file shows. **Unverified** marks what the
 | Review workflow | `POST /workflows/{workflowId}/review` | none | Review |
 | Publish workflow | `POST /workflows/{workflowId}/publish` | none | Publish |
 | Trigger workflow | `POST /workflows/{workflowId}/trigger?wait=true` (or `wait=false`, see below) | `{ inputs, inputSchemaVersion: "1.0", initiatedBy }`, plus `bypassCache: true` when **Bypass cache** is ticked (docs/node-agent-cache.md) | Trigger |
-| Get run | `GET /workflow-runs/{runId}` | — | Get run |
+| Get run | `GET /workflow-runs/{runId}` | — | Get run, Show on canvas |
 | Run events | `GET /workflow-runs/{runId}/events`, `Accept: text/event-stream` | — | Watch events |
 | List workflows | `GET /workflows` | — | Workflows on the backend → Refresh, and Connection → Test |
 | Get one workflow | `GET /workflows/{workflowId}` (**unverified**, not in the curl file) | — | Open, only when the list item has no definition |
@@ -88,8 +88,9 @@ A second click (the button reads Stop) stops watching. It does not cancel the ru
 **Unverified, read loosely** (`beEventKind()`, `beStatusOf()` in `js/backend.js`):
 
 - the `wait=false` answer has the run id (`runId` / `workflowRunId` / `id`); without it the progress cannot be followed;
-- an event names its node with `nodeId` (also `NodeId`, `node.nodeId`, `node.id`, `data.nodeId`);
-- an event's name is the SSE `event:` field, or `type` / `eventType` / `event` / `kind` / `name` in its data;
+- the run's status: `runStatus` (seen in the real answer), then `status` / `state`;
+- an event names its node with `nodeKey` (seen in GET run's `nodeEvents`), or `nodeId` / `node.nodeId` / `node.id` / `data.nodeId`;
+- an event's name is `eventType` (seen in GET run), or the SSE `event:` field, or `type` / `event` / `kind` / `name` in its data;
 - a node event counts as finished when its name has completed / succeeded / finished / done / ended / skipped /
   failed / error, or its `status` is final; started / running / progress events do not count;
 - an event about the run or workflow (name starts with run / workflow, no nodeId) with one of those words ends the run;
@@ -102,6 +103,54 @@ A second click (the button reads Stop) stops watching. It does not cancel the ru
 Read with `fetch` and the response stream (not `EventSource`), so the page sends `Accept: text/event-stream`
 and shows HTTP errors. Standard SSE: events split by a blank line, `event:`, `data:` (several joined by a
 new line), `id:`. Each event shows its name, id and the data (pretty JSON when it is JSON). Stop closes the stream.
+
+## Run preview on the canvas
+
+**Show on canvas** (Backend → Run, also next to Trigger) loads `GET /workflow-runs/{runId}` and shows on the open
+workflow how far the run got. Code: `js/run-view.js`.
+
+The answer, as anh Đua's recording of a real run shows it (29 Dec 2026, YAML view of the JSON):
+
+```
+workflowRunId, workflowId, workflowRevisionId,
+runStatus            e.g. Failed
+inputSchemaVersion   "1.0"
+triggerInputJson     JSON text (8 keys in the recording)
+outputJson           null in the recording
+errorJson            JSON text (3 keys in the recording)
+startedAt, endedAt   ISO times
+initiatedBy, correlationId
+checkpoints          []
+nodeEvents           [ { nodeKey, eventType, eventPayloadJson, createdAt } ]
+humanReviewTasks     []
+```
+
+- `nodeKey` is the node's `nodeId` in the workflow. A node inside a Loop has many events.
+- `eventType` values seen: `executor.invoked`, `executor.completed`, `http.response`. No failed-node event was visible
+  in the recording; the page also reads names with failed / error / fault / exception / timeout / cancelled / skipped.
+- `eventPayloadJson`, `triggerInputJson`, `outputJson`, `errorJson` are JSON text. The page parses them, also JSON text
+  inside them, and decodes leftover `\uXXXX`, then pretty-prints with colours. Text that is not JSON is shown as it is.
+- Not read in the recording: what the payloads hold (collapsed), the 3 keys of errorJson, the run status names other
+  than Failed.
+
+What the page shows:
+
+- Each node of the open workflow gets a mark: green ✓ finished (last event completed), red ✕ failed, pulsing red
+  running (run not ended, last event invoked), amber ■ did not finish (run ended, node invoked but never completed),
+  ↷ skipped, grey = not reached. "×3" = the node ran 3 times (count of `executor.invoked`). When a run fails, the node of
+  the last event, and any node invoked but not completed, count as failed.
+- Edges between two nodes that both ran are green and thick; the others fade.
+- The panel (bottom left): status, run id, duration, number of events, nodes ran. Tabs:
+  **Timeline** (every event in time order, 300 at a time; click a node name to see that node),
+  **Node** (click a node on the canvas: its events, how many times it ran, first and last time),
+  **Error** (errorJson), **Input / output** (triggerInputJson, outputJson, the other fields).
+  Click an event to open its payload.
+- nodeKeys that are not on the canvas are listed ("Not on this canvas"), and the page warns when the run's
+  workflowId is not the backend id linked to the open workflow.
+- While the run is not finished (`runStatus` not final and no `endedAt`), the page reads the run again every 2 s
+  (Live box).
+- Trigger with "Show progress" also counts finished nodes from `nodeEvents` when it asks for the run, so the red bar
+  fills even when the events stream gives nothing.
 
 ## CORS (needed)
 
@@ -140,5 +189,5 @@ The **Calls** section lists the last 30 calls with status and time, the request 
 
 ## Tested
 
-With a mock backend (CORS on and off) in headless Chromium, page from `file://` and over `http://`.
+With a mock backend (CORS on and off, and a run in the real GET run shape) in headless Chromium, page from `file://` and over `http://`.
 Not run against the real backend yet.

@@ -57,15 +57,15 @@ function beIdOf(d,keys){
 const ID_KEYS={wf:['workflowId','id','Id','WorkflowId'], ag:['agentId','id','Id','AgentId'], run:['runId','workflowRunId','RunId','WorkflowRunId','id','Id']};
 const bePretty=d=>d==null||d==='' ? '(empty answer)' : typeof d==='string' ? d : JSON.stringify(d,null,2);
 /* --- reading runs and their events: the one place for their shapes (not shown in the curl file, see docs/backend-api.md) --- */
-const beStatusOf=d=>{ if(!d || typeof d!=='object') return ''; for(const src of [d, d.data, d.result, d.run]) if(src && typeof src==='object'){ const v=src.status??src.Status??src.state??src.runStatus; if(v!=null) return String(v); } return ''; };
+const beStatusOf=d=>{ if(!d || typeof d!=='object') return ''; for(const src of [d, d.data, d.result, d.run]) if(src && typeof src==='object'){ const v=src.runStatus??src.RunStatus??src.status??src.Status??src.state; if(v!=null) return String(v); } return ''; };
 const beTerminal=st=>/^(succeeded|success|completed|complete|done|finished|failed|failure|faulted|error|errored|cancel+ed|canceled|aborted|timed ?out|timeout|terminated|rejected)$/i.test(String(st||'').trim());
 const beFailed=st=>/fail|fault|error|cancel|abort|timeout|timed|terminat|reject/i.test(String(st||''));
 /** What one event says: node = its nodeId, done = that node finished (or was skipped), runEnd = the whole run ended */
 function beEventKind(ev){
   let d=null; try{ d=JSON.parse(ev.data); }catch(e){}
   const o=d && typeof d==='object' ? d : {};
-  const name=String(ev.event || o.type || o.eventType || o.event || o.kind || o.name || '').toLowerCase();
-  const node=o.nodeId ?? o.NodeId ?? o.node?.nodeId ?? o.node?.id ?? o.data?.nodeId ?? null;
+  const name=String(o.eventType || o.EventType || ev.event || o.type || o.event || o.kind || o.name || '').toLowerCase();      // GET run's nodeEvents: { nodeKey, eventType, eventPayloadJson, createdAt }
+  const node=o.nodeKey ?? o.NodeKey ?? o.nodeId ?? o.NodeId ?? o.node?.nodeId ?? o.node?.id ?? o.data?.nodeId ?? null;
   const st=String(o.status ?? o.Status ?? o.state ?? o.data?.status ?? '').toLowerCase();
   const end=/complet|succe|finish|done|ended|skip|fail|error|fault/.test(name) || beTerminal(st);
   const hit=/cache.?hit/.test(name) || o.cacheHit===true || o.data?.cacheHit===true || o.cache?.hit===true;      // docs/node-agent-cache.md
@@ -234,8 +234,11 @@ function buildBeDialog(){
       for(let i=0;; i++){
         try{ fin=await beCall('GET',`/workflow-runs/${enc(run)}`,undefined,{signal:ac.signal}); }
         catch(e){ if(e.name==='AbortError' || !runEnd) throw e; fin=null; break; }      // the events already said it ended
+        const rm=fin && runModel(fin);      // the run's nodeEvents also tell which nodes finished
+        if(rm && rm.nodes.size){ for(const [k,r] of rm.nodes) if(r.status==='ok'||r.status==='fail'||r.status==='skip'){ if(!done.has(k)) counted++; done.add(k); } if(runView && runView.runId===run){ runView.data=fin; runView.m=rm; runPaint(); runRender(); } }
         if(beTerminal(beStatusOf(fin)) || runEnd) break;
-        if(i===0) trSet(how==='ended' && counted ? trTxt : 'Running · no progress from the events',how==='ended' && counted ? Math.min(99,Math.round(done.size/total*100)) : null);
+        if(counted && total){ const pct=Math.min(99,Math.round(done.size/total*100)); trSet(`${done.size}/${total} nodes · ${pct}%`,pct); }
+        else if(i===0) trSet('Running · no progress from the events',null);
         await new Promise((r,j)=>{ const t=setTimeout(r,2000); ac.signal.addEventListener('abort',()=>{ clearTimeout(t); j(abortErr()); },{once:true}); });
       }
       const st=beTerminal(beStatusOf(fin)) ? beStatusOf(fin) : (runEnd?.status||beStatusOf(fin)||''), bad=beFailed(st)||!!runEnd?.failed;
@@ -253,6 +256,7 @@ function buildBeDialog(){
   E.runOut=beOut(); E.evList=h('div',{class:'beevents'}); E.evList.hidden=true;
   const needRun=()=>{ const r=E.run.value.trim(); if(!r) throw new Error('Type a run id, or Trigger first'); be.runId=r; beSave(); return r; };
   const bGet=h('button',{class:'btn',title:'GET /workflow-runs/{runId}'},'Get run');
+  const bShow=()=>h('button',{class:'btn',title:'See on the canvas how far this run got, each node\'s status and its events (js/run-view.js)',onclick:()=>{ const r=E.run.value.trim(); if(r){ be.runId=r; beSave(); } runOpen(r); }},'Show on canvas');
   bGet.onclick=()=>beRun(bGet,E.runOut,async()=>bePretty(await beCall('GET',`/workflow-runs/${enc(needRun())}`)));
   E.evBtn=h('button',{class:'btn primary',title:'GET /workflow-runs/{runId}/events (text/event-stream)'},'Watch events');
   E.evBtn.onclick=()=>beEvents ? beStopEvents() : beWatchEvents(needRunSafe());
@@ -280,8 +284,8 @@ function buildBeDialog(){
         h('div',{class:'grid2'},lbl('initiatedBy',E.by),lbl('inputSchemaVersion',E.ver)),
         lbl('While it runs',E.mode),
         h('label',{class:'chk',title:'Sends bypassCache: true — Agent nodes with Cache on call the model again and save the new result (docs/node-agent-cache.md)'},E.bypass,'Bypass cache — call the model again for this run'),
-        h('div',{class:'bebar'},h('span',{class:'sp'}),bFill,bTrig), E.trBusy, E.trOut]),
-      sec('Run',[row(lbl('Run id',E.run),bGet,E.evBtn), E.runOut, E.evList]),
+        h('div',{class:'bebar'},bShow(),h('span',{class:'sp'}),bFill,bTrig), E.trBusy, E.trOut]),
+      sec('Run',[row(lbl('Run id',E.run),bGet,bShow(),E.evBtn), E.runOut, E.evList]),
       sec('Workflows on the backend',[h('div',{class:'bebar'},bList,h('small',{class:'note'},'Link one to the open workflow, or open it as a new workflow here.')), E.listOut, E.list],false),
       sec('Calls',[E.log],false))));
   document.body.append(beDlg);
