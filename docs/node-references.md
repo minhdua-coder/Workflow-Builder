@@ -126,3 +126,8 @@ Loop over a list from an earlier Agent, and a body node that reads the current i
 | 5 | Memory: outputs are kept for the whole run | keep every node's output for the run (a large HTTP response stays in memory); a limit may be needed later |
 | 6 | Whether `{{nodes:id.a.b}}` (nested names after the colon) is resolved like `{{global:a.b}}` | yes — the same rule as for `global` and `context`, which has not been checked on the backend either |
 | 7 | The `nodeId` rule (`^[A-Za-z0-9_][A-Za-z0-9_-]*$`) | the backend may reject a workflow whose referenced `nodeId` breaks it |
+
+## Suggestions from an earlier run
+
+The builder also suggests the fields a node really returned the last time a run was read from the backend, with a sample
+value ([run-samples.md](run-samples.md)). This is only in the builder; nothing changes for the backend.

@@ -235,6 +235,7 @@ function buildBeDialog(){
         try{ fin=await beCall('GET',`/workflow-runs/${enc(run)}`,undefined,{signal:ac.signal}); }
         catch(e){ if(e.name==='AbortError' || !runEnd) throw e; fin=null; break; }      // the events already said it ended
         const rm=fin && runModel(fin);      // the run's nodeEvents also tell which nodes finished
+        if(rm) runSamplesTake(rm);      // what the nodes put out, for the nodes. suggestions (js/run-samples.js)
         if(rm && rm.nodes.size){ for(const [k,r] of rm.nodes) if(r.status==='ok'||r.status==='fail'||r.status==='skip'){ if(!done.has(k)) counted++; done.add(k); } if(runView && runView.runId===run){ runView.data=fin; runView.m=rm; runPaint(); runRender(); } }
         if(beTerminal(beStatusOf(fin)) || runEnd) break;
         if(counted && total){ const pct=Math.min(99,Math.round(done.size/total*100)); trSet(`${done.size}/${total} nodes · ${pct}%`,pct); }
@@ -257,7 +258,7 @@ function buildBeDialog(){
   const needRun=()=>{ const r=E.run.value.trim(); if(!r) throw new Error('Type a run id, or Trigger first'); be.runId=r; beSave(); return r; };
   const bGet=h('button',{class:'btn',title:'GET /workflow-runs/{runId}'},'Get run');
   const bShow=()=>h('button',{class:'btn',title:'See on the canvas how far this run got, each node\'s status and its events (js/run-view.js)',onclick:()=>{ const r=E.run.value.trim(); if(r){ be.runId=r; beSave(); } runOpen(r); }},'Show on canvas');
-  bGet.onclick=()=>beRun(bGet,E.runOut,async()=>bePretty(await beCall('GET',`/workflow-runs/${enc(needRun())}`)));
+  bGet.onclick=()=>beRun(bGet,E.runOut,async()=>{ const d=await beCall('GET',`/workflow-runs/${enc(needRun())}`); runSamplesTake(runModel(d)); return bePretty(d); });
   E.evBtn=h('button',{class:'btn primary',title:'GET /workflow-runs/{runId}/events (text/event-stream)'},'Watch events');
   E.evBtn.onclick=()=>beEvents ? beStopEvents() : beWatchEvents(needRunSafe());
   const needRunSafe=()=>{ try{ return needRun(); }catch(e){ beSay(E.runOut,'⚠ '+e.message,'err'); return null; } };

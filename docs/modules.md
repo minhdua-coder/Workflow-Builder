@@ -45,6 +45,7 @@ docs/               specs for the backend and notes on behaviour
 | `environments.js` | The Environments tab (variables kept in localStorage), the environment picker in the top bar (`state.envId`), filling in `{{$key}}` on export (`resolveEnv`) and its Validate checks (`envIssues`) (docs/environments.md) |
 | `backend.js` | The Backend dialog and the Backend section of an agent: calls to the agent and workflow API (create, save draft, review, publish, trigger, runs, run events, list), the request bodies, Bypass cache on Trigger and the count of cache hits while a run is followed, the calls log (docs/backend-api.md, docs/node-agent-cache.md) |
 | `run-view.js` | The run preview: `GET /workflow-runs/{runId}` on the canvas (node status, how many times each node ran, the path taken), the panel with the timeline, one node's events, errorJson, input / output, JSON text parsed and pretty-printed, live refresh (docs/backend-api.md) |
+| `run-samples.js` | What each node put out in the last run read from the backend (shape + one sample per field, localStorage `wf-run-samples-v1`), added to the `nodes.<nodeId>.` suggestions (docs/run-samples.md). Loads after `run-view.js` and wraps `nodeVars` |
 | `history.js` | Undo and redo: the Undo / Redo buttons, snapshots taken after each save (docs/undo.md) |
 | `main.js` | `boot()` and `window.__wf` (handles for debugging and tests) |
 

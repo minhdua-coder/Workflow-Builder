@@ -134,6 +134,8 @@ function runRender(){
       h('button',{class:'btn sm',title:'GET /workflow-runs/{runId}',onclick:()=>runLoad()},'Refresh'),
       h('button',{class:'btn sm',title:'Close the run preview (Esc)',onclick:runClose},'×')),
     m.workflowId && link && link.id && m.workflowId!==link.id ? h('div',{class:'note warn'},`⚠ This run is of workflow ${m.workflowId}, the open workflow is linked to ${link.id}: the marks may not match.`) : null,
+    v.kept ? h('div',{class:'note'},`What ${v.kept} node${v.kept>1?'s':''} put out is kept for the nodes.<nodeId>. suggestions (docs/run-samples.md). `,
+      h('a',{href:'#',title:'Forget the outputs kept from runs of this workflow',onclick:ev=>{ ev.preventDefault(); runSamplesForget(v.wfLocal); v.kept=0; runRender(); toast('Run data for suggestions forgotten','ok'); }},'Forget')) : null,
     gone.length ? h('div',{class:'note warn'},`⚠ Not on this canvas: ${gone.slice(0,6).join(', ')}${gone.length>6?` +${gone.length-6}`:''}`) : null,
     h('div',{class:'runtabs'},
       ...[['timeline','Timeline'],['node',v.sel?`Node: ${runName(v.sel)}`:'Node'],['error','Error'],['io','Input / output']].map(([k,t])=>
@@ -165,7 +167,7 @@ function runSelect(key,center){
 async function runLoad(){
   const v=runView; if(!v) return;
   clearTimeout(v.timer);
-  try{ const d=await beCall('GET',`/workflow-runs/${enc(v.runId)}`); if(runView!==v) return; v.data=d; v.m=runModel(d); v.err=''; }
+  try{ const d=await beCall('GET',`/workflow-runs/${enc(v.runId)}`); if(runView!==v) return; v.data=d; v.m=runModel(d); v.err=''; v.kept=runSamplesTake(v.m,v.wfLocal); }
   catch(e){ if(runView!==v) return; v.err='⚠ '+e.message; if(!v.m){ runRender(); return; } toast(v.err,'err'); }
   runPaint(); runRender(); runSchedule();
 }
