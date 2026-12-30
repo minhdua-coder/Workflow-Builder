@@ -1,5 +1,7 @@
 # AI edit: change a node with a prompt
 
+See also docs/ai-review.md: 🔍 AI Review checks the variables of the whole workflow with the same service and settings.
+
 The node panel has an **AI edit** section (above Node JSON) with only a prompt box: type what should change in this
 node, click **Send to AI** (or Ctrl+Enter), look at the change, then **Apply** or **Discard**. Everything else is set
 once, for every node, in the AI settings dialog.

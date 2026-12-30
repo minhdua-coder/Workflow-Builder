@@ -740,11 +740,11 @@ body.run-view .edge-flow{display:none}
 #panel .ai-prompt{width:100%; box-sizing:border-box; min-height:72px; font-family:inherit; font-size:12.5px; line-height:1.45; margin-top:6px}
 #panel .ai-stream{max-height:160px; overflow:auto; white-space:pre-wrap; word-break:break-word; font:11px/1.45 ui-monospace,Consolas,monospace; background:var(--line); padding:6px 8px; border-radius:6px; margin:6px 0 0}
 #panel .ai-notes{font-size:12.5px; line-height:1.5; margin:8px 0 4px; padding:6px 8px; border-left:3px solid #e26276; background:rgba(226,98,118,.07)}
-#panel .ai-diff{font:11px/1.5 ui-monospace,Consolas,monospace; border:1px solid var(--line); border-radius:6px; margin-top:6px; max-height:320px; overflow:auto; padding:4px 0}
-#panel .ai-l{white-space:pre; padding:0 8px}
-#panel .ai-l.add{background:rgba(22,163,74,.13); color:#166534}
-#panel .ai-l.del{background:rgba(224,8,66,.10); color:#9f1239; text-decoration:line-through; text-decoration-color:rgba(159,18,57,.4)}
-#panel .ai-gap{color:var(--muted); padding:0 8px}
+#panel .ai-diff, #revPanel .ai-diff{font:11px/1.5 ui-monospace,Consolas,monospace; border:1px solid var(--line); border-radius:6px; margin-top:6px; max-height:320px; overflow:auto; padding:4px 0}
+#panel .ai-l, #revPanel .ai-l{white-space:pre; padding:0 8px}
+#panel .ai-l.add, #revPanel .ai-l.add{background:rgba(22,163,74,.13); color:#166534}
+#panel .ai-l.del, #revPanel .ai-l.del{background:rgba(224,8,66,.10); color:#9f1239; text-decoration:line-through; text-decoration-color:rgba(159,18,57,.4)}
+#panel .ai-gap, #revPanel .ai-gap{color:var(--muted); padding:0 8px}
 #panel .note.warn{color:#b45309}
 #panel details.ai-set{border:0; padding:6px 0 0}
 #panel details.ai-set > summary{font-weight:400; font-size:12px}
@@ -867,3 +867,31 @@ body.run-view .edge-flow{display:none}
 #tabs .tab.be-need::after{content:''; position:absolute; top:3px; right:3px; width:7px; height:7px; border-radius:50%; background:#d97706}
 #agEditor .btn.need{box-shadow:0 0 0 2px #f59e0b; position:relative}
 #agEditor .btn.need::after{content:''; position:absolute; top:-4px; right:-4px; width:9px; height:9px; border-radius:50%; background:#d97706; box-shadow:0 0 0 2px #fff}
+/* AI Review panel (js/ai-review.js, docs/ai-review.md) */
+#revPanel{position:absolute; left:12px; top:12px; width:min(560px,calc(100% - 24px)); max-height:calc(100% - 24px); z-index:41; display:flex; flex-direction:column;
+  background:var(--panel); border:1px solid var(--line); border-radius:14px; box-shadow:0 18px 40px -16px rgba(20,25,45,.45); overflow:hidden; font-size:13px}
+#revPanel[hidden]{display:none}
+#revPanel .rev-body{overflow:auto; padding:8px 12px 12px; min-height:0; flex:1}
+#revPanel .rev-row{display:flex; gap:6px; align-items:center}
+#revPanel .rev-focus{flex:1; min-width:0; font:inherit; font-size:12.5px; padding:6px 9px; border:1px solid var(--line); border-radius:8px}
+#revPanel .note{display:block} #revPanel .note.warn{color:#b45309} #revPanel .note.err{color:#b30635} #revPanel .note.ok{color:#166534}
+#revPanel .rev-stream{max-height:200px; overflow:auto; white-space:pre-wrap; word-break:break-word; font:11px/1.45 ui-monospace,Consolas,monospace; background:#f4f5f7; padding:6px 8px; border-radius:6px; margin:6px 0 0}
+#revPanel details > summary{cursor:pointer; font-size:12px; color:var(--muted); padding:6px 0 2px}
+#revPanel .rev-val .rev-vrow{font-size:12px; line-height:1.45; padding:2px 0 2px 10px; border-left:2px solid #f59e0b; margin:3px 0}
+#revPanel .rev-sum{margin:10px 0 2px} #revPanel .rev-sum small{color:var(--muted)}
+#revPanel .rev-summary{font-size:12.5px; line-height:1.5; margin:4px 0 6px; padding:6px 8px; border-left:3px solid #e26276; background:rgba(226,98,118,.07)}
+#revPanel .rev-issue{border:1px solid var(--line); border-radius:10px; padding:7px 9px; margin:6px 0}
+#revPanel .rev-issue.fixed{opacity:.6}
+#revPanel .rev-ih{display:flex; flex-wrap:wrap; align-items:center; gap:6px}
+#revPanel .rev-ih code, #revPanel .rev-ref code{font:11px ui-monospace,Consolas,monospace; color:var(--muted); word-break:break-all}
+#revPanel .rev-ih small{color:var(--muted)}
+#revPanel .rev-node{color:#2563eb; font-weight:600; text-decoration:none} #revPanel .rev-node:hover{text-decoration:underline}
+#revPanel .rev-node.gone{color:var(--muted); font-weight:400}
+#revPanel .rev-sev{font:700 10px/16px system-ui; text-transform:uppercase; padding:0 6px; border-radius:8px; color:#fff; background:#9aa0a6}
+#revPanel .rev-sev.error{background:#b30635} #revPanel .rev-sev.warning{background:#d97706} #revPanel .rev-sev.info{background:#2563eb}
+#revPanel .rev-done{color:#166534; font-weight:600; font-size:12px}
+#revPanel .rev-p, #revPanel .rev-fx{font-size:12.5px; line-height:1.5; margin-top:3px}
+#revPanel .rev-rep{margin-top:4px; font-size:11.5px; word-break:break-all}
+#revPanel .rev-rep code{font:11px ui-monospace,Consolas,monospace; padding:0 4px; border-radius:4px}
+#revPanel .rev-rep code.del{background:rgba(224,8,66,.10); color:#9f1239} #revPanel .rev-rep code.add{background:rgba(22,163,74,.13); color:#166534}
+#revPanel .jsonbar{display:flex; gap:6px; justify-content:flex-end; margin-top:6px}

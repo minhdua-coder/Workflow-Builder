@@ -245,7 +245,7 @@ function buildAiDlg(){
     try{ msg.textContent='✓ '+await llmTest(llmUrl()); msg.className='note ok'; }catch(e){ msg.textContent='⚠ '+e.message; msg.className='note err'; }
   }},'Test');
   aiDlg.append(h('div',{id:'aiCard',role:'dialog','aria-label':'AI settings'},
-    h('div',{id:'aiHead'},h('b',{},'AI settings'),h('small',{},' — used by AI edit in every node'),h('button',{class:'btn',title:'Close (Esc)',onclick:closeAiDlg},'×')),
+    h('div',{id:'aiHead'},h('b',{},'AI settings'),h('small',{},' — used by AI edit in every node and by 🔍 AI Review'),h('button',{class:'btn',title:'Close (Esc)',onclick:closeAiDlg},'×')),
     h('div',{id:'aiBody'},
       sec('LLM service',[h('div',{class:'berow'},lbl('Service address',url),test), msg,
         h('small',{class:'note'},`Empty = ${LLM_DEFAULT_URL}. The PowerTools service on this computer (npm start or service/start.bat); it holds the Azure AI Foundry key, this page sends none. Test costs no model call.`)]),
