@@ -394,6 +394,7 @@ const closeImp=()=>{ $('#imp').hidden=true; };
 function submitImp(){
   const txt=$('#impText').value.trim();
   if(!txt){ $('#impErr').textContent='Nothing to import — paste JSON or choose a file.'; return; }
+  if(impMode==='workflow' && typeof looksLikeCurl==='function' && looksLikeCurl(txt)){ $('#impText').value=''; closeImp(); openCurl(txt,null); return; }      // a curl command → HTTP node (js/curl-import.js)
   try{
     if(impMode==='agent') importAgents(JSON.parse(txt)); else if(impMode==='env') importEnvs(JSON.parse(txt)); else importFromObject(JSON.parse(txt));
     $('#impText').value=''; closeImp();

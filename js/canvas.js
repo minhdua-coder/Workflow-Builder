@@ -252,6 +252,7 @@ canvas.addEventListener('wheel', ev=>{
 
 /* keyboard shortcuts */
 window.addEventListener('keydown', ev=>{
+  if($('#crl') && !$('#crl').hidden) return;      // the curl dialog handles its own keys (js/curl-import.js)
   if(ev.key==='Escape' && !$('#exp').hidden){ closeExp(); return; }
   if(ev.key==='Escape' && !$('#imp').hidden){ $('#imp').hidden=true; return; }
   if(ev.key==='Escape' && !$('#lib').hidden){ closeLib(); return; }
@@ -291,7 +292,10 @@ window.addEventListener('keydown', ev=>{
   if((ev.ctrlKey||ev.metaKey) && !ev.altKey && !ev.shiftKey && ['c','x','v'].includes(ev.key.toLowerCase()) && !String(getSelection()||'') && $('#exp').hidden && $('#imp').hidden && $('#lib').hidden){   // Ctrl/Cmd+C / X / V: copy, cut, paste nodes (clipboard of this page)
     if(drag||conn||pan||ed||mq) return;
     const k=ev.key.toLowerCase();
-    if(k==='v'){ if(nodeClip){ ev.preventDefault(); pasteNodes(); } return; }
+    if(k==='v'){      // copied nodes are pasted a moment later, unless the paste event brings curl text (js/curl-import.js)
+      if(nodeClip){ clearTimeout(nodePasteTimer); nodePasteTimer=setTimeout(()=>{ nodePasteTimer=null; pasteNodes(); },80); }
+      return;
+    }
     const ids=selIds(); if(!ids.length) return;
     ev.preventDefault(); copyNodes(ids);
     if(k==='x') deleteNodes(ids);
@@ -301,3 +305,7 @@ window.addEventListener('keydown', ev=>{
 });
 window.addEventListener('keyup', ev=>{ if(ev.key===' ' && spaceDown){ spaceDown=false; canvas.classList.remove('space-pan'); } });
 window.addEventListener('blur', ()=>{ spaceDown=false; canvas.classList.remove('space-pan'); });
+
+/* Ctrl/Cmd+V: the node paste waits 80 ms so that a paste event with a curl command can take it instead (js/curl-import.js) */
+let nodePasteTimer=null;
+function curlPasteTaken(){ clearTimeout(nodePasteTimer); nodePasteTimer=null; }

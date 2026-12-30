@@ -605,6 +605,7 @@ function buildPanel(n){
     case 'http':
       pbody.append(
         sec('Request',[
+          h('button',{class:'btn sm',title:'Fill method, url, headers and body of this node from a curl command (docs/curl-import.md)',onclick:()=>openCurl('',n.id)},'Paste curl…'),
           h('div',{style:'display:grid;grid-template-columns:92px 1fr;gap:8px'},
             lbl('method',sel(m,'method',HTTP_METHODS,()=>buildPanel(n))), lbl('url',tin(m,'url',{ph:'https://…/api/v1/…',ac:'tpl'}))),
           lbl('responsePath',tin(m,'responsePath',{ph:'$'}),'JSONPath that extracts data from the response')]),
