@@ -18,5 +18,6 @@ function boot(){
   histReset();
 }
 boot();
+actInit();      // the activity log starts from the Agents / Environments tabs as they are now (js/activity-log.js)
 checkShareLink();      // a #wf= share link opens the "Open shared workflow" dialog (js/share.js)
-window.__wf = {state:()=>state, lib:()=>lib, hist:()=>({undo:hist.undo.length, redo:hist.redo.length, open:histPend!=null||!!histTimer, dirty:snap()!==hist.base}), undo, redo, addNode, canConnect, importWorkflow, buildDefinition, nodeToJson, select, newWorkflow, openWorkflow, deleteWorkflow, agents:()=>agents, normalizeAgent, agentToJson, importAgents, setTab, genGuid, convertAgentSchema, envs:()=>envs, importEnvs, resolveEnv, envIssues, exportText}; // handy for debugging
+window.__wf = {state:()=>state, lib:()=>lib, hist:()=>({undo:hist.undo.length, redo:hist.redo.length, open:histPend!=null||!!histTimer, dirty:snap()!==hist.base}), undo, redo, addNode, canConnect, importWorkflow, buildDefinition, nodeToJson, select, newWorkflow, openWorkflow, deleteWorkflow, agents:()=>agents, normalizeAgent, agentToJson, importAgents, setTab, genGuid, convertAgentSchema, envs:()=>envs, importEnvs, resolveEnv, envIssues, exportText, act:()=>actStore, actStep, actTag, actLine, actReviewText, actMaskStr, openAct}; // handy for debugging

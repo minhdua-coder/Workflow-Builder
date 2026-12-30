@@ -215,6 +215,7 @@ function llmApply(n){
   try{
     llmRuns.delete(key);
     const newId=p.node.nodeId;
+    actTag('ai-edit',null,'AI edit applied');      // the activity log names who made this step (js/activity-log.js)
     applyNodeJson(n,JSON.stringify(p.node));      // same checks as the Node JSON editor; save() makes it one Undo step
     llmRuns.set(llmKey(newId),{applied:true, notes:p.notes});
     if(newId!==n.id && llm.prompts[key]){ llm.prompts[llmKey(newId)]=llm.prompts[key]; delete llm.prompts[key]; llmSave(); }

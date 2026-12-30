@@ -43,3 +43,7 @@ always undoes the whole edit.
 
 Each workflow keeps its own history while the page is open: switching to another workflow and back keeps it.
 The history is not stored. After a reload the workflow is as it was last saved, and Undo starts empty.
+
+## Activity log
+
+Each step is also written to the activity log (📝 Log, docs/activity-log.md) with what it changed, and so are Undo and Redo themselves.

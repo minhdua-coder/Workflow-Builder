@@ -895,3 +895,27 @@ body.run-view .edge-flow{display:none}
 #revPanel .rev-rep code{font:11px ui-monospace,Consolas,monospace; padding:0 4px; border-radius:4px}
 #revPanel .rev-rep code.del{background:rgba(224,8,66,.10); color:#9f1239} #revPanel .rev-rep code.add{background:rgba(22,163,74,.13); color:#166534}
 #revPanel .jsonbar{display:flex; gap:6px; justify-content:flex-end; margin-top:6px}
+
+/* Activity log dialog (js/activity-log.js, docs/activity-log.md) */
+#act{position:fixed; inset:0; z-index:100; background:rgba(20,25,45,.45); display:grid; place-items:center; padding:16px}
+#act[hidden]{display:none}
+#act .actCard{width:min(860px,100%); height:min(720px,90vh)}
+#act .actTools{display:flex; flex-wrap:wrap; gap:8px; padding:10px 16px; border-bottom:1px solid var(--line)}
+#act .actTools select, #act .actTools input{font:inherit; font-size:12.5px; padding:5px 8px; border:1px solid var(--line); border-radius:8px; background:#fff}
+#act .actTools input{flex:1; min-width:140px}
+#actList{flex:1; overflow:auto; padding:8px 12px 12px; font-size:12.5px}
+#act .actRow{border:1px solid var(--line); border-radius:10px; margin-top:6px; background:#fff}
+#act .actRow.open{border-color:var(--accent)}
+#act .actHead{display:flex; gap:8px; align-items:baseline; padding:7px 10px; cursor:pointer; flex-wrap:wrap}
+#act .actTime{color:var(--muted); font-variant-numeric:tabular-nums; white-space:nowrap}
+#act .actType{font:11px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; background:#eef2ff; color:#3730a3; border-radius:6px; padding:1px 6px; white-space:nowrap}
+#act .actSrc{font-size:11px; background:#fef3c7; color:#92400e; border-radius:6px; padding:1px 6px}
+#act .actLabel{flex:1; min-width:200px; word-break:break-word}
+#act .actTbl{width:calc(100% - 20px); margin:0 10px 8px; border-collapse:collapse; font-size:12px; table-layout:fixed}
+#act .actTbl th{text-align:left; color:var(--muted); font-weight:600; padding:4px 6px; border-bottom:1px solid var(--line)}
+#act .actTbl td{padding:4px 6px; border-bottom:1px solid #f1f2f6; vertical-align:top; word-break:break-word; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:11.5px}
+#act .actTbl td.del{color:#b30635} #act .actTbl td.add{color:#047857}
+#act .actRow > .note, #act .actRow > .jsonbar{padding:0 10px 8px}
+#act .note{color:var(--muted); font-size:12px}
+#revPanel .rev-incl{display:flex; gap:5px; align-items:center; font-size:12px; color:var(--muted)}
+#revPanel .rev-cnt{width:52px; font:inherit; font-size:12px; padding:2px 4px; border:1px solid var(--line); border-radius:6px}

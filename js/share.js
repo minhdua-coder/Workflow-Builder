@@ -169,6 +169,7 @@ function shareOpen(){
   activate(id);
   if(replace) for(const n of plan.differ) syncAgentNodes(agents.items[n.id]);      // after the new workflow is in the list, so its nodes follow too
   fit(); save(true); histReset();
+  actLog({type:'workflow.import', source:'share', label:`Opened from a share link: ${state.nodes.length} nodes, ${state.edges.length} edges`},id);      // js/activity-log.js
   toast(`✓ Opened the shared workflow as "${name}"\n${state.nodes.length} nodes, ${state.edges.length} edges`+(plan.add.length?`\n${plan.add.length} agent(s) added to the Agents tab`:'')+(plan.differ.length?`\n${plan.differ.length} agent(s) ${replace?'replaced by the link':'kept as they were on this device'}`:''),'ok');
 }
 

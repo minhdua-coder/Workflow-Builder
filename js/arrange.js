@@ -245,6 +245,7 @@ async function autoLayout(whole){
   els.forEach(el=>el.classList.add('animating')); $('#groups').classList.add('animating');      // group frames glide along with their nodes
   state.nodes.forEach(placeNode);
   // redraw edges while the nodes move
+  actTag('user','arrange',scope?`Arrange ${scope.label}`:'Arrange');      // js/activity-log.js
   const t0=performance.now(); (function tick(){ if(state!==st) return; renderEdges(); if(performance.now()-t0<520) requestAnimationFrame(tick); else { els.forEach(el=>el.classList.remove('animating')); $('#groups').classList.remove('animating'); scope ? showPart(scope.ids) : fit(); } })();
   save();
 }
@@ -422,4 +423,4 @@ $('#btnLayout').onclick=()=>autoLayout();
 $('#btnLayout').onpointerenter=()=>loadElk().catch(()=>{});      // get the library while the pointer is on its way
 $('#btnValidate').onclick=validate;
 $('#btnExport').onclick=openExp;
-$('#btnClear').onclick=()=>{ if(confirm('Clear everything in this workflow and start over?\n(The workflow name is kept)')) reset(); };
+$('#btnClear').onclick=()=>{ if(confirm('Clear everything in this workflow and start over?\n(The workflow name is kept)')){ actTag('user','workflow.reset','Reset'); reset(); } };

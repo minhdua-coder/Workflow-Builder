@@ -80,3 +80,7 @@ variable lists, environment names without values, Validate problems, specs), the
 centre a node, Preview fix, Apply, Undo, a fix whose text is missing, an unknown nodeId, no issues, a non-JSON
 answer, the out-of-date note, nothing added to the export. Not run against the real service with Azure AI Foundry,
 in Firefox, Safari or on a phone.
+
+## Recent changes
+
+**Include recent changes** (off by default) adds the newest N entries (default 30, at most about 6000 characters) of the open workflow's activity log to the prompt, so the model can point to the edit that broke a reference. Environment values and secret-looking values are never in the log. See docs/activity-log.md.

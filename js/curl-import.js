@@ -279,6 +279,7 @@ function curlGo(){
   const filled=!!curlTarget;
   closeCurl();
   select({kind:'node',id:n.id});      // opens the panel with the new values
+  actTag('curl',null,filled?'Filled from curl':'HTTP node from curl');      // js/activity-log.js
   save(); renderEnvPick();
   toast(`✓ ${filled?'Filled':'Created'} "${n.name}" from curl: ${q.method}, ${q.headers.length} header(s)${q.body?', body':''}`
     +(rows.length?`\n${rows.length} secret(s) moved to environment "${env.name}"${made?' (new, picked for this workflow)':''}: ${rows.map(r=>r.key).join(', ')}`:''),'ok');
