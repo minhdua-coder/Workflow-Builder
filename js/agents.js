@@ -358,9 +358,10 @@ function renderAgList(){
   const q=agFilter.trim().toLowerCase();
   const list=Object.values(agents.items).filter(a=>!q || (agName(a)+' '+a.def.Identity.SchemaName+' '+a.id).toLowerCase().includes(q)).sort((a,b)=>agName(a).localeCompare(agName(b)));
   if(!list.length) box.append(h('div',{class:'agempty',style:'white-space:pre-line'}, Object.keys(agents.items).length ? 'No agent matches the search.' : 'No agents yet.\nClick “＋ New agent” or “Import JSON”.'));
-  for(const a of list) box.append(h('div',{class:'agcard'+(a.id===agSelId?' on':''),onclick:()=>agSelect(a.id)},
+  for(const a of list) box.append(h('div',{class:'agcard'+(a.id===agSelId?' on':''),'data-id':a.id,onclick:()=>agSelect(a.id)},
     h('b',{},agName(a)), h('small',{},a.def.Identity.SchemaName||'—'),
-    h('small',{},h('code',{},a.id.slice(0,8)+'…'),` · ${a.def.Tools.length} tool(s)`)));
+    h('small',{},h('code',{},a.id.slice(0,8)+'…'),` · ${a.def.Tools.length} tool(s)`),
+    typeof agBeBadge==='function' ? agBeBadge(a) : null));      // needs Update draft / Publish (js/backend.js)
 }
 function agSelect(id){ agSelId=id; renderAgList(); renderAgEditor(); }
 $('#agSearch').addEventListener('input',e=>{ agFilter=e.target.value; renderAgList(); });

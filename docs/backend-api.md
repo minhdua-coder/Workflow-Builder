@@ -98,6 +98,22 @@ The page tells when the open workflow needs **Save draft** or **Publish**:
   shown in the status line. **Unverified**: the workflow answers were not seen yet (PUT may answer nothing); the
   fingerprints work without them. Changes made on the backend by someone else are not seen (no GET workflow call).
 
+### Agent changes: Update draft and Publish needed
+
+The same for agents in the Agents tab. **Create on backend** and **Update draft** keep a fingerprint of the draft they
+sent (`beAgentDraft`, the camelCase body), **Publish** marks it published (`ag[<AgentId>]`: `sentHash`, `savedAt`,
+`pubHash`, `pubAt`). After each edit of the agent:
+
+- changed since the last Update draft → "● Update draft" under the agent in the list, an orange dot on the Agents tab,
+  "● Changed since the last Update draft — Update draft, then Publish" in its Backend section and **Update draft**
+  highlighted;
+- updated but not published → "● Publish" in the list, the dot, "● Draft updated, not published yet — Publish" and
+  **Publish** highlighted;
+- updated and published, no change → "✓ Updated and published".
+
+Editing an agent back to what was sent counts as no change. Publish with unsent changes says that they are not in what
+was published. A link made before this shows "Not tracked yet" until the next Update draft.
+
 ### The workflow definition
 
 `PUT /workflows/{id}` sends exactly what Export JSON builds with "Wrap in workflowDefinition" on

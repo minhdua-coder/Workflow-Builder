@@ -861,3 +861,9 @@ body.run-view .edge-flow{display:none}
 .crlGrid{display:grid; grid-template-columns:auto 1fr; gap:4px 10px; font-size:12px}
 .crlGrid code{font:12px ui-monospace,Consolas,monospace; word-break:break-all; white-space:pre-wrap}
 .crlNotes{margin:6px 0 0; padding-left:18px; color:#b45309; font-size:12px; line-height:1.5}
+/* agent needs Update draft / Publish (js/backend.js beAgPaint) */
+.agcard .agneed{display:block; margin-top:3px; font-size:11px; color:#9a3412}
+#tabs .tab.be-need{position:relative}
+#tabs .tab.be-need::after{content:''; position:absolute; top:3px; right:3px; width:7px; height:7px; border-radius:50%; background:#d97706}
+#agEditor .btn.need{box-shadow:0 0 0 2px #f59e0b; position:relative}
+#agEditor .btn.need::after{content:''; position:absolute; top:-4px; right:-4px; width:9px; height:9px; border-radius:50%; background:#d97706; box-shadow:0 0 0 2px #fff}

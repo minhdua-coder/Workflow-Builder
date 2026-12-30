@@ -446,21 +446,22 @@ function agBackendSec(rec){
   id.addEventListener('change',()=>setLink(id.value));
   const need=()=>{ const v=id.value.trim(); if(!v) throw new Error('This agent is not on the backend yet. Click Create first, or paste its backend id.'); return v; };
   const bCreate=h('button',{class:'btn primary',title:'POST /agents'},'Create on backend');
-  const bUpd=h('button',{class:'btn',title:'PUT /agents/{id}/draft'},'Update draft');
-  const bPub=h('button',{class:'btn',title:'POST /agents/{id}/publish'},'Publish');
+  const bUpd=h('button',{class:'btn',id:'agBeUpd',title:'PUT /agents/{id}/draft'},'Update draft');
+  const bPub=h('button',{class:'btn',id:'agBePub',title:'POST /agents/{id}/publish'},'Publish');
   const bBody=h('button',{class:'btn',title:'See the JSON that Create / Update draft send'},'Show body');
   bCreate.onclick=()=>beRun(bCreate,out,async()=>{
     if(id.value.trim() && !confirm(`This agent is already linked to ${id.value.trim()}.\nCreate another agent on the backend?`)) return;
     const d=await beCall('POST','/agents',beAgentCreateBody(rec)), nid=beIdOf(d,ID_KEYS.ag);
-    if(nid){ setLink(nid); beAgRevIn(rec,d,'create'); revLine(); }
+    if(nid){ setLink(nid); beAgRevIn(rec,d,'create'); beAgSent(rec,'create'); revLine(); beAgPaint(); }
     return nid ? `✓ Created · backend id ${nid}`+(d&&typeof d==='object'?'\n'+bePretty(d):'') : '✓ Created, but the answer has no id I can read — paste it above:\n'+bePretty(d);
   });
-  bUpd.onclick=()=>beRun(bUpd,out,async()=>{ const v=need(); const d=await beCall('PUT',`/agents/${enc(v)}/draft`,{draft:beAgentDraft(rec)}); const r=beAgRevIn(rec,d,'update'); revLine(); return '✓ Draft updated'+(r!=null?` · revision ${r}`:'')+agRevStale(rec)+(d!=null&&d!==''?'\n'+bePretty(d):''); });
-  bPub.onclick=()=>beRun(bPub,out,async()=>{ const v=need(); const d=await beCall('POST',`/agents/${enc(v)}/publish`); const r=beAgRevIn(rec,d,'publish'); revLine(); return '✓ Published'+(r!=null?` · revision ${r}`:'')+agRevStale(rec)+(d?'\n'+bePretty(d):''); });
+  bUpd.onclick=()=>beRun(bUpd,out,async()=>{ const v=need(); const d=await beCall('PUT',`/agents/${enc(v)}/draft`,{draft:beAgentDraft(rec)}); const r=beAgRevIn(rec,d,'update'); beAgSent(rec,'update'); revLine(); beAgPaint(); return '✓ Draft updated'+(r!=null?` · revision ${r}`:'')+agRevStale(rec)+(d!=null&&d!==''?'\n'+bePretty(d):''); });
+  bPub.onclick=()=>beRun(bPub,out,async()=>{ const v=need(), st=beAgState(rec); const d=await beCall('POST',`/agents/${enc(v)}/publish`); const r=beAgRevIn(rec,d,'publish'); beAgSent(rec,'publish'); revLine(); beAgPaint(); return (st&&st.dirty?'⚠ The agent has changes that were not sent with Update draft: they are not in what was published.\n':'')+'✓ Published'+(r!=null?` · revision ${r}`:'')+agRevStale(rec)+(d?'\n'+bePretty(d):''); });
   bBody.onclick=()=>showExp(`Body of POST /agents — ${agName(rec)}`,JSON.stringify(beAgentCreateBody(rec),null,2),'Update draft sends only { "draft": … }.','agent-backend');
+  setTimeout(beAgPaint,0);      // the status line, once the section is on the page
   return sec('Backend',[
     h('small',{class:'note'},'Base URL: ',h('code',{},beBase()||'—'),' — change it in Backend (top bar).'),
-    lbl('Backend id',id,'The id the backend gave this agent. It is not the AgentId GUID above.'), rev,
+    lbl('Backend id',id,'The id the backend gave this agent. It is not the AgentId GUID above.'), rev, h('div',{class:'bestate',id:'agBeState'}),
     h('div',{class:'bebar'},bCreate,bUpd,bPub,h('span',{class:'sp'}),bBody), out],!!link);
 }
 
@@ -561,3 +562,42 @@ function beWfPaint(){
 const _saveWf=save;
 save=function(...a){ const r=_saveWf.apply(this,a); beWfMark(); return r; };
 setTimeout(beWfPaint,0);
+
+/* --- agent changes: does the backend need Update draft / Publish? (same idea as the workflow's beWfState) ---
+   Create and Update draft keep a fingerprint of the draft they sent (sentHash), Publish marks it published (pubHash).
+   After each edit in the Agents tab the agent is compared with them. */
+const beAgHash=rec=>{ try{ return beHash(JSON.stringify(beAgentDraft(rec))); }catch(e){ return null; } };
+function beAgSent(rec,kind){ const L=be.ag[rec.id]; if(!L) return; if(kind==='publish'){ if(L.sentHash) L.pubHash=L.sentHash; L.pubAt=Date.now(); } else { L.sentHash=beAgHash(rec); L.savedAt=Date.now(); } beSave(); }
+/** {tracked, dirty, unpub, L} of an agent, or null when it is not on the backend */
+function beAgState(rec){
+  const L=rec && be.ag[rec.id]; if(!L) return null;
+  if(!L.sentHash) return {tracked:false, L};
+  return {tracked:true, L, dirty:beAgHash(rec)!==L.sentHash, unpub:L.pubHash!==L.sentHash};
+}
+const agNeed=s=>!!(s && s.tracked && (s.dirty || s.unpub));
+/** The small mark on an agent's card in the list */
+function agBeBadge(a){
+  const s=beAgState(a); if(!agNeed(s)) return null;
+  return h('span',{class:'agneed',title:s.dirty?'Changed since the last Update draft: Update draft, then Publish':'Draft not published yet: Publish'},s.dirty?'● Update draft':'● Publish');
+}
+let beAgTimer=null;
+function beAgMark(){ clearTimeout(beAgTimer); beAgTimer=setTimeout(beAgPaint,300); }
+/** The status line and highlighted buttons in the open agent's Backend section, the marks in the list, the dot on the Agents tab */
+function beAgPaint(){
+  const tab=document.querySelector('#tabs .tab[data-tab="agents"]');
+  if(tab) tab.classList.toggle('be-need',Object.values(agents.items).some(a=>agNeed(beAgState(a))));
+  const box=$('#agBeState'), rec=agents.items[agSelId];
+  if(box && rec){
+    const s=beAgState(rec);
+    $('#agBeUpd')?.classList.toggle('need',!!(s && (!s.tracked || s.dirty)));
+    $('#agBePub')?.classList.toggle('need',!!(s && s.tracked && !s.dirty && s.unpub));
+    box.className='bestate'+(!s||!s.tracked?'':s.dirty?' dirty':s.unpub?' unpub':' clean');
+    box.textContent=!s ? '' : !s.tracked ? '○ Not tracked yet: Update draft once and the page follows the changes from there.'
+      : s.dirty ? '● Changed since the last Update draft — Update draft, then Publish.'
+      : s.unpub ? '● Draft updated, not published yet — Publish.' : '✓ Updated and published, no changes since.';
+  }
+  document.querySelectorAll('#agItems .agcard').forEach(c=>{ const a=agents.items[c.dataset.id]; if(!a) return; c.querySelector('.agneed')?.remove(); const b=agBeBadge(a); if(b) c.append(b); });
+}
+const _saveAgentsBe=saveAgents;
+saveAgents=function(...a){ const r=_saveAgentsBe.apply(this,a); beAgMark(); return r; };
+setTimeout(beAgPaint,0);
