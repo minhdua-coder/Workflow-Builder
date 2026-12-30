@@ -67,6 +67,6 @@ opened and edited.
   many edges are blocked.
 - A node outside the cut-off part that reads `nodes.<nodeId>` of a node inside it gets a Validate message: that node is
   not in the export. Suggestions (`nodes.`, `context.`, `global.`) and the Data scopes panel of nodes outside it leave
-  it out, and a Merge no longer offers `context.<name>` for a blocked input.
+  it out, and a Merge no longer offers `context.<name>` for a blocked input. A node that still reads such an input (`context.<name>` after the Merge, or `nodes.<mergeId>.<name>`) gets a Validate message too; the same holds for a Merge input with no edge.
 - The Export dialog says how many edges are blocked and how many nodes that leaves out.
 - The per-node JSON editor of a Switch / Conditional Split still lists every case, blocked ones too.

@@ -73,6 +73,8 @@ function nodeRefIssues(r){
         : `reads ${ref}, but "${q.name}" does not run before this node (no path leads from it to here)`);
       continue;
     }
+    const gm=x.path.length && goneInput(q,x.path[0]);      // a branch of a Merge that is left out of the export
+    if(gm){ out.push(goneMsg(`${NODES}.${x.id}.${x.path[0]}`,gm)); continue; }
     if(q.type==='split' && nodeOutputFor(q,r).branches>1)
       out.push(`reads ${ref}, but more than one branch of Conditional Split "${q.name}" leads here, so it is not clear which branch is meant — read the branches through a Merge (context.<branch name>)`);
     const k=nodeKeysFor(q,r);

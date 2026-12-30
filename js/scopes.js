@@ -65,6 +65,22 @@ function outKeys(q,n,seen=[]){
     return {from:q, keys:ins.map(x=>x.alias.trim()).filter(Boolean), closed:ins.every(x=>x.alias.trim())}; }      // exactly the branch names
   return {from:q, keys:[], closed:false};
 }
+/** A Merge branch that is left out of the export, by its name: {m, i, name, why: 'blocked' | 'unconnected'}, or null when m has an exported branch of that name */
+function goneInput(m,name){
+  if(!hasInputs(m) || nodeOff(m)) return null;
+  const k=lc(String(name??'').trim()), ins=m.meta.inputs;
+  if(!k || ins.some((x,i)=>lc(x.alias.trim())===k && inputLive(m,i))) return null;
+  const i=ins.findIndex(x=>lc(x.alias.trim())===k);
+  return i<0 ? null : {m, i, name:ins[i].alias.trim(), why:inputGone(m,i)};
+}
+/** The Merge whose output reaches n as its context (a Switch, If/Else or Fork in between passes it on unchanged) */
+function mergeBefore(n,seen=[]){
+  const ps=prevOf(n); if(ps.length!==1) return null;
+  const q=ps[0]; if(hasInputs(q)) return q;
+  return (q.type==='switch' || isIf(q) || isFork(q)) && !seen.includes(q) ? mergeBefore(q,[...seen,q]) : null;
+}
+/** Message for a reference to such a branch (docs/node-merge.md) */
+const goneMsg=(ref,g)=>`reads ${ref}, but branch ${g.i+1} "${g.name}" of Merge "${g.m.name}" is ${g.why==='blocked' ? 'blocked' : 'not connected'} — it is left out of the exported JSON, so the backend has no such branch. Connect or unblock that branch, or remove this reference`;
 /** global./input./context. references in a text: path form (global.x) and placeholder form ({{global:x}}) */
 function refsIn(text){
   const out=[], t=String(text??'');
@@ -102,6 +118,8 @@ function scopeIssues(){
       const key=r.scope+'.'+lc(r.name); if(seen.has(key)) continue; seen.add(key);
       if(r.scope==='global' && !glc.has(lc(r.name)))
         out.push({n,msg:`reads global.${r.name}, but it is not defined by the Start input, executionId or the globalOutputs of an earlier node`});
+      const gm=r.scope==='context' && goneInput(mergeBefore(n),r.name);
+      if(gm){ out.push({n,msg:goneMsg(`context.${r.name}`,gm)}); continue; }
       if(r.scope==='context' && cx && cx.closed && !cx.keys.some(k=>lc(k)===lc(r.name)))
         out.push({n,msg:`reads context.${r.name}, which is not in the output of the previous node "${cx.from.name}" (${cx.keys.join(', ')||'no fields'})`});
     }
