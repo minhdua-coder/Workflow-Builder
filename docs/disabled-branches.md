@@ -58,7 +58,7 @@ opened and edited.
 | A blocked `default` | Its edge is removed; a Switch then has no `default` edge, a Conditional Split drops the items that match no case, as with an unconnected default. |
 | A blocked output of an If/Else (`true` or `false`) | Its edge and branch are removed. The If/Else keeps its branch, and `routeEdgeKey` / `elseRouteEdgeKey` still hold the `EdgeId` of the edge that was left out ([node-if-else.md](node-if-else.md)). |
 | Nodes after the block | Removed, with every edge into or out of them, their place in a Loop's `bodyNodeIds` and in `Groups`. |
-| A Merge reached by the block | Keeps its other inputs; the blocked input is removed from `metadata.inputs` and later inputs move up (`TargetHandle` `input-2` → `input-1`). |
+| A Merge reached by the block | Keeps its other inputs; the blocked input is removed from `metadata.inputs` and later inputs move up (`TargetHandle` `input-2` → `input-1`). A Merge input with no edge at all is left out the same way, block or not ([node-merge.md](node-merge.md#blocked-or-unconnected-inputs-are-not-exported-30-dec-2026)). |
 
 ## Checks
 

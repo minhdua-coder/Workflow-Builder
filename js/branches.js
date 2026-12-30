@@ -39,6 +39,12 @@ function offParts(){
 }
 const nodeOff=n=>!!n && offParts().nodes.has(n.id);
 const edgeOff=e=>!!e && offParts().edges.has(e.id);
+/** Merge input i in the export? Only when an edge ends at its dot and that edge is not blocked / cut off.
+ *  A blocked or unconnected input counts as no branch at all: it is left out of metadata.inputs and later inputs move up (docs/node-merge.md).
+ *  Inside a part that is off everything stays (the whole node is left out anyway). */
+const inputLive=(n,i)=>{ const e=inEdge(n,i); return !!e && (nodeOff(n) || !edgeOff(e)); };
+/** Why Merge input i is left out of the export: 'blocked', 'unconnected', or '' when it is exported */
+const inputGone=(n,i)=>inputLive(n,i) ? '' : inEdge(n,i) ? 'blocked' : 'unconnected';
 
 /** Block the flow from this edge on, or unblock it (undo / redo take it like any other change). */
 function setEdgeBlocked(e,on){
@@ -89,10 +95,12 @@ const offText=off=>`${off.outs} edge${off.outs>1?'s':''} blocked${off.nodes ? ` 
 /** Nodes where the flow now stops on purpose: the live source of a blocked edge. Validate takes them as an end of the path. */
 const blockStops=()=>{ const off=offParts(); return off.any ? [...new Set(state.edges.filter(e=>edgeStops(e) && !off.nodes.has(e.from)).map(e=>e.from))] : []; };
 
-/** The workflow as exported: blocked edges (a blocked case / default output), the edges and nodes of their branches removed, later case / input numbers moved up.
- *  Returns {nodes, edges (state edges kept), src(e) → new SourceHandle, tgt(e) → new TargetHandle} — null when nothing is blocked. */
+/** The workflow as exported: blocked edges (a blocked case / default output), the edges and nodes of their branches removed,
+ *  Merge inputs that are blocked or have no edge removed, later case / input numbers moved up.
+ *  Returns {nodes, edges (state edges kept), src(e) → new SourceHandle, tgt(e) → new TargetHandle} — null when nothing is left out. */
 function exportCut(){
-  const off=offParts(); if(!off.any) return null;
+  const off=offParts();
+  if(!off.any && !state.nodes.some(n=>hasInputs(n) && n.meta.inputs.some((x,i)=>!inputLive(n,i)))) return null;
   const keepEdges=state.edges.filter(e=>!off.edges.has(e.id));
   const caseMap=new Map(), inMap=new Map();      // nodeId → old index → new index
   const nodes=state.nodes.filter(n=>!off.nodes.has(n.id)).map(n=>{
@@ -102,9 +110,8 @@ function exportCut(){
       caseMap.set(n.id,m); c.meta.cases=n.meta.cases.filter((x,i)=>!caseOff(n,i));
     }
     if(hasInputs(n)){
-      const gone=new Set(state.edges.filter(e=>e.to===n.id && off.edges.has(e.id) && Number.isInteger(e.inPort)).map(e=>e.inPort));
-      const m=new Map(); let j=0; n.meta.inputs.forEach((x,i)=>{ if(!gone.has(i)) m.set(i,j++); });
-      inMap.set(n.id,m); c.meta.inputs=n.meta.inputs.filter((x,i)=>!gone.has(i));
+      const m=new Map(); let j=0; n.meta.inputs.forEach((x,i)=>{ if(inputLive(n,i)) m.set(i,j++); });      // blocked or unconnected = no branch
+      inMap.set(n.id,m); c.meta.inputs=n.meta.inputs.filter((x,i)=>inputLive(n,i));
     }
     if(n.type==='loop') c.meta.bodyNodeIds=n.meta.bodyNodeIds.filter(b=>!off.nodes.has(b));
     return c;

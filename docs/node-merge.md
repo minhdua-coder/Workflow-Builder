@@ -49,7 +49,16 @@ Joins branches that run in the same run. It **waits until every branch that runs
 
 **Find a branch by its edge (`TargetHandle`), not by `SourceNodeId`.** Several outputs of one Conditional Split or Switch may lead straight into the same Merge, and then those edges have the same `SourceNodeId` and `TargetNodeId`. Merge is the only node for which this is allowed.
 
-`inputs` holds no node id: the edge is the only place that says where a branch comes from. An entry without an edge can be exported (Validate reports it); treat it as a configuration error.
+`inputs` holds no node id: the edge is the only place that says where a branch comes from.
+
+### Blocked or unconnected inputs are not exported (30 Dec 2026)
+An input whose edge is **blocked** ("Block from here" on that edge, or on an edge before it so that its source node is cut off, [disabled-branches.md](disabled-branches.md)) or that has **no edge at all** counts as if that branch did not exist. It is left out of `metadata.inputs`, and the inputs after it move up together with the `TargetHandle` of their edges:
+
+| In the builder | Exported |
+|---|---|
+| `input-0` ra ← A · `input-1` rb (no edge) · `input-2` rc ← C | `inputs: [ra, rc]`, edges `A → input-0`, `C → input-1` |
+
+So the backend never gets an entry of `inputs` without an edge, and every `input-i` it gets has exactly one entry. Such an input also adds no key to the `context` of the next node.
 
 ## Output
 The `context` of the next node has exactly **one key per entry of `inputs`**, always all of them:
@@ -112,4 +121,5 @@ None of these is settled. The proposals are the builder side's suggestions.
 * A new branch gets a name automatically: the name of its last node (`HTTP 1` → `http1`), or the case label when the edge comes straight from a Conditional Split or Switch. It can be changed in the panel; the name does not follow later changes of the node name.
 * Removing an edge removes its branch. A name that was typed by hand stays, and the next edge takes it over, so that `context.<name>` in later nodes keeps working.
 * Suggestions and the Data scopes panel after the node: `context.<alias>` with the fields of the branch when they are known, and `| null` when that branch can be skipped while another one runs.
-* Validate reports: fewer than 2 connected branches, a branch without a name, an invalid or repeated name, a branch without an edge, a branch that starts after the Merge itself, and a `context.x` after the node that is not one of the names. It does not report a path inside a branch that may be `null`.
+* A branch that is blocked or has no edge stays in the panel, greyed with a **blocked** or **not connected** tag and "left out of the export", so its name is kept for when it is connected or unblocked again. The Node JSON editor of the panel still lists every branch; Export leaves those out and numbers the rest again.
+* Validate checks the branches as they are exported: fewer than 2 exported branches, a branch without a name, an invalid or repeated name, a branch that starts after the Merge itself, and a `context.x` after the node that is not one of the names. A branch without an edge gets one message (it is left out of the export; connect it or remove it); a blocked branch gets none, the block is on purpose. It does not report a path inside a branch that may be `null`.

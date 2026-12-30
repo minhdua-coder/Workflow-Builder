@@ -61,7 +61,7 @@ function outKeys(q,n,seen=[]){
   if(q.type==='aggregate') return {from:q, keys:[...new Set([q.meta.outputVariable.trim(), AGG_COUNT])].filter(Boolean), closed:!!q.meta.outputVariable.trim()};      // exactly these two keys (docs/node-aggregate.md)
   if(q.type==='join') return {from:q, keys:[...new Set([q.meta.outputVariable.trim(), ...JOIN_RESERVED])].filter(Boolean), closed:!!q.meta.outputVariable.trim()};      // exactly these four keys (docs/node-join.md)
   if(q.type==='split') return {from:q, keys:[...new Set([q.meta.outputVariable.trim(), FIRST_ITEM])].filter(Boolean), closed:!!q.meta.outputVariable.trim()};      // exactly these two keys
-  if(hasInputs(q)){ const ins=q.meta.inputs.filter((x,i)=>nodeOff(q) || !edgeOff(inEdge(q,i)));      // a blocked branch is left out
+  if(hasInputs(q)){ const ins=q.meta.inputs.filter((x,i)=>inputLive(q,i));      // a blocked or unconnected branch is left out
     return {from:q, keys:ins.map(x=>x.alias.trim()).filter(Boolean), closed:ins.every(x=>x.alias.trim())}; }      // exactly the branch names
   return {from:q, keys:[], closed:false};
 }

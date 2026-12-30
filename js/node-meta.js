@@ -97,15 +97,18 @@ function maySkip(n,x){
 const BRANCH_RE=/^[A-Za-z_][A-Za-z0-9_-]*$/;      // no dot: context.a.b would be field b of branch a
 /** Merge: messages for the branches and their names */
 function mergeIssues(n){
-  const out=[], ins=n.meta.inputs, seen=new Set(), k=ins.filter((x,i)=>inEdge(n,i)).length;
+  const out=[], ins=n.meta.inputs, seen=new Set(), k=ins.filter((x,i)=>inputLive(n,i)).length;
   if(k<2) out.push(`${k ? 'only 1 branch is' : 'no branch is'} connected — connect at least 2 nodes to the Merge`);
   ins.forEach((x,i)=>{
     const a=x.alias.trim(), e=inEdge(n,i), who=`branch ${i+1}${a ? ` "${a}"` : ''}`;
+    if(!inputLive(n,i)){      // left out of the export: only say so for an unconnected one (a blocked one is on purpose)
+      if(!e) out.push(`${who} is not connected — it is left out of the exported JSON; connect a node to its dot, or remove it`);
+      return;
+    }
     if(!a) out.push(`${who} has no name`);
     else if(!BRANCH_RE.test(x.alias)) out.push(`${who}: the name is not valid (letters without accents, digits, _ - ; must not start with a digit)`);
     if(a && seen.has(lc(a))) out.push(`the name "${a}" is used by two branches — one result would overwrite the other`); seen.add(lc(a));
-    if(!e) out.push(`${who} is not connected — connect a node to its dot, or remove it`);
-    else if(branchNodes(n,e).has(n.id)) out.push(`${who} starts after this Merge, so the Merge would wait for itself`);
+    if(branchNodes(n,e).has(n.id)) out.push(`${who} starts after this Merge, so the Merge would wait for itself`);
   });
   return out;
 }

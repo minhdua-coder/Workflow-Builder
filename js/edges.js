@@ -57,7 +57,7 @@ function syncInputs(n){
   sl.forEach((i,at)=>{
     const used=!!inEdge(n,i), nm=nameOf(i), top=hgt/2+(at-(sl.length-1)/2)*PORT_STEP;
     el.append(h('div',{class:'port in '+(used?'used':'free')+(offIn(i)?' off':''),'data-side':'in','data-port':i,style:`top:${top}px`,
-      title:nm==null ? 'Connect a node here to add a branch' : `Branch ${i+1}${nm?` "${nm}"`:''} — ${used?'connected':'not connected, drag from this dot to connect a node'}`}));
+      title:nm==null ? 'Connect a node here to add a branch' : `Branch ${i+1}${nm?` "${nm}"`:''} — ${used?'connected':'not connected (left out of the exported JSON), drag from this dot to connect a node'}`}));
     if(nm!=null) el.append(h('div',{class:'plabel pl-in'+(nm&&used?'':' empty')+(offIn(i)?' off':''),style:`top:${top-14}px`},nm||'⚠ no name'));
   });
 }

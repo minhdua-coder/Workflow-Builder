@@ -388,13 +388,14 @@ function mergeInputsEditor(n){
     ins.forEach((x,i)=>{
       const e=inEdge(n,i), src=e && byId(e.from), lab=e && edgeLabel(e), a=tin(x,'alias',{ph:'name of the branch'});
       a.addEventListener('input',renderEdges);      // the name is shown at the dot
-      const r=h('div',{class:'lrow'},a,
+      const gone=inputGone(n,i), r=h('div',{class:'lrow'+(gone?' case-off':'')},a,
         h('button',{class:'xbtn mv',title:'Move up',disabled:i===0,onclick:()=>move(i,i-1)},'↑'),
         h('button',{class:'xbtn mv',title:'Move down',disabled:i===ins.length-1,onclick:()=>move(i,i+1)},'↓'),
         h('button',{class:'xbtn',title:'Remove branch (and its edge)',onclick:()=>{ const c=inEdge(n,i), s=c && byId(c.from); if(c) state.edges=state.edges.filter(y=>y!==c); cutInput(n,i); if(hasCases(s)) trimCases(s); renderEdges(); draw(); commit(); }},'×'));
       r.style.gridTemplateColumns='minmax(0,1fr) 26px 26px 26px';
       box.append(r,h('small',{class:'note',style:'display:block;margin:-2px 0 8px 2px'},
-        src ? [`input-${i} ← ${src.name}${lab ? ` (${lab.text})` : ''} · `,edgeLink(e)] : `input-${i} · not connected to any node`));
+        ...(gone ? [h('b',{class:'offtag'},gone==='blocked' ? 'blocked' : 'not connected'),' · left out of the export · '] : []),
+        src ? [`input-${i} ← ${src.name}${lab ? ` (${lab.text})` : ''} · `,edgeLink(e)] : `input-${i} · no node connected`));
     });
     if(!ins.length) box.append(h('small',{class:'note'},'No branch yet.'));
   };
@@ -841,7 +842,8 @@ function buildPanel(n){
   const jsonEd=h('textarea',{id:'jsonEdit',spellcheck:'false',...acAttr(n.type==='http'?'tpl':null)}), jsonErr=h('div',{id:'jsonErr',class:'note'});
   pbody.append(sec('Node JSON',[
     h('small',{class:'note'},'Edit configs / properties as JSON, then click Apply. Paste a full node object (displayName, metadata, position, nodeId) or just the metadata object. Keys left out fall back to their defaults.'+(n.type==='agent' ? ' Without the outputSchema key, outputSchema is switched off.' : '')
-      +(hasCases(n) ? ' This view lists every case, blocked ones too; Export leaves the blocked ones out and numbers the rest again.' : '')),
+      +(hasCases(n) ? ' This view lists every case, blocked ones too; Export leaves the blocked ones out and numbers the rest again.' : '')
+      +(hasInputs(n) ? ' This view lists every branch, blocked and unconnected ones too; Export leaves those out and numbers the rest again (input-0, input-1, …).' : '')),
     jsonEd,
     h('div',{class:'jsonbar'},
       h('button',{class:'btn sm',onclick:async()=>{ const ok=await copyText(jsonEd.value,jsonEd); jsonErr.textContent=ok?'✓ Copied':'Copy failed'; jsonErr.className='note '+(ok?'ok':'err'); }},'Copy'),
