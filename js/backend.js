@@ -137,7 +137,7 @@ const wfLink=()=>be.wf[lib.currentId]||null;
 function setWfLink(id){
   id=String(id||'').trim();
   if(id) be.wf[lib.currentId]={id, at:Date.now()}; else delete be.wf[lib.currentId];
-  beSave(); if(beEls.wfId) beEls.wfId.value=id;
+  beSave(); if(beEls.wfId) beEls.wfId.value=id; beWfPaint();
 }
 
 function buildBeDialog(){
@@ -154,13 +154,14 @@ function buildBeDialog(){
   E.wfName=h('b'); E.wfId=h('input',{type:'text',spellcheck:'false',placeholder:'not on the backend yet — Save draft creates it'});
   E.wfId.addEventListener('change',()=>setWfLink(E.wfId.value));
   E.schema=h('input',{type:'text',spellcheck:'false'}); E.disp=h('input',{type:'text',spellcheck:'false'});
-  E.wfOut=beOut();
+  E.wfOut=beOut(); E.wfState=h('div',{class:'bestate'});
   const bSave=h('button',{class:'btn primary',title:'Not linked yet: POST /workflows, then PUT the definition. Linked: PUT /workflows/{id}'},'Save draft');
   const bRev=h('button',{class:'btn',title:'POST /workflows/{id}/review'},'Review');
   const bPub=h('button',{class:'btn',title:'POST /workflows/{id}/publish'},'Publish');
   const bBody=h('button',{class:'btn',title:'See the JSON that Save draft sends'},'Show body');
   const bUnlink=h('button',{class:'btn',title:'Forget the backend id of this workflow (nothing is deleted on the backend)'},'Unlink');
   const needId=()=>{ const l=wfLink(); if(!l) throw new Error('This workflow is not on the backend yet. Click Save draft first, or paste its id.'); return l.id; };
+  E.bSave=bSave; E.bPub=bPub;
   bSave.onclick=()=>beRun(bSave,E.wfOut,async()=>{
     let {body,missing}=beWorkflowBody(), lines=[];
     let id=wfLink()?.id;
@@ -169,10 +170,12 @@ function buildBeDialog(){
       const c=await beCall('POST','/workflows',{schemaName, displayName});
       id=beIdOf(c,ID_KEYS.wf);
       if(!id) throw new Error('Created, but the answer has no id I can read:\n'+bePretty(c)+'\nPaste the id into "Backend id" and click Save draft again.');
-      setWfLink(id); lines.push(`✓ Created ${schemaName} · id ${id}`);
+      setWfLink(id); beRevRead(wfLink(),c); lines.push(`✓ Created ${schemaName} · id ${id}`);
       if(c!=null && c!=='') lines.push('POST /workflows answered:\n'+bePretty(c));
     }
+    const sent=(()=>{ const x={...body.workflowDefinition}; delete x.viewport; return beHash(JSON.stringify(x)); })();
     const pa=await beCall('PUT',`/workflows/${enc(id)}`,body);
+    { const L=wfLink(); if(L){ L.sentHash=sent; L.savedAt=Date.now(); beRevRead(L,pa); beSave(); beWfPaint(); } }
     const d=body.workflowDefinition, bad=allIssues().filter(i=>!nodeOff(i.n)).length;
     lines.push(`✓ Draft saved · ${d.nodes.length} nodes, ${d.edges.length} edges`);
     if(missing.length) lines.push(`⚠ Sent as text, not filled: ${missing.map(k=>`{{$${k}}}`).join(', ')}`);
@@ -180,8 +183,12 @@ function buildBeDialog(){
     if(pa!=null && pa!=='') lines.push('PUT answered:\n'+bePretty(pa));
     return lines.join('\n');
   });
-  bRev.onclick=()=>beRun(bRev,E.wfOut,async()=>{ const id=needId(); const d=await beCall('POST',`/workflows/${enc(id)}/review`); return '✓ Review answered:\n'+bePretty(d); });
-  bPub.onclick=()=>beRun(bPub,E.wfOut,async()=>{ const id=needId(); const d=await beCall('POST',`/workflows/${enc(id)}/publish`); return '✓ Publish answered:\n'+bePretty(d); });
+  bRev.onclick=()=>beRun(bRev,E.wfOut,async()=>{ const id=needId(); const d=await beCall('POST',`/workflows/${enc(id)}/review`); const L=wfLink(); if(L){ beRevRead(L,d); beSave(); beWfPaint(); } return '✓ Review answered:\n'+bePretty(d); });
+  bPub.onclick=()=>beRun(bPub,E.wfOut,async()=>{
+    const id=needId(), st=beWfState(); const d=await beCall('POST',`/workflows/${enc(id)}/publish`);
+    const L=wfLink(); if(L){ if(L.sentHash) L.pubHash=L.sentHash; L.pubAt=Date.now(); beRevRead(L,d); beSave(); beWfPaint(); }
+    return '✓ Publish answered:\n'+bePretty(d)+(st && st.dirty ? '\n⚠ The canvas has changes that were not saved: they are not in what was published. Save draft, then Publish again.' : '');
+  });
   bBody.onclick=()=>{ try{ const {body}=beWorkflowBody(); const id=wfLink()?.id; showExp(`Body of PUT /workflows/${id||'{id}'}`,JSON.stringify(body,null,2),'Sent by Save draft. {{$…}} are filled in from the environment picked in the top bar.','workflow-draft'); }catch(e){ beSay(E.wfOut,'⚠ '+e.message,'err'); } };
   bUnlink.onclick=()=>{ setWfLink(''); beSay(E.wfOut,'Unlinked. The workflow on the backend is still there.',''); };
 
@@ -300,6 +307,7 @@ function buildBeDialog(){
         h('small',{class:'note'},'Kept in this browser only. The backend must allow CORS for this page, see docs/backend-api.md.')]),
       sec('This workflow',[h('div',{class:'note'},'Open workflow: ',E.wfName),
         lbl('Backend id',E.wfId,'Filled in when Save draft creates the workflow. Paste an id to work on a workflow that is already on the backend.'),
+        E.wfState,
         h('div',{class:'grid2'},lbl('schemaName (create only)',E.schema),lbl('displayName (create only)',E.disp)),
         h('div',{class:'bebar'},bSave,bRev,bPub,h('span',{class:'sp'}),bBody,bUnlink), E.wfOut]),
       sec('Trigger',[lbl('inputs (JSON)',E.inputs),
@@ -416,7 +424,7 @@ function beRefresh(){
   E.base.value=be.baseUrl; E.run.value=be.runId||''; E.poll.value=String(be.pollSec??2);
   const saved=be.inputs[lib.currentId];
   E.inputs.value=JSON.stringify(saved && typeof saved==='object' ? saved : beInputsFromStart(),null,2); E.inputs.classList.remove('invalid');
-  beRenderLog();
+  beRenderLog(); beWfPaint();
 }
 function openBe(){ if(!beEls.base) buildBeDialog(); beRefresh(); beDlg.hidden=false; }
 function closeBe(){ beDlg.hidden=true; }
@@ -505,7 +513,51 @@ function agRevHint(n){
     h('button',{class:'btn sm primary',onclick:()=>agRevUse(n)},`Use revision ${x.L.rev}`));
 }
 const _renderEdgesAgRev=renderEdges;
-renderEdges=function(...a){ const r=_renderEdgesAgRev.apply(this,a); agRevPaint(); return r; };      // nodes are drawn again often: keep the marks
+renderEdges=function(...a){ const r=_renderEdgesAgRev.apply(this,a); agRevPaint(); beWfMark(); return r; };      // nodes are drawn again often: keep the marks
 const _saveAgRev=save;
 save=function(...a){ const r=_saveAgRev.apply(this,a); agRevPaint(); return r; };      // agentRevisionNo typed in the panel: the mark follows
 setTimeout(agRevPaint,0);      // after boot: the agents are loaded after the first drawing
+
+/* --- workflow changes: does the backend need Save draft / Publish? ---
+   Save draft keeps a fingerprint of the definition it sent (sentHash, viewport left out: panning is no change), and
+   Publish marks that fingerprint as published (pubHash). The open workflow is compared with them (debounced, after each
+   edit): changed since the last Save draft → Save draft needed; saved but not published → Publish needed. Revision
+   fields in the answers are read like the agent's (currentDraftRevisionNo, currentPublishedRevisionNo, concurrencyToken,
+   lifecycleStatus, lastModifiedAt; not seen in a workflow answer yet). */
+const beHash=s=>{ let x=0x811c9dc5; for(let i=0;i<s.length;i++){ x^=s.charCodeAt(i); x=Math.imul(x,0x01000193); } return (x>>>0).toString(36)+':'+s.length; };
+function beWfHash(){ try{ const d={...beWorkflowBody().body.workflowDefinition}; delete d.viewport; return beHash(JSON.stringify(d)); }catch(e){ return null; } }
+function beRevRead(L,d){
+  const o=d && typeof d==='object' ? (d.data && typeof d.data==='object' && !Array.isArray(d.data) ? d.data : d) : null; if(!o || !L) return;
+  const num=k=>{ const v=o[k]??o[k[0].toUpperCase()+k.slice(1)]; return v==null||v===''||!Number.isFinite(Number(v)) ? null : Number(v); };
+  const dr=num('currentDraftRevisionNo'), pr=num('currentPublishedRevisionNo'), tok=o.concurrencyToken??o.ConcurrencyToken;
+  if(dr!=null) L.draftRev=dr; if(pr!=null) L.pubRev=pr; if(tok!=null) L.token=tok;
+  if(o.lifecycleStatus) L.status=String(o.lifecycleStatus); if(o.lastModifiedAt) L.modAt=String(o.lastModifiedAt);
+}
+/** {dirty, unpub, tracked} of the open workflow, or null when it is not on the backend */
+function beWfState(){
+  const L=wfLink(); if(!L) return null;
+  if(!L.sentHash) return {tracked:false, L};
+  const cur=beWfHash();
+  return {tracked:true, L, dirty:cur!=null && cur!==L.sentHash, unpub:L.pubHash!==L.sentHash};
+}
+let beWfTimer=null;
+function beWfMark(){ clearTimeout(beWfTimer); beWfTimer=setTimeout(beWfPaint,400); }
+/** The dot on 🔌 Backend, the status line and the highlighted buttons in the dialog */
+function beWfPaint(){
+  const s=beWfState(), btn=$('#btnBackend');
+  const need=s && s.tracked && (s.dirty || s.unpub);
+  btn.classList.toggle('be-need',!!need);
+  if(btn.dataset.title==null) btn.dataset.title=btn.title;
+  btn.title=need ? (s.dirty ? 'This workflow changed since the last Save draft: Save draft, then Publish' : 'The saved draft is not published yet: Publish') : btn.dataset.title;
+  const E=beEls; if(!E.wfState) return;
+  E.bSave.classList.toggle('need',!!(s && (!s.tracked || s.dirty))); E.bPub.classList.toggle('need',!!(s && s.tracked && !s.dirty && s.unpub));
+  if(!s){ E.wfState.textContent=''; E.wfState.className='bestate'; return; }
+  const L=s.L, revs=[L.draftRev!=null?`draft ${L.draftRev}`:'', L.pubRev!=null?`published ${L.pubRev}`:'', L.status||'', L.savedAt?`saved ${new Date(L.savedAt).toLocaleString()}`:'', L.pubAt?`published ${new Date(L.pubAt).toLocaleString()}`:''].filter(Boolean).join(' · ');
+  E.wfState.className='bestate '+(!s.tracked?'':s.dirty?'dirty':s.unpub?'unpub':'clean');
+  E.wfState.textContent=(!s.tracked ? '○ Not tracked yet: Save draft once and the page follows the changes from there.'
+    : s.dirty ? '● Changed since the last Save draft — Save draft, then Publish.'
+    : s.unpub ? '● Draft saved, not published yet — Publish.' : '✓ Saved and published, no changes since.')+(revs?`\n${revs}`:'');
+}
+const _saveWf=save;
+save=function(...a){ const r=_saveWf.apply(this,a); beWfMark(); return r; };
+setTimeout(beWfPaint,0);

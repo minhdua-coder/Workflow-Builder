@@ -835,3 +835,11 @@ body.run-view .edge-flow{display:none}
 .node .agrev:hover{background:#1d4ed8}
 .agrevhint{display:flex; align-items:center; gap:8px; margin:8px 0 2px; padding:8px 10px; border-radius:9px; background:#eff6ff; color:#1e3a8a; font-size:12px}
 .agrevhint span{flex:1}
+/* workflow on the backend: what still needs Save draft / Publish (js/backend.js beWfPaint) */
+#btnBackend{position:relative}
+#btnBackend.be-need::after{content:''; position:absolute; top:4px; right:4px; width:8px; height:8px; border-radius:50%; background:#d97706; box-shadow:0 0 0 2px #fff}
+.bestate{white-space:pre-line; font-size:12px; margin:4px 0; padding:6px 10px; border-radius:8px; background:#f4f5f8; color:var(--muted)}
+.bestate:empty{display:none}
+.bestate.dirty, .bestate.unpub{background:#fff7ed; color:#9a3412} .bestate.clean{background:#effaf3; color:#14532d}
+#beBody .btn.need{box-shadow:0 0 0 2px #f59e0b; position:relative}
+#beBody .btn.need::after{content:''; position:absolute; top:-4px; right:-4px; width:9px; height:9px; border-radius:50%; background:#d97706; box-shadow:0 0 0 2px #fff}

@@ -78,6 +78,26 @@ An **Agent node** whose `agentRevisionNo` is lower than its agent's `rev` gets a
 `agentId`: the Agents tab GUID, or the agent's backend id. The marks come back after a reload; they follow the last
 answer this browser got, not later changes made elsewhere (there is no GET agent call in the curl file).
 
+### Workflow changes: Save draft and Publish needed
+
+The page tells when the open workflow needs **Save draft** or **Publish**:
+
+- **Save draft** keeps a fingerprint of the definition it sent (viewport left out, so panning and zooming are no change;
+  `{{$key}}` are filled in first, so a change of environment value counts). **Publish** marks the last saved fingerprint
+  as published. Both are kept with the link (localStorage `wf-backend-v1`, `wf[<local workflow>]`: `sentHash`, `savedAt`,
+  `pubHash`, `pubAt`).
+- After each edit (with a short delay) the open workflow is compared with them:
+  - changed since the last Save draft → orange dot on **🔌 Backend**, "● Changed since the last Save draft — Save draft,
+    then Publish" in the dialog, **Save draft** highlighted;
+  - saved but not published → dot, "● Draft saved, not published yet — Publish", **Publish** highlighted;
+  - saved and published, no change → "✓ Saved and published".
+- Publish while the canvas has unsaved changes says that those changes are not in what was published.
+- A link made before this (or a backend id pasted by hand) shows "Not tracked yet" until the next Save draft.
+- Revision fields are read from the Create, Save draft (PUT), Review and Publish answers as for agents
+  (`currentDraftRevisionNo`, `currentPublishedRevisionNo`, `concurrencyToken`, `lifecycleStatus`, `lastModifiedAt`) and
+  shown in the status line. **Unverified**: the workflow answers were not seen yet (PUT may answer nothing); the
+  fingerprints work without them. Changes made on the backend by someone else are not seen (no GET workflow call).
+
 ### The workflow definition
 
 `PUT /workflows/{id}` sends exactly what Export JSON builds with "Wrap in workflowDefinition" on
