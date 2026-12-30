@@ -430,7 +430,10 @@ window.addEventListener('keydown',ev=>{
 /* --- Agents tab: Backend section of the selected agent --- */
 function agBackendSec(rec){
   const link=be.ag[rec.id], id=h('input',{type:'text',spellcheck:'false',value:link?link.id:'',placeholder:'not on the backend yet — Create makes it'});
-  const out=beOut();
+  const out=beOut(), rev=h('small',{class:'note'});
+  const revLine=()=>{ const L=be.ag[rec.id]; rev.textContent=!L||L.rev==null&&L.draftRev==null&&L.pubRev==null ? '' :
+    `Revision on the backend: ${L.rev??'—'}${L.revKind?' ('+L.revKind+')':''} · draft ${L.draftRev??'—'} · published ${L.pubRev??'—'}`+(L.status?` · ${L.status}`:'')+(L.token!=null?` · concurrencyToken ${L.token}`:'')+(L.modAt?` · modified ${new Date(L.modAt).toLocaleString()}`:''); };
+  revLine();
   const setLink=v=>{ v=String(v||'').trim(); if(v) be.ag[rec.id]={id:v, at:Date.now()}; else delete be.ag[rec.id]; beSave(); id.value=v; };
   id.addEventListener('change',()=>setLink(id.value));
   const need=()=>{ const v=id.value.trim(); if(!v) throw new Error('This agent is not on the backend yet. Click Create first, or paste its backend id.'); return v; };
@@ -441,14 +444,68 @@ function agBackendSec(rec){
   bCreate.onclick=()=>beRun(bCreate,out,async()=>{
     if(id.value.trim() && !confirm(`This agent is already linked to ${id.value.trim()}.\nCreate another agent on the backend?`)) return;
     const d=await beCall('POST','/agents',beAgentCreateBody(rec)), nid=beIdOf(d,ID_KEYS.ag);
-    if(nid) setLink(nid);
+    if(nid){ setLink(nid); beAgRevIn(rec,d,'create'); revLine(); }
     return nid ? `✓ Created · backend id ${nid}`+(d&&typeof d==='object'?'\n'+bePretty(d):'') : '✓ Created, but the answer has no id I can read — paste it above:\n'+bePretty(d);
   });
-  bUpd.onclick=()=>beRun(bUpd,out,async()=>{ const v=need(); const d=await beCall('PUT',`/agents/${enc(v)}/draft`,{draft:beAgentDraft(rec)}); return '✓ Draft updated'+(d!=null&&d!==''?'\n'+bePretty(d):''); });
-  bPub.onclick=()=>beRun(bPub,out,async()=>{ const v=need(); const d=await beCall('POST',`/agents/${enc(v)}/publish`); return '✓ Published'+(d?': '+bePretty(d):''); });
+  bUpd.onclick=()=>beRun(bUpd,out,async()=>{ const v=need(); const d=await beCall('PUT',`/agents/${enc(v)}/draft`,{draft:beAgentDraft(rec)}); const r=beAgRevIn(rec,d,'update'); revLine(); return '✓ Draft updated'+(r!=null?` · revision ${r}`:'')+agRevStale(rec)+(d!=null&&d!==''?'\n'+bePretty(d):''); });
+  bPub.onclick=()=>beRun(bPub,out,async()=>{ const v=need(); const d=await beCall('POST',`/agents/${enc(v)}/publish`); const r=beAgRevIn(rec,d,'publish'); revLine(); return '✓ Published'+(r!=null?` · revision ${r}`:'')+agRevStale(rec)+(d?'\n'+bePretty(d):''); });
   bBody.onclick=()=>showExp(`Body of POST /agents — ${agName(rec)}`,JSON.stringify(beAgentCreateBody(rec),null,2),'Update draft sends only { "draft": … }.','agent-backend');
   return sec('Backend',[
     h('small',{class:'note'},'Base URL: ',h('code',{},beBase()||'—'),' — change it in Backend (top bar).'),
-    lbl('Backend id',id,'The id the backend gave this agent. It is not the AgentId GUID above.'),
+    lbl('Backend id',id,'The id the backend gave this agent. It is not the AgentId GUID above.'), rev,
     h('div',{class:'bebar'},bCreate,bUpd,bPub,h('span',{class:'sp'}),bBody), out],!!link);
 }
+
+/* --- agent revisions: what Create / Update draft / Publish answer, and Agent nodes that use an older revision ---
+   The real answer (anh Đua's photo, Dec 30 2026) has lifecycleStatus, currentDraftRevisionNo, currentPublishedRevisionNo,
+   concurrencyToken, lastModifiedAt next to id / schemaName / displayName / draft. Kept in be.ag[agentGuid]:
+   draftRev, pubRev, token, status, modAt, and rev = the revision the last call made (draft revision after Create /
+   Update draft, published revision after Publish). An Agent node whose agentRevisionNo is lower than rev gets a ↻ mark. */
+function beAgRevIn(rec,d,kind){
+  const o=d && typeof d==='object' ? (d.data && typeof d.data==='object' && !Array.isArray(d.data) ? d.data : d) : null;
+  const L=be.ag[rec.id]; if(!o || !L) return null;
+  const num=k=>{ const v=o[k]??o[k[0].toUpperCase()+k.slice(1)]; return v==null||v===''||!Number.isFinite(Number(v)) ? null : Number(v); };
+  const dr=num('currentDraftRevisionNo'), pr=num('currentPublishedRevisionNo'), tok=o.concurrencyToken??o.ConcurrencyToken;
+  if(dr!=null) L.draftRev=dr; if(pr!=null) L.pubRev=pr; if(tok!=null) L.token=tok;
+  if(o.lifecycleStatus) L.status=String(o.lifecycleStatus); if(o.lastModifiedAt) L.modAt=String(o.lastModifiedAt);
+  const rev=kind==='publish' ? (pr??dr) : (dr??pr);
+  if(rev!=null){ L.rev=rev; L.revKind=kind==='publish'&&pr!=null?'published':'draft'; }
+  beSave(); agRevPaint(); return rev;
+}
+/** Workflow nodes (open workflow) still on an older revision of this agent: one line for the result box */
+function agRevStale(rec){ const L=be.ag[rec.id]; if(!L||L.rev==null) return ''; const ns=state.nodes.filter(n=>n.type==='agent' && agRevNewer(n.meta) && agRevOf(n.meta).rec===rec); return ns.length ? `\n↻ ${ns.length} Agent node(s) of the open workflow use an older revision — click ↻ on the node to use ${L.rev}` : ''; }
+/** The agent behind an Agent node (agentId = the Agents tab GUID, or the backend id) and its link */
+function agRevOf(m){
+  const id=String(m.agentId||'').trim().toLowerCase(); if(!id) return null;
+  let rec=agFind(id), L=rec && be.ag[rec.id];
+  if(!L) for(const [g,l] of Object.entries(be.ag)) if(String(l.id).toLowerCase()===id){ rec=agents.items[g]; L=l; break; }
+  return L && L.rev!=null ? {rec, L} : null;
+}
+/** The newer revision this node could use, or null */
+function agRevNewer(m){ const x=agRevOf(m); return x && x.L.rev>(Number(m.agentRevisionNo)||0) ? x : null; }
+function agRevUse(n){ const x=agRevNewer(n.meta); if(!x) return; n.meta.agentRevisionNo=x.L.rev; save(); if(selected && selected.kind==='node' && selected.id===n.id) renderPanel(true); agRevPaint(); toast(`✓ ${n.name||n.id} now uses revision ${x.L.rev}`,'ok'); }
+const agRevTitle=x=>`${x.rec?agName(x.rec):'Agent'} has ${x.L.revKind||'a newer'} revision ${x.L.rev} on the backend`+(x.L.pubRev!=null||x.L.draftRev!=null?` (draft ${x.L.draftRev??'—'}, published ${x.L.pubRev??'—'})`:'');
+/** ↻ mark on Agent nodes that use an older revision; click it to use the new one */
+function agRevPaint(){
+  for(const n of state.nodes){
+    if(n.type!=='agent') continue; const el=els.get(n.id); if(!el) continue;
+    el.querySelector('.agrev')?.remove(); el.classList.remove('agrev-new');
+    const x=agRevNewer(n.meta); if(!x) continue;
+    el.classList.add('agrev-new');
+    const b=h('button',{class:'agrev',title:agRevTitle(x)+`; this node uses ${Number(n.meta.agentRevisionNo)||0}. Click to use ${x.L.rev}.`},`↻ ${x.L.rev}`);
+    b.addEventListener('pointerdown',ev=>ev.stopPropagation());
+    b.addEventListener('click',ev=>{ ev.stopPropagation(); agRevUse(n); });
+    el.append(b);
+  }
+}
+/** The note in the Agent node panel, or null */
+function agRevHint(n){
+  const x=agRevNewer(n.meta); if(!x) return null;
+  return h('div',{class:'agrevhint'},h('span',{},`↻ ${agRevTitle(x)}. This node uses revision ${Number(n.meta.agentRevisionNo)||0}.`),
+    h('button',{class:'btn sm primary',onclick:()=>agRevUse(n)},`Use revision ${x.L.rev}`));
+}
+const _renderEdgesAgRev=renderEdges;
+renderEdges=function(...a){ const r=_renderEdgesAgRev.apply(this,a); agRevPaint(); return r; };      // nodes are drawn again often: keep the marks
+const _saveAgRev=save;
+save=function(...a){ const r=_saveAgRev.apply(this,a); agRevPaint(); return r; };      // agentRevisionNo typed in the panel: the mark follows
+setTimeout(agRevPaint,0);      // after boot: the agents are loaded after the first drawing

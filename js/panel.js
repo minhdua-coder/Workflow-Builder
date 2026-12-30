@@ -632,7 +632,8 @@ function buildPanel(n){
           lbl('agentId',agIdInput(n)),
           h('div',{class:'grid2'},
             lbl('agentRevisionNo',tin(m,'agentRevisionNo',{number:true,min:0})),
-            lbl('bindingMode',tin(m,'bindingMode',{list:'bindingModes'})))]),
+            lbl('bindingMode',tin(m,'bindingMode',{list:'bindingModes'}))),
+          typeof agRevHint==='function' ? agRevHint(n) : null]),      // a newer revision on the backend (js/backend.js)
         sec('promptPaths',[listEditor(m.promptPaths,[{key:'alias',ph:'policyNumber'},{key:'path',ph:'global.policyNumber',ac:'path'}],newPathRow,'Add path'),
           h('small',{class:'note'},'alias → path: values injected into the agent prompt (global.x or context.x), each under its alias. A path that does not exist makes the node fail (NODE_EXECUTION_FAILED).')]),
         sec('filePaths — files the agent looks at',[listEditor(m.filePaths,[{key:'alias',ph:'document'},{key:'path',ph:'context.fileUrl',ac:'path'}],newPathRow,'Add file'),

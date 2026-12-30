@@ -53,6 +53,31 @@ Keys the Agents tab keeps as "extra" (unknown top-level keys of an imported agen
 The backend's agent id (`01a2bbb7-…` in the curl file) is not the AgentId GUID of the Agents tab. The page
 remembers which backend id belongs to which agent.
 
+### Agent revisions
+
+The agent answer (anh Đua's photo of a real one, 30 Dec 2026) carries, next to `id`, `schemaName`, `displayName`,
+`description` and `draft`:
+
+```
+lifecycleStatus            e.g. Published
+currentDraftRevisionNo     e.g. 3
+currentPublishedRevisionNo e.g. 4
+concurrencyToken           e.g. 3
+lastModifiedAt             ISO time
+```
+
+After **Create on backend**, **Update draft** and **Publish**, the page keeps these for the agent (localStorage
+`wf-backend-v1`, `ag[<AgentId GUID>]`: `draftRev`, `pubRev`, `token`, `status`, `modAt`) and takes the agent's current
+revision `rev` from the call: `currentDraftRevisionNo` after Create / Update draft, `currentPublishedRevisionNo` after
+Publish. The Backend section of the agent shows them, and the result says how many Agent nodes of the open workflow
+still use an older revision. `concurrencyToken` is kept and shown but **not sent** (the curl file sends none);
+**unverified**: whether Update draft needs it.
+
+An **Agent node** whose `agentRevisionNo` is lower than its agent's `rev` gets a blue **↻ N** mark. Click the mark, or
+**Use revision N** in the node panel, to set `agentRevisionNo` to N (it is exported as usual). The node finds its agent by
+`agentId`: the Agents tab GUID, or the agent's backend id. The marks come back after a reload; they follow the last
+answer this browser got, not later changes made elsewhere (there is no GET agent call in the curl file).
+
 ### The workflow definition
 
 `PUT /workflows/{id}` sends exactly what Export JSON builds with "Wrap in workflowDefinition" on
