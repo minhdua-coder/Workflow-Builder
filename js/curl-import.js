@@ -302,3 +302,25 @@ document.addEventListener('paste',ev=>{
   openCurl(txt, null);      // a new node every time; "Paste curl…" in an HTTP node panel fills that node
 });
 $('#btnCurl').onclick=()=>openCurl('',null);
+
+/* ===================== Copy curl: the HTTP node → a bash curl command ===================== */
+const shq=v=>"'"+String(v).replace(/'/g,"'\\''")+"'";      // bash single quotes: ' → '\''
+/** The node's method, url, headers and body as a bash curl. fill: put the environment's values in place of {{$KEY}}
+    (the real secrets). Returns {text, missing:[keys not filled], skipped:[notes]} */
+function nodeToCurl(n,fill){
+  const m=n.meta, env=curEnv(), missing=new Set(), skipped=[];
+  const val=s=>{ if(!fill) return String(s??''); const r=resolveEnv(String(s??''),env); r.missing.forEach(k=>missing.add(k)); return r.value; };
+  const lines=[`curl --request ${m.method||'GET'}`, `--url ${shq(val(m.url))}`];
+  for(const x of m.headers||[]) if(String(x.name||'').trim()) lines.push(`--header ${shq(x.name.trim()+': '+val(x.value))}`);
+  if(m.method!=='GET' && String(m.body||'').trim()) lines.push(`--data ${shq(val(m.body))}`);
+  const qb=(m.queryBindings||[]).filter(q=>String(q.key||'').trim());
+  if(qb.length) skipped.push(`queryBindings left out (${qb.map(q=>q.key).join(', ')}): they are data paths filled at run time`);
+  return {text:lines.join(' \\\n  '), missing:[...missing], skipped};
+}
+async function copyCurl(n,fill){
+  const r=nodeToCurl(n,fill);
+  if(!(await copyText(r.text))){ toast('Could not copy to the clipboard','err'); return; }
+  const envKeys=envKeysIn(JSON.stringify([n.meta.url,n.meta.headers,n.meta.body]));
+  toast('✓ curl copied'+(fill ? (envKeys.size ? ` with the values of "${curEnv()?.name||'no environment'}" filled in — it holds the real secrets, do not share it` : '') : (envKeys.size ? `\n{{$…}} kept as they are (${[...envKeys].join(', ')}), so it is safe to share` : ''))
+    +(r.missing.length?`\nNot filled (not in the environment): ${r.missing.join(', ')}`:'')+(r.skipped.length?'\n'+r.skipped.join('\n'):''),'ok');
+}

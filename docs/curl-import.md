@@ -54,3 +54,17 @@ the host plus the kind, e.g. `adb-123.azuredatabricks.net` + `Authorization: Bea
 - Export JSON still fills in the real value, because the backend needs it.
 - The dialog never shows a secret whole (first and last four characters).
 - Unchecked: the value stays in the node as it was pasted.
+
+## Copy curl (the other way)
+
+The Request section of an HTTP node's panel has **Copy curl**: method, url, headers and body as a bash curl
+(`--request`, `--url`, `--header`, `--data`, single quotes, `\` line breaks), ready for a terminal, Postman or a chat.
+Pasting it back gives the same node.
+
+- **Copy curl** keeps `{{$KEY}}` and other placeholders (`{{input:x}}`) as they are, so the copy holds no secret from
+  the environment and is safe to share. This is the default.
+- **Copy curl with env values** (shown when the node uses `{{$KEY}}`) fills in the values of the environment the
+  workflow uses, the same way Export does, so the command runs as it is. It holds the real tokens: the toast says so.
+  Keys the environment does not have stay as `{{$KEY}}` and are named in the toast.
+- The body is left out for GET, as the node does. queryBindings are not in the curl (they are data paths filled at
+  run time); the toast names them.

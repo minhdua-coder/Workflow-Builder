@@ -605,7 +605,10 @@ function buildPanel(n){
     case 'http':
       pbody.append(
         sec('Request',[
-          h('button',{class:'btn sm',title:'Fill method, url, headers and body of this node from a curl command (docs/curl-import.md)',onclick:()=>openCurl('',n.id)},'Paste curl…'),
+          h('div',{style:'display:flex;gap:6px;flex-wrap:wrap'},
+            h('button',{class:'btn sm',title:'Fill method, url, headers and body of this node from a curl command (docs/curl-import.md)',onclick:()=>openCurl('',n.id)},'Paste curl…'),
+            h('button',{class:'btn sm',title:'Copy this request as a bash curl command. {{$KEY}} stay as they are, so it is safe to share (docs/curl-import.md)',onclick:()=>copyCurl(n,false)},'Copy curl'),
+            /\{\{\s*\$/.test(JSON.stringify([m.url,m.headers,m.body])) ? h('button',{class:'btn sm',title:'Copy as curl with the values of the picked environment filled in: real tokens, for running it in a terminal. Do not share it',onclick:()=>copyCurl(n,true)},'Copy curl with env values') : null),
           h('div',{style:'display:grid;grid-template-columns:92px 1fr;gap:8px'},
             lbl('method',sel(m,'method',HTTP_METHODS,()=>buildPanel(n))), lbl('url',tin(m,'url',{ph:'https://…/api/v1/…',ac:'tpl'}))),
           lbl('responsePath',tin(m,'responsePath',{ph:'$'}),'JSONPath that extracts data from the response')]),
