@@ -99,8 +99,16 @@ canvas.addEventListener('contextmenu', ev=>{ if(!ev.target.closest('input,textar
 
 /** Where the pointer is over the canvas (client px), for Ctrl/Cmd+V at the pointer; null when it left the canvas */
 let ptrOnCanvas=null;
-canvas.addEventListener('pointermove',ev=>{ ptrOnCanvas={x:ev.clientX, y:ev.clientY}; });
-canvas.addEventListener('pointerleave',()=>{ ptrOnCanvas=null; });
+/** Kept from every pointer move / press / wheel anywhere on the page (capture phase, so nothing on the canvas can hide it): the pointer
+ *  counts while it is inside the canvas area and not over the side panel or a dialog. */
+function trackPtr(ev){
+  if(ev.pointerType==='touch'){ ptrOnCanvas=null; return; }
+  const r=canvas.getBoundingClientRect(), x=ev.clientX, y=ev.clientY;
+  const over=document.elementFromPoint ? document.elementFromPoint(x,y) : null;
+  ptrOnCanvas = x>=r.left && x<=r.right && y>=r.top && y<=r.bottom && (!over || canvas.contains(over)) ? {x,y} : null;
+}
+['pointermove','pointerdown','wheel'].forEach(t=>window.addEventListener(t,trackPtr,{capture:true, passive:true}));
+document.addEventListener('pointerleave',()=>{ ptrOnCanvas=null; });
 window.addEventListener('pointermove', ev=>{
   if(ed){ if(ev.pointerId===ed.pid) edgeDragMove(ev); return; }
   if(rz){ resizeMove(ev); return; }

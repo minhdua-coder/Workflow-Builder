@@ -69,6 +69,6 @@ focus to the browser menu, as it does in other web apps.
 ## Where copies go
 
 * `Ctrl`/`Cmd`+`D` (one node, several picked nodes or a group): right next to the original, 40 px right and down.
-* `Ctrl`/`Cmd`+`V`: at the mouse pointer: the top left of the copied nodes lands under the pointer, and their layout is kept.
+* `Ctrl`/`Cmd`+`V`: at the mouse pointer: the middle of the copied nodes (one node: the node itself) lands under the pointer, and their layout is kept. The pointer is read from every move over the canvas, also without a click.
   Pasting again without moving the mouse steps 40 px each time. With no pointer over the canvas (touch, keyboard only) they go
   to the middle of the view. A copied group (`Ctrl`/`Cmd`+`C` with its frame selected) is pasted as a new group.

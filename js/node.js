@@ -126,17 +126,19 @@ function copyNodes(ids,grp){      // grp: a selected group is copied with its se
   nodeClip=c; clipPastes=0;
   toast(`Copied ${c.nodes.length} node${c.nodes.length>1?'s':''}${c.edges.length?` and ${c.edges.length} edge${c.edges.length>1?'s':''}`:''}${c.hadStart?' (not Start)':''}`,'ok');
 }
-/** Ctrl/Cmd+V: the copies go where the mouse is on the canvas (the top left of the copied nodes at the pointer, their layout kept);
- *  with no pointer on the canvas (touch, keyboard only): the middle of the view. Pasting again at the same spot steps 40 px. */
+/** Ctrl/Cmd+V: the copies go where the mouse is on the canvas: the middle of the copied nodes (their frame, for one node the node
+ *  itself) right under the pointer, their layout kept; with no pointer on the canvas (touch, keyboard only): the middle of the view.
+ *  Pasting again without moving the mouse steps 40 px. Nodes copied in another workflow of this page paste the same way. */
 let pasteAt=null;
 function pasteNodes(){
   if(!nodeClip || !nodeClip.nodes.length) return;
   const r=canvas.getBoundingClientRect(), p=ptrOnCanvas ? toWorld(ptrOnCanvas.x,ptrOnCanvas.y) : toWorld(r.left+r.width/2,r.top+r.height/2);
-  const x0=Math.min(...nodeClip.nodes.map(n=>n.x)), y0=Math.min(...nodeClip.nodes.map(n=>n.y));
+  const ns=nodeClip.nodes, sz=n=>sizeOf(n);
+  const x0=Math.min(...ns.map(n=>n.x)), y0=Math.min(...ns.map(n=>n.y)), x1=Math.max(...ns.map(n=>n.x+sz(n).w)), y1=Math.max(...ns.map(n=>n.y+sz(n).h));
   const same=pasteAt && Math.abs(pasteAt.x-p.x)<4 && Math.abs(pasteAt.y-p.y)<4;
   clipPastes=same ? clipPastes+1 : 0; pasteAt=p;
-  const step=40*clipPastes, w=ptrOnCanvas ? {x:p.x, y:p.y} : {x:p.x-NODE_W/2, y:p.y-NODE_H/2};
-  placeClip(nodeClip,{x:Math.round(w.x-x0+step), y:Math.round(w.y-y0+step)});
+  const step=40*clipPastes;
+  placeClip(nodeClip,{x:Math.round(p.x-(x0+x1)/2+step), y:Math.round(p.y-(y0+y1)/2+step)});
 }
 /** Duplicate several nodes with the edges between them (Ctrl/Cmd+D with several picked) */
 function duplicateMany(ids){ const c=clipOf(ids); if(!c.nodes.length) return toast('There is only one Start — it cannot be duplicated','err'); placeClip(c,40); }
