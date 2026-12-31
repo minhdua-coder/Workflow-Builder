@@ -126,6 +126,7 @@ window.addEventListener('pointerup', ev=>{
   if(drag){
     els.get(drag.id)?.classList.remove('dragging'); groupEls.get(drag.group)?.classList.remove('dragging');
     if(drag.moved) save();
+    else if(drag.group) renderPanel();      // click on a frame / a collapsed block: the group panel (groups.js)
     else if(!drag.group){ if(drag.multi){ picked.clear(); renderGroups(); } renderPanel(); }     // click (no drag) on a node → open the config panel
     drag=null;
   }

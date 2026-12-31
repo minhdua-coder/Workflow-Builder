@@ -30,7 +30,7 @@ function syncEdgePanel(){
 }
 
 function buildEdgePanel(e){
-  panel.classList.add('edgemode');
+  panel.classList.add('edgemode'); panel.classList.remove('groupmode');
   $('#panelTitle').textContent='Edge';
   $('#panelSub').textContent='Edge config';
   $('#panelIc').innerHTML=EDGE_ICON;
