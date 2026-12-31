@@ -43,14 +43,72 @@ function setCollapsed(id,on){
     g.collapsed=true;
     for(const i of g.nodeIds) picked.delete(i);
     if(selected && ((selected.kind==='node' && g.nodeIds.includes(selected.id)) || (selected.kind==='edge' && (()=>{ const e=state.edges.find(x=>x.id===selected.id); return e && g.nodeIds.includes(e.from) && g.nodeIds.includes(e.to); })()))) selected={kind:'group',id};
-  } else delete g.collapsed;
+    pullBack(g);
+  } else expandGroup(g);
   select(selected && selected.kind==='node' && !byId(selected.id) ? null : selected,'keep'); save();
+}
+/* ---------- Making room when a group opens (docs/groups.md, "Collapse") ----------
+ * The open frame is bigger than the block. Nodes (and other groups, moved whole) that the frame would cover are pushed away:
+ * first the group itself moves right / down past what lies left of / above it, then everything right of the block moves right
+ * (like inserting a column), then what still lies under the frame moves down. What moved is kept in g.spread (browser only,
+ * not exported), so collapsing the group again puts every node that was not moved since back where it was. */
+const ROOM_GAP=24, NAME_ROOM=34;      // NAME_ROOM: the group's name under its frame
+/** Things that can be in the way: an ungrouped node, or a whole other group. {ids, box:{x,y,w,h}} in canvas coordinates. */
+function roomUnits(g){
+  const out=[], seen=new Set(g.nodeIds);
+  for(const o of groups()) if(o!==g){
+    const b=groupBox(o); o.nodeIds.forEach(i=>seen.add(i)); if(!b) continue;
+    out.push({ids:o.nodeIds.filter(byId), box:{...b, h:b.h+(o.collapsed?LABEL_ROOM:NAME_ROOM)}});
+  }
+  for(const n of state.nodes) if(!seen.has(n.id)){ const z=sizeOf(n); out.push({ids:[n.id], box:{x:n.x, y:n.y, w:z.w, h:z.h+LABEL_ROOM}}); }
+  return out;
+}
+const hits=(a,b,p=0)=>a.x<b.x+b.w+p && b.x<a.x+a.w+p && a.y<b.y+b.h+p && b.y<a.y+a.h+p;
+function expandGroup(g){
+  const blk=collapsedBox(g); delete g.collapsed; delete g.spread;
+  const fr=()=>{ const b=groupBox(g); return b && {...b, h:b.h+NAME_ROOM}; };
+  if(!blk || !fr()) return;
+  const before=new Map(state.nodes.map(n=>[n.id,[n.x,n.y]])), cx=blk.x+blk.w/2, cy=blk.y+blk.h/2;
+  const shift=(ids,dx,dy)=>{ for(const i of ids){ const n=byId(i); if(n){ n.x+=dx; n.y+=dy; } } };
+  let units=roomUnits(g), F=fr();
+  // 1) what lies left of / above the block and under the frame: the group moves right / down past it
+  const left=units.filter(u=>hits(u.box,F,ROOM_GAP/2) && u.box.x+u.box.w/2<cx && u.box.y<F.y+F.h);
+  const dl=Math.max(0,...left.map(u=>u.box.x+u.box.w+ROOM_GAP-F.x));
+  if(dl) shift(g.nodeIds,dl,0);
+  F=fr();
+  const up=units.filter(u=>hits(u.box,F,ROOM_GAP/2) && u.box.y+u.box.h/2<cy && u.box.x+u.box.w/2>=F.x && u.box.x+u.box.w/2<=F.x+F.w);
+  const dt=Math.max(0,...up.map(u=>u.box.y+u.box.h+ROOM_GAP-F.y));
+  if(dt) shift(g.nodeIds,0,dt);
+  F=fr(); units=roomUnits(g);
+  // 2) what lies right of the block and under the frame: everything right of the block moves right by as much
+  const rx=blk.x+blk.w+dl, right=units.filter(u=>u.box.x>=rx-ROOM_GAP);
+  const dx=Math.max(0,...right.filter(u=>hits(u.box,F,ROOM_GAP/2)).map(u=>F.x+F.w+ROOM_GAP-u.box.x));
+  if(dx) right.forEach(u=>shift(u.ids,dx,0));
+  // 3) what still lies under the frame (below the block): moved down, with what is below it in the same columns
+  units=roomUnits(g);
+  const low=units.filter(u=>hits(u.box,F,ROOM_GAP/2));
+  const dy=Math.max(0,...low.map(u=>F.y+F.h+ROOM_GAP-u.box.y));
+  if(dy){ const top=Math.min(...low.map(u=>u.box.y)); units.filter(u=>u.box.y>=top && u.box.x<F.x+F.w+ROOM_GAP && u.box.x+u.box.w>F.x-ROOM_GAP).forEach(u=>shift(u.ids,0,dy)); }
+  const moved={}; for(const n of state.nodes){ const [x,y]=before.get(n.id)||[]; if(x!==n.x || y!==n.y) moved[n.id]=[x,y,n.x,n.y]; }
+  if(Object.keys(moved).length){
+    g.spread=moved;
+    els.forEach(el=>el.classList.add('animating')); $('#groups').classList.add('animating'); state.nodes.forEach(placeNode);
+    const t0=performance.now(), st=state; (function tick(){ if(state!==st) return; renderEdges(); if(performance.now()-t0<480) requestAnimationFrame(tick); else { els.forEach(el=>el.classList.remove('animating')); $('#groups').classList.remove('animating'); } })();
+  }
+}
+/** Collapsing again: nodes pushed away when the group opened go back, unless they were moved since */
+function pullBack(g){
+  const sp=g.spread; delete g.spread; if(!sp) return;
+  let n0=0;
+  for(const [id,[x0,y0,x1,y1]] of Object.entries(sp)){ const n=byId(id); if(n && n.x===x1 && n.y===y1){ n.x=x0; n.y=y0; n0++; } }
+  if(n0){ els.forEach(el=>el.classList.add('animating')); $('#groups').classList.add('animating'); state.nodes.forEach(placeNode);
+    setTimeout(()=>{ els.forEach(el=>el.classList.remove('animating')); $('#groups').classList.remove('animating'); },480); }
 }
 const toggleCollapsed=id=>{ const g=groupById(id); if(g) setCollapsed(id,!g.collapsed); };
 /** A hidden node is selected from elsewhere (Notes list, AI Review, Validate, …): its group opens */
 function revealNode(id){
   const g=hiddenIn(id); if(!g) return false;
-  delete g.collapsed; save(); toast(`Group "${g.name}" expanded to show the node`);
+  expandGroup(g); save(); toast(`Group "${g.name}" expanded to show the node`);
   return true;
 }
 /** Edges into / out of a collapsed group are drawn from / to its block: the ends to draw, or null when the edge lies inside one collapsed group */
@@ -319,6 +377,10 @@ function groupsIn(list){
     const g={id, name:String(v('Name','name')??'').trim().slice(0,80)||`Group ${out.length+1}`, nodeIds}, c=String(v('Color','color')??'').toLowerCase();
     if(/^#[0-9a-f]{6}$/.test(c) && c!==GROUP_COLORS[0]) g.color=c;
     if(v('Collapsed','collapsed')===true) g.collapsed=true;      // shown as one block (display only)
+    if(x.spread && typeof x.spread==='object' && !Array.isArray(x.spread)){      // browser only (saved state): what opening it pushed away
+      const sp={}; for(const [k,a] of Object.entries(x.spread)) if(Array.isArray(a) && a.length===4 && a.every(Number.isFinite) && byId(k)) sp[k]=a;
+      if(Object.keys(sp).length) g.spread=sp;
+    }
     out.push(g);
   }
   return out;
