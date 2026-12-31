@@ -815,6 +815,7 @@ function buildPanel(n){
       pbody.append(sec('mappings',[
         mappingsEditor(m.mappings),
         h('small',{class:'note'},'Each mapping sets one field (targetField) of a NEW output object, from a path (sourcePath, e.g. context.customer.id or global.policyNumber) or a constant (literal). Constants: true / false / numbers are typed, {…} / […] are parsed as JSON, wrap in double quotes to keep text ("123").'),
+        h('small',{class:'note'},'A sourcePath that starts with = is a function expression, e.g. =last(split(context.q, \'.\')) or =upper(trim(global.name)); type = for the functions. Works in every path field, and as {{= … }} in HTTP url, headers and body (docs/expressions.md).'),
         h('small',{class:'note'},'The result is this node\'s output → the context of the NEXT node only. Set Variable does not write to global: to keep a value for later nodes, add it under globalOutputs below.'),
         h('small',{class:'note'},'Structure follows the backend description (mappings: targetField + sourcePath | literal); the exact key name for constants (literal) is unconfirmed.')]));
       break;

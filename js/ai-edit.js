@@ -19,7 +19,7 @@ const LLM_WF_MAX=350000;        // workflow JSON above this many characters is s
 const LLM_DOC_MAX=14000;        // characters taken from each spec file
 const LLM_DOCS={agent:['node-agent-cache.md'], setvar:['node-set-variable.md'], ifelse:['node-if-else.md'], split:['node-conditional-split.md'], fork:['node-fork.md'],
   merge:['node-merge.md'], file:['node-file.md'], aggregate:['node-aggregate.md'], join:['node-join.md']};
-const LLM_DOCS_ALL=['node-references.md'];
+const LLM_DOCS_ALL=['node-references.md','expressions.md'];
 const llmRuns=new Map();        // "<workflow id>/<node id>" -> {busy, text, error, proposal, ctrl, applied}
 const llmKey=id=>(lib.currentId||'-')+'/'+id;
 const docCache=new Map();

@@ -448,6 +448,12 @@ body.connecting .node.drop-ok .port.target, body.connecting .node.drop-ok .port{
 .ac-row:hover{background:var(--ch-50)} .ac-row.on{background:var(--ch-100)}
 .ac-row code{font-weight:600; overflow-wrap:anywhere}
 .ac-row small{color:var(--muted); font-size:11px; margin-left:auto; text-align:right; flex:0 1 auto; max-width:55%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+/* function expressions: the tip above a field that holds =… or {{= … }} (js/expr.js) */
+#exprTip{position:fixed; z-index:249; background:#fff; border:1px solid var(--ch-300); border-left:3px solid #be185d; border-radius:8px; padding:5px 8px;
+  box-shadow:0 8px 20px -10px rgba(0,0,0,.35); font-size:11.5px; line-height:1.45; pointer-events:none; overflow-wrap:anywhere}
+#exprTip .ex-head b{color:#be185d; margin-right:2px} #exprTip .ex-ok{color:var(--ok,#15803d)} #exprTip .ex-err{color:var(--bad,#b30635)}
+#exprTip .ex-val{margin-top:2px} #exprTip .ex-val.muted{color:var(--muted)} #exprTip .ex-k{color:var(--muted)}
+#exprTip code{font-weight:600} #exprTip small{color:var(--muted)}
 #jsonErr{min-height:14px; white-space:pre-wrap} #jsonErr.err{color:#b30635} #jsonErr.ok{color:#15803d}
 
 /* ---------- Tabs + Agents view ---------- */

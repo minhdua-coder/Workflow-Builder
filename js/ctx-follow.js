@@ -33,6 +33,8 @@ const CTX_WHOLE_RE=/^(\s*)(?:\$\.?|context|\$\.context)(\s*)$/;                 
 /** text with its context references pointed at nodes.<t>; tf = target for fields, tc = target for matchedCase (null = leave it); tpl = HTTP url / body / header: only {{ }} */
 function ctxRewrite(text,tf,tc,tpl){
   const to=name=>isMatchedCase(name) ? tc : tf;
+  if(!tpl && isExpr(text)) return exprMapRefs(text,v=>ctxRewrite(v,tf,tc,false),false);      // =…: each path inside (js/expr.js)
+  if(tpl && hasExprPh(text)) text=exprMapRefs(text,v=>ctxRewrite(v,tf,tc,false),true);       // {{= … }}: the paths inside, then the {{context:x}} placeholders
   let t=String(text).replace(CTX_TPL_RE,(m,sp,sep,name)=>{ const id=to(name); return id ? `{{${sp}${NODES}${sep.includes(':')?':':'.'}${id}.${name}` : m; });
   if(tpl) return t;
   t=t.replace(CTX_DOT_RE,(m,name)=>{ const id=to(name); return id ? `${NODES}.${id}.${name}` : m; });

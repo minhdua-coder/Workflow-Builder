@@ -18,8 +18,8 @@ const ALIAS_TAKEN=['global','input','context','secret'];      // names of the da
 const aliasOf=m=>String(m.itemAlias??'').trim() || 'item';
 const plainPath=p=>{ const t=String(p??'').trim(); return t==='$' ? '' : t.replace(/^\$(?=[.[])\.?/,''); };      // without the JSONPath root
 const hasAlias=(p,a)=>p===a || p.startsWith(a+'.') || p.startsWith(a+'[');
-const toAliasPath=(p,a)=>{ const t=plainPath(p); return !t ? a : hasAlias(t,a) ? t : t[0]==='[' ? a+t : `${a}.${t}`; };
-const swapAlias=(p,from,to)=>{ const t=plainPath(p); return hasAlias(t,from) ? to+t.slice(from.length) : p; };
+const toAliasPath=(p,a)=>{ if(isExpr(p)) return String(p).trim(); const t=plainPath(p); return !t ? a : hasAlias(t,a) ? t : t[0]==='[' ? a+t : `${a}.${t}`; };
+const swapAlias=(p,from,to)=>{ if(isExpr(p)) return exprMapRefs(p,v=>swapAlias(v,from,to),false); const t=plainPath(p); return hasAlias(t,from) ? to+t.slice(from.length) : p; };
 const conditionLists=m=>m.cases ? m.cases.map(c=>c.conditions) : m.conditions ? [m.conditions] : [];      // Conditional Split: one list per case · Filter: one list · Aggregate: none (its valuePath follows the alias on its own)
 /** Filter / Conditional Split saved before the alias was used in the paths */
 function aliasPathsIn(m){
@@ -38,6 +38,7 @@ function pathIssues(m,list,who=''){
   const a=aliasOf(m), out=[];
   list.filter(filledCondition).forEach(c=>{
     const t=plainPath(c.path);
+    if(isExpr(t)) return;      // an expression: js/expr.js checks it (exprIssues)
     if(!t) out.push(`${who}a condition has no path — write ${a}.field, or ${a} to test the item itself`);
     else if(!hasAlias(t,a)) out.push(`${who}"${c.path.trim()}" does not start with the itemAlias — a condition can only read the item: ${a}.field`);
     else if(/[.[]$/.test(t)) out.push(`${who}"${c.path.trim()}" is not complete`);
@@ -221,6 +222,7 @@ function aggregateIssues(n){
   const m=n.meta, out=[...aliasIssues(m)], a=aliasOf(m), t=plainPath(m.valuePath), name=String(m.outputVariable??'').trim();
   if(!String(m.collectionPath??'').trim()) out.push('collectionPath is empty — choose the list to read, e.g. context.documents or nodes.loop-1.results');
   if(!t) out.push(`valuePath is empty — write ${a}.field to collect that field of every item, or ${a} to collect the items themselves`);
+  else if(isExpr(t)) {}      // checked by exprIssues (js/expr.js)
   else if(!hasAlias(t,a)) out.push(`valuePath "${String(m.valuePath).trim()}" does not start with the itemAlias — it can only read the item: ${a}.field`);
   else if(/[.[]$/.test(t)) out.push(`valuePath "${String(m.valuePath).trim()}" is not complete`);
   if(!name) out.push('outputVariable is empty — the list needs a name, e.g. fileUrls');
@@ -260,6 +262,7 @@ function joinIssues(n){
       for(const [side,a] of [['left',la],['right',ra]]){
         const raw=String(k[side+'Key']??'').trim(), t=plainPath(raw), who=`key ${i+1} ${side}Key`;
         if(!t) out.push(`${who} is empty — write ${a}.field`);
+        else if(isExpr(t)) {}      // checked by exprIssues (js/expr.js)
         else if(!hasAlias(t,a)) out.push(`${who} "${raw}" does not start with ${side}Alias "${a}" — it can only read the ${side} item: ${a}.field`);
         else if(/[.[]$/.test(t)) out.push(`${who} "${raw}" is not complete`);
       }

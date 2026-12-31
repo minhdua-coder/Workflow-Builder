@@ -4,6 +4,7 @@
  *   path — the field itself is one variable: suggests right away and inserts scope.name ({{ … }} works in it too)
  *   Both also suggest nodes.<nodeId>. (every node that runs before this one) and then the fields of that node's output (js/node-refs.js)
  *   own  — a path in this node's own output, any node type (globalOutputs.sourcePath) · item — the current item by its alias, or a field of it (conditions of Filter / Conditional Split, Aggregate valuePath, Join keys: data-side = left / right)
+ * Inside a function expression (=… in a path / item field, {{= … }} in tpl): function names and the same paths, by exprAc (js/expr.js).
  * {{$ (environment variables, js/environments.js) is suggested in every text field of the panel, also the ones without data-ac:
  * {{$key}} is filled in on export wherever it is written (docs/environments.md). */
 const acPop=h('div',{id:'acPop',role:'listbox'}); acPop.hidden=true; document.body.append(acPop);
@@ -69,6 +70,7 @@ function acAt(el,force){
     return items.length ? {items, from:caret-typed.length, to:caret+(tail?tail[0].length:0), auto:true} : {items:[envHint(typed)], from:caret, to:caret, auto:false};
   }
   if(!mode) return /\{\{\s*$/.test(val.slice(0,caret)) ? {items:[ENV_DOLLAR], from:caret, to:caret, auto:false} : null;      // a field without data-ac only gets {{$ suggestions
+  const ex=exprAc(el,n,mode,force); if(ex!==undefined) return ex;      // inside =… or {{= … }}: functions + paths (js/expr.js)
   const open=(mode==='tpl'||mode==='path') && /\{\{(\s*)([\w.:\-]*(?:\s*[:.]\s*[\w.\-]*)?)$/.exec(val.slice(0,caret));
   if(open){
     const typed=open[2], sepM=/^(?:global|context|nodes)\s*([:.])/i.exec(typed), sep=sepM?sepM[1]:':';

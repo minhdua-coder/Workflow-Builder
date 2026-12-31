@@ -184,7 +184,7 @@ function refSlots(n){
   }
 }
 /** every text of a node that can hold a reference */
-const refTexts=n=>refSlots(n).map(([o,k])=>o[k]);
+const refTexts=n=>refSlots(n).map(([o,k])=>exprRefText(o[k],ctxTplSlot(n,o,k)));      // an expression (=… or {{= … }}) gives only its paths (js/expr.js)
 /** Reference / globalOutputs problems of the whole workflow: [{n, msg}] */
 function scopeIssues(){
   const out=[], reserved=new Set([...RESERVED_GLOBAL,...startFieldNames()].map(lc));
@@ -238,7 +238,7 @@ const allIssues=()=>[...state.nodes.filter(n=>n.type==='setvar').flatMap(n=>mapp
   ...state.nodes.filter(n=>n.type==='file').flatMap(n=>fileIssues(n).map(msg=>({n,msg}))),
   ...state.nodes.filter(n=>n.type==='aggregate').flatMap(n=>aggregateIssues(n).map(msg=>({n,msg}))),
   ...state.nodes.filter(n=>n.type==='join').flatMap(n=>joinIssues(n).map(msg=>({n,msg}))),
-  ...state.nodes.filter(n=>n.type==='agent').flatMap(n=>[...pathRowIssues(n,'promptPaths'), ...filePathIssues(n), ...cacheIssues(n), ...(n.meta.outputSchemaOn?schemaIssues(n.meta.outputSchema):[])].map(msg=>({n,msg}))), ...scopeIssues(), ...envIssues()];
+  ...state.nodes.filter(n=>n.type==='agent').flatMap(n=>[...pathRowIssues(n,'promptPaths'), ...filePathIssues(n), ...cacheIssues(n), ...(n.meta.outputSchemaOn?schemaIssues(n.meta.outputSchema):[])].map(msg=>({n,msg}))), ...state.nodes.flatMap(n=>exprIssues(n).map(msg=>({n,msg}))), ...scopeIssues(), ...envIssues()];
 /* ---------- Scope visualisation (UI only — never part of the exported / imported JSON) ---------- */
 const litType=v=>{ const t=typedConstant(v); return t===null ? 'null' : Array.isArray(t) ? 'array' : typeof t==='object' ? 'object' : typeof t==='number' ? (Number.isInteger(t)?'integer':'number') : typeof t; };
 const fieldTree=fs=>(fs||[]).filter(f=>f.name.trim()).map(f=>({name:f.name.trim(), type:f.type, required:!!f.required, item:f.type==='array' ? f.items?.type||'' : '', children:fieldTree(f.type==='object' ? f.fields : f.type==='array' && f.items && f.items.type==='object' ? f.items.fields : [])}));

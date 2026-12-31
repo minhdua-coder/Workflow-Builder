@@ -94,7 +94,7 @@ function ifIssues(n){
     const who=`condition ${i+1}`, p=String(c.property??'').trim(), info=ifOpInfo(c.operator);
     if(!p) out.push(`${who} has a value but no property`);
     else if(/^(?:\$\.)?variables\./i.test(p)) out.push(`${who}: property "${p}" uses variables., which the builder standard does not have — use global.<name> for a value kept with globalOutputs, or context.<field>`);
-    else if(!IF_SCOPE_RE.test(p) && !/^\$\.[A-Za-z_]/.test(p)) out.push(`${who}: property "${p}" does not start with context., global., input. or nodes.`);
+    else if(!IF_SCOPE_RE.test(p) && !/^\$\.[A-Za-z_]/.test(p) && !isExpr(p)) out.push(`${who}: property "${p}" does not start with context., global., input. or nodes.`);
     if(!info) out.push(`${who}: operator "${c.operator}" is not known to the backend — use Equals, NotEquals, GreaterThan, LessThan, GreaterThanOrEqual or LessThanOrEqual`);
     if(info && !info.noValue && String(c.value??'').trim()==='') out.push(`${who}: value is empty — the backend requires it (except for IsEmpty / IsNotEmpty)`);
   });

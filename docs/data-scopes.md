@@ -32,6 +32,7 @@ nodes.<nodeId>.*       : output of any node that ran before, by nodeId; kept for
 * **Aggregate** collects one field of every item of a list into one list: `{ <outputVariable>: [values], count }`, for example the links for Agent `filePaths`. See [node-aggregate.md](node-aggregate.md).
 * **Join** pairs the items of two lists whose keys are equal, like a SQL JOIN: `{ <outputVariable>: [{ <leftAlias>, <rightAlias> }], count, unmatchedLeft, unmatchedRight }`. Both lists are read by path, so they can come from any earlier node. See [node-join.md](node-join.md).
 * **Merge** joins branches: it waits for every branch that runs, and the next node reads each result as `context.<alias>.<field>`. See [node-merge.md](node-merge.md).
+* **Function expressions**: a path field that starts with `=` is an expression (`=last(split(context.q, '.'))`), and `{{= … }}` in HTTP url, headers and body. Defined 31 Dec 2026, the backend still has to implement it; see [expressions.md](expressions.md).
 * **Output of any earlier node** by its `nodeId`: `nodes.<nodeId>.<field>` in paths, `{{nodes:<nodeId>.<field>}}` in placeholders. Defined 22 Dec 2026, the backend still has to implement it; see [node-references.md](node-references.md). `globalOutputs` keeps working.
 
 ## Rules and errors

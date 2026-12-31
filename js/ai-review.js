@@ -7,7 +7,7 @@
    Each issue opens its node on click (selected, centred). When the model gave a fix as an exact text to replace inside
    that node, Preview fix shows the change as a diff and Apply goes through applyNodeJson (one Undo step).
    Nothing here changes the exported workflow JSON. The result is kept per workflow while the page is open. */
-const REV_DOCS=['data-scopes.md','node-references.md','node-merge.md','environments.md','run-samples.md'];
+const REV_DOCS=['data-scopes.md','node-references.md','node-merge.md','environments.md','run-samples.md','expressions.md'];
 const REV_VARS_MAX=150;          // variables listed per node
 const REV_SEV=['error','warning','info'];
 const revRuns=new Map();         // workflow id -> {busy, text, error, result, ctrl, at, fp, focus}
