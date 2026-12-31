@@ -11,6 +11,11 @@ apart with it; labels next to the dots (`default`, `true` / `false`, the Merge b
 The order of the dots does not change: connected dots follow where their target (or, for Merge, source) nodes stand, then dots of cases
 or branches without an edge, then the empty dot, `default` last (docs/node-conditional-split.md, docs/node-merge.md).
 
+## No label on the default edge
+The edge that leaves from `default` (Switch, Conditional Split) has no label on the line: its dot already says `default`. When the
+Switch sits inside a collapsed group (its dot is hidden), the edge out of the block shows `default` again. Other edges keep their
+case labels.
+
 ## Dots that show only when needed
 Two kinds of dot are hidden until the node is **open for a new link**:
 

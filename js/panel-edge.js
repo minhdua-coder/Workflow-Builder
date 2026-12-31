@@ -114,7 +114,7 @@ function buildEdgePanel(e){
     if(document.activeElement!==wIn) wIn.value=st.width??'';
     cIn.value=/^#[0-9a-f]{6}$/i.test(st.color||'') ? st.color : '#adb1b5';
     cIn.classList.toggle('on', !!st.color && !EDGE_COLORS.some(([,c])=>c===st.color));
-    const hasLbl=!!edgeLabel(x); lblSec.hidden=!hasLbl;
+    const hasLbl=!!canvasLabel(x); lblSec.hidden=!hasLbl;
     const moved=!!x.lbl, turned=!!x.lrot;
     lblInfo.textContent=moved||turned ? [moved?'moved':'', turned?`turned ${x.lrot}°`:''].filter(Boolean).join(', ') : 'usual place';
     lblReset.disabled=!moved && !turned;

@@ -103,6 +103,9 @@ function edgeLabel(e){
   return {text:t, empty};
 }
 
+/** The label drawn on the canvas: the default edge has none, since its dot already says "default" (unless the Switch is hidden in a collapsed group). */
+const canvasLabel=e=>{ const l=edgeLabel(e); return l && l.dflt && !isHidden(e.from) ? null : l; };
+
 /** Moving dashes on the edges: a view setting of this browser, not part of the workflow. Off = still edges: plain lines, and still dashes on edges styled as dashed. */
 const MOTION_KEY='workflow-builder-edge-motion';
 let edgeMotion=true; try{ edgeMotion=localStorage.getItem(MOTION_KEY)!=='off'; }catch(e){}
@@ -146,7 +149,7 @@ function renderEdges(){
     if(ret && !runs.has(e.to+rg.yb) && runs.add(e.to+rg.yb)){   // label for the Loop return path (TargetHandle = continue)
       const lt=svgEl('text',{class:'edge-lbl',x:(rg.xl+rg.xr)/2,y:rg.yb-(sel?14:6)}); lt.textContent='continue'; g.append(lt);
     }
-    let lab=ret ? null : edgeLabel(e);
+    let lab=ret ? null : canvasLabel(e);
     if(lab && caseOff(s0,e.port)) lab={...lab, text:'blocked · '+lab.text, empty:false, off:true};
     else if(lab && off) lab={...lab, empty:false, off:true};      // a case of a Switch / Conditional Split that lies after a blocked edge: grey too
     if(lab){   // Switch / Conditional Split: the case label + value are shown on the edge (click to open the panel and edit)
@@ -267,7 +270,7 @@ function drawHandles(){
   } else if(geo.ret){
     put('run',0,geo.runAt,'Drag up / down to move the return path · double-click to reset',ARROWS);
   } else {
-    const lp=edgeLabel(e) ? labelAt(e,geo,vis,len) : null;      // no plus on top of the case label, so the label can still be grabbed
+    const lp=canvasLabel(e) ? labelAt(e,geo,vis,len) : null;      // no plus on top of the case label, so the label can still be grabbed
     for(let i=0;i<stops.length-1;i++) if(!geo.pts.length || (stops[i+1]-stops[i])*k>=76){ const m=(stops[i]+stops[i+1])/2, q=vis.getPointAtLength(m); if(!lp || Math.hypot(q.x-lp.x,q.y-lp.y)>34) put('add',i,q,'Drag to bend the edge','M-3,0 H3 M0,-3 V3'); }
   }
   putEnds(geo,put);
