@@ -120,13 +120,24 @@ function clipOf(ids){
     hadStart: ids.some(i=>byId(i)?.type==='start')
   };
 }
-function copyNodes(ids){
-  const c=clipOf(ids);
+function copyNodes(ids,grp){      // grp: a selected group is copied with its settings (groups.js groupClip)
+  const c=clipOf(ids); if(grp) c.group=grp;
   if(!c.nodes.length) return toast('Start cannot be copied — there is only one Start','err');
   nodeClip=c; clipPastes=0;
   toast(`Copied ${c.nodes.length} node${c.nodes.length>1?'s':''}${c.edges.length?` and ${c.edges.length} edge${c.edges.length>1?'s':''}`:''}${c.hadStart?' (not Start)':''}`,'ok');
 }
-function pasteNodes(){ if(nodeClip) placeClip(nodeClip, 40*++clipPastes); }
+/** Ctrl/Cmd+V: the copies go where the mouse is on the canvas (the top left of the copied nodes at the pointer, their layout kept);
+ *  with no pointer on the canvas (touch, keyboard only): the middle of the view. Pasting again at the same spot steps 40 px. */
+let pasteAt=null;
+function pasteNodes(){
+  if(!nodeClip || !nodeClip.nodes.length) return;
+  const r=canvas.getBoundingClientRect(), p=ptrOnCanvas ? toWorld(ptrOnCanvas.x,ptrOnCanvas.y) : toWorld(r.left+r.width/2,r.top+r.height/2);
+  const x0=Math.min(...nodeClip.nodes.map(n=>n.x)), y0=Math.min(...nodeClip.nodes.map(n=>n.y));
+  const same=pasteAt && Math.abs(pasteAt.x-p.x)<4 && Math.abs(pasteAt.y-p.y)<4;
+  clipPastes=same ? clipPastes+1 : 0; pasteAt=p;
+  const step=40*clipPastes, w=ptrOnCanvas ? {x:p.x, y:p.y} : {x:p.x-NODE_W/2, y:p.y-NODE_H/2};
+  placeClip(nodeClip,{x:Math.round(w.x-x0+step), y:Math.round(w.y-y0+step)});
+}
 /** Duplicate several nodes with the edges between them (Ctrl/Cmd+D with several picked) */
 function duplicateMany(ids){ const c=clipOf(ids); if(!c.nodes.length) return toast('There is only one Start — it cannot be duplicated','err'); placeClip(c,40); }
 /** Add copies of clip's nodes (moved by d px) and of the edges between them. The copies get new nodeIds; references between them
@@ -161,6 +172,7 @@ function placeClip(clip,d,opts={}){      // d: px, or {x,y}; opts.keep: no selec
   for(const c of made){ if(hasInputs(c)) ensureInputs(c); if(hasCases(c)){ ensureCases(c); trimCases(c); } }
   made.idMap=map;      // old nodeId → new nodeId
   if(opts.keep) return made;
+  if(clip.group){ const g=groupFromClip(clip.group,made); select({kind:'group',id:g.id},'hide'); save(); toast(`Pasted group "${g.name}": ${made.length} node${made.length>1?'s':''}${edges.length?` and ${edges.length} edge${edges.length>1?'s':''}`:''}`,'ok'); return made; }
   picked.clear(); made.forEach(c=>picked.add(c.id));
   select(null,'hide'); save();
   toast(`Pasted ${made.length} node${made.length>1?'s':''}${edges.length?` and ${edges.length} edge${edges.length>1?'s':''}`:''}${clip.hadStart?' (Start is not copied)':''}`,'ok');

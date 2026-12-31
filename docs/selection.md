@@ -65,3 +65,10 @@ without moving, then drag: that draws the selection box instead (the phone may g
 Tested in headless Chromium only (mouse, keyboard and simulated touch events). Not tested on a real phone or
 tablet, a Mac trackpad, Firefox or Safari. On Windows, letting go of `Alt` after an `Alt`+drag may move the
 focus to the browser menu, as it does in other web apps.
+
+## Where copies go
+
+* `Ctrl`/`Cmd`+`D` (one node, several picked nodes or a group): right next to the original, 40 px right and down.
+* `Ctrl`/`Cmd`+`V`: at the mouse pointer: the top left of the copied nodes lands under the pointer, and their layout is kept.
+  Pasting again without moving the mouse steps 40 px each time. With no pointer over the canvas (touch, keyboard only) they go
+  to the middle of the view. A copied group (`Ctrl`/`Cmd`+`C` with its frame selected) is pasted as a new group.

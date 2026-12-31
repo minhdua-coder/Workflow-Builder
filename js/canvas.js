@@ -97,6 +97,10 @@ canvas.addEventListener('dblclick', ev=>{ const g=ev.target.closest && ev.target
 canvas.addEventListener('mousedown', ev=>{ if(ev.button===1) ev.preventDefault(); });      // middle button: no autoscroll, it pans
 canvas.addEventListener('contextmenu', ev=>{ if(!ev.target.closest('input,textarea,select')) ev.preventDefault(); });   // right drag pans, so no browser menu on the canvas
 
+/** Where the pointer is over the canvas (client px), for Ctrl/Cmd+V at the pointer; null when it left the canvas */
+let ptrOnCanvas=null;
+canvas.addEventListener('pointermove',ev=>{ ptrOnCanvas={x:ev.clientX, y:ev.clientY}; });
+canvas.addEventListener('pointerleave',()=>{ ptrOnCanvas=null; });
 window.addEventListener('pointermove', ev=>{
   if(ed){ if(ev.pointerId===ed.pid) edgeDragMove(ev); return; }
   if(rz){ resizeMove(ev); return; }
@@ -309,8 +313,9 @@ window.addEventListener('keydown', ev=>{
       if(nodeClip){ clearTimeout(nodePasteTimer); nodePasteTimer=setTimeout(()=>{ nodePasteTimer=null; pasteNodes(); },80); }
       return;
     }
-    const ids=selIds(); if(!ids.length) return;
-    ev.preventDefault(); copyNodes(ids);
+    const sg=selGroup() && !picked.size ? selGroup() : null;      // a selected group frame / block: its nodes and its settings (groups.js)
+    const ids=sg ? sg.nodeIds.filter(byId) : selIds(); if(!ids.length) return;
+    ev.preventDefault(); copyNodes(ids, sg ? groupClip(sg) : null);
     if(k==='x') deleteNodes(ids);
     return;
   }

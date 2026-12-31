@@ -530,20 +530,26 @@ function groupSizeRow(g,row){
 /* ---------- Duplicate a group (Ctrl/Cmd+D with a frame or a collapsed block selected, or Duplicate in the group panel) ----------
  * The copy has its nodes (new nodeIds, " (copy)" names, config, notes, sizes), the edges between them, and the group's settings
  * (name + " (copy)", colour, size, collapsed). Edges into / out of the group are not copied. References between its nodes
- * (nodes.<nodeId>), Loop bodies and Merge branches point at the copies (placeClip). It goes below the group, further down until it
- * covers nothing. Start is not copied. One Undo step. */
+ * (nodes.<nodeId>), Loop bodies and Merge branches point at the copies (placeClip). It goes 40 px right and down of the group,
+ * like a duplicated node. Start is not copied. One Undo step. Ctrl/Cmd+C on a selected group copies it the same way; Ctrl/Cmd+V pastes it at the pointer. */
+/** The settings a copy of the group takes (Ctrl+C / Ctrl+D) */
+const groupClip=g=>({name:g.name, ...(g.color?{color:g.color}:{}), ...(g.size?{size:{...g.size}}:{}), ...(g.collapsed?{collapsed:true}:{})});
+/** A new group around the pasted / duplicated nodes, with the copied settings; name + " (copy)" */
+function groupFromClip(gc,made){
+  let k=groups().length+1; while(groups().some(x=>x.id===`group-${k}`)) k++;
+  const ids=new Set(made.map(n=>n.id));
+  const c={id:`group-${k}`, name:(gc.name+' (copy)').slice(0,80), nodeIds:made.map(n=>n.id)};
+  if(gc.color) c.color=gc.color; if(gc.size) c.size={...gc.size}; if(gc.collapsed) c.collapsed=true;
+  state.groups=[...groups().map(g=>({...g,nodeIds:g.nodeIds.filter(i=>!ids.has(i))})).filter(g=>g.nodeIds.length),c];
+  picked.clear();
+  return c;
+}
 function duplicateGroup(id){
   const g=groupById(id); if(!g) return;
   const ids=g.nodeIds.filter(byId), clip=clipOf(ids);
   if(!clip.nodes.length) return toast('This group only holds Start, which cannot be duplicated','err');
-  const box=groupBox(g), tall=box.h+(g.collapsed ? LABEL_ROOM : NAME_ROOM), others=roomUnits(g);
-  let dy=Math.ceil((tall+ROOM_GAP)/8)*8;
-  for(let i=0;i<60 && others.some(u=>hits(u.box,{x:box.x, y:box.y+dy, w:box.w, h:tall},ROOM_GAP/2));i++) dy+=40;
-  const made=placeClip(clip,{x:0,y:dy},{keep:true}); if(!made.length) return;
-  let k=groups().length+1; while(groups().some(x=>x.id===`group-${k}`)) k++;
-  const c={id:`group-${k}`, name:(g.name+' (copy)').slice(0,80), nodeIds:made.map(n=>n.id)};
-  if(g.color) c.color=g.color; if(g.size) c.size={...g.size}; if(g.collapsed) c.collapsed=true;
-  state.groups=[...groups(),c];
+  const made=placeClip(clip,{x:40,y:40},{keep:true}); if(!made.length) return;      // right next to the group, like Ctrl+D on a node
+  const c=groupFromClip(groupClip(g),made);
   picked.clear();
   if(typeof actTag==='function') actTag('user','group.duplicate',`Duplicate group "${g.name}"`);
   select({kind:'group',id:c.id},'keep'); if(!panel.hidden) renderPanel(true);
