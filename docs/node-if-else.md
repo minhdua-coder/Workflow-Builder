@@ -116,7 +116,7 @@ The next node receives **the context the If/Else received, unchanged**, on both 
 
 ## In the builder
 * Palette: **Flow control → If/Else**. A new node is `if-1`, `if-2`, … (the nodeType has a slash, so the id does not use it).
-* Two fixed dots on the right: green **true** on top, orange **false** below. Each connects to one node; a third edge is refused.
+* Two fixed dots on the right: green **true** on top, orange **false** below. Each connects to one node; a third edge is refused. While **false** has no edge it shows only when the mouse is over the node or it is selected (docs/port-dots.md).
 * The edge label shows `true: <branchName>` or `false`; a `true` edge without a condition shows a warning.
 * Panel: `branchName`, `logicOperator`, the condition rows (property with suggestions · operator · value) and the two outputs with their `EdgeId`.
 * **Block from here** (edge panel, or the block button on the output in the node panel) works as for a Switch: the branch is greyed and left out of the export; the keys stay ([above](#a-key-without-an-edge-standard)).

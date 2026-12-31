@@ -183,7 +183,7 @@ None of these is settled. The proposals are the builder side's suggestions.
 | a case has no conditions | matches everything or nothing | reject it. Validate reports it, but the export still contains the case with `"conditions": []` |
 
 ## In the builder
-* The node shows one dot per case, one empty dot for a new case, and the fixed orange `default` dot at the bottom.
+* The node shows one dot per case, one empty dot for a new case, and the fixed orange `default` dot at the bottom. The empty dot, and `default` while it has no edge, show only while the mouse is over the node or it is selected (docs/port-dots.md); the dots are spread evenly along the side.
 * **Order of the dots on the node follows the targets, not the cases.** Connected dots are placed top to bottom in the order their target nodes stand (highest target first), so the edges do not cross; moving a target node above another swaps the two dots at once. This is only where the dots are drawn: case `i` stays `output-i`, `cases[]` keeps its order, and the order in which cases are checked (first match wins) does not change. Dots of cases without an edge and the empty dot come after the connected ones, in case order; `default` stays last. Undo takes the swap back with the node move. Use **↑ / ↓** in the panel to change the check order.
 * A case is added with **+ Add case** or by dragging from the empty dot to a node. **↑ / ↓** change the order in which cases are checked; the edge moves with its case, so `output-i` changes.
 * The label is shown on the edge; without a label the conditions are shown, without the alias.

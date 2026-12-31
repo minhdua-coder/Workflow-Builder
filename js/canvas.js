@@ -137,6 +137,24 @@ window.addEventListener('pointerup', ev=>{
 });
 window.addEventListener('pointercancel', ev=>{ if(rz) resizeEnd(); if(pan){ pan=null; canvas.classList.remove('panning'); } if(mq) endMarquee(); clearTimeout(touchBox); });
 
+/* The empty dot and an unconnected default / false output show only while the mouse is over the node (docs/port-dots.md).
+ * A short wait before they show, so a pointer that only passes over a node does not make its dots move; a longer one before they go,
+ * so the dot can be reached from just outside the node. Touch has no hover: the node shows them while it is selected. */
+let dotsTimer=0;
+function setDotsHover(id){
+  if(dotsHover===id) return;
+  const was=byId(dotsHover), now=byId(id); dotsHover=id;
+  if(multiDot(was) || multiDot(now)) renderEdges();
+}
+canvas.addEventListener('pointerover', ev=>{
+  if(ev.pointerType==='touch') return;
+  const el=ev.target.closest && ev.target.closest('.node'), id=el ? el.dataset.id : null;
+  clearTimeout(dotsTimer);
+  if(id===dotsHover) return;
+  dotsTimer=setTimeout(()=>setDotsHover(id), id ? 90 : 260);
+});
+canvas.addEventListener('pointerleave', ev=>{ if(ev.pointerType==='touch') return; clearTimeout(dotsTimer); dotsTimer=setTimeout(()=>setDotsHover(null),260); });
+
 function nodeUnder(ev){
   const el=document.elementFromPoint(ev.clientX,ev.clientY);
   const nel=el && el.closest && el.closest('.node');
@@ -150,7 +168,8 @@ function updatePreview(ev){
   const p=conn.p;
   preview.setAttribute('d', conn.side!=='in' ? bez(p.x,p.y,w.x,w.y) : bez(w.x,w.y,p.x,p.y));
   // highlight the node being hovered
-  const drop=dropAt(ev);
+  const drop=dropAt(ev), over=drop ? drop.over : null;
+  if(conn.over!==over){ const was=byId(conn.over), now=byId(over); conn.over=over; if(multiDot(was) || multiDot(now)) renderEdges(); }      // the node under the pointer shows its empty dot (docs/port-dots.md)
   let bad=false;
   els.forEach((el,id)=>el.classList.remove('drop-ok','drop-bad'));
   if(drop){ els.get(drop.over).classList.add(drop.err?'drop-bad':'drop-ok'); bad=!!drop.err; }

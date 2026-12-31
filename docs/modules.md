@@ -17,7 +17,7 @@ docs/               specs for the backend and notes on behaviour
 
 | File | What it holds |
 |---|---|
-| `config.js` | Sizes, node types (`TYPES`, `PALETTE`, icons), storage keys, helpers for Switch / Conditional Split / If/Else / Fork outputs and Merge inputs |
+| `config.js` | Sizes, node types (`TYPES`, `PALETTE`, icons), storage keys, helpers for Switch / Conditional Split / If/Else / Fork outputs and Merge inputs, which dots show and where (`dotSlots`, `dotTop`, docs/port-dots.md) |
 | `state.js` | The `state` object, the selection, DOM handles (`$`, `canvas`, `world`, …), `svgEl` |
 | `util.js` | `byId`, `toast`, screen ↔ canvas coordinates, `applyView` |
 | `geometry.js` | Where ports sit and how every edge is drawn: `edgeGeom`, curves, steps, lanes, Loop return paths (`returnGeom`), which part of an edge is under the pointer |

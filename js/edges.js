@@ -48,15 +48,15 @@ function fixPorts(){
 /** Rebuild the input dots of a Merge: one per branch with its name + 1 empty dot. */
 function syncInputs(n){
   const el=els.get(n.id); if(!el) return;
-  const sl=inputSlots(n), nameOf=i=>n.meta.inputs[i] ? n.meta.inputs[i].alias.trim() : null;
+  const sl=dotSlots(n,'in'), nameOf=i=>n.meta.inputs[i] ? n.meta.inputs[i].alias.trim() : null;
   const offIn=i=>!nodeOff(n) && edgeOff(inEdge(n,i));      // the branch into input i is blocked (js/branches.js)
-  const sig=JSON.stringify(sl.map(i=>[i,!!inEdge(n,i),nameOf(i),offIn(i)]));
+  const sig=sizeOf(n).h+JSON.stringify(sl.map(i=>[i,!!inEdge(n,i),nameOf(i),offIn(i)]));
   if(el._sig===sig) return; el._sig=sig;
   el.querySelectorAll('.port.in,.plabel').forEach(x=>x.remove());
   const hgt=sizeOf(n).h; el.style.height=hgt+'px';
   sl.forEach((i,at)=>{
-    const used=!!inEdge(n,i), nm=nameOf(i), top=hgt/2+(at-(sl.length-1)/2)*PORT_STEP;
-    el.append(h('div',{class:'port in '+(used?'used':'free')+(offIn(i)?' off':''),'data-side':'in','data-port':i,style:`top:${top}px`,
+    const used=!!inEdge(n,i), nm=nameOf(i), top=dotTop(n,at,sl.length);
+    el.append(h('div',{class:'port in '+(used?'used':'free')+(spareDot(n,'in',i)?' spare':'')+(offIn(i)?' off':''),'data-side':'in','data-port':i,style:`top:${top}px`,
       title:nm==null ? 'Connect a node here to add a branch' : `Branch ${i+1}${nm?` "${nm}"`:''} — ${used?'connected':'not connected (left out of the exported JSON), drag from this dot to connect a node'}`}));
     if(nm!=null) el.append(h('div',{class:'plabel pl-in'+(nm&&used?'':' empty')+(offIn(i)?' off':''),style:`top:${top-14}px`},nm||'⚠ no name'));
   });
@@ -64,17 +64,17 @@ function syncInputs(n){
 /** Rebuild the Switch output dots: one per edge + 1 empty dot; the node grows taller as dots are added. */
 function syncSwitch(n){
   const el=els.get(n.id); if(!el) return;
-  const sl=switchSlots(n), used=new Set(state.edges.filter(e=>e.from===n.id).map(e=>e.port));
+  const sl=dotSlots(n,'out'), used=new Set(state.edges.filter(e=>e.from===n.id).map(e=>e.port));
   const split=n.type==='split', iff=isIf(n), fork=isFork(n), nameOf=p=>iff ? (p==='default' ? 'false' : 'true') : fork ? (n.meta.cases[p] ? forkName(n,p) : '') : split && n.meta.cases[p] ? `Case ${p+1}${n.meta.cases[p].label.trim() ? ` "${n.meta.cases[p].label.trim()}"` : ''}` : '';
   if(fork){ const sm=el.querySelector('.lbl small'); if(sm) sm.textContent=forkModeLabel(n); }      // the node shows how its branches run
-  const sig=sl.map(p=>p+(used.has(p)?'u':'f')+(caseOff(n,p)?'x':'')+nameOf(p)).join(',');
+  const sig=sizeOf(n).h+':'+sl.map(p=>p+(used.has(p)?'u':'f')+(caseOff(n,p)?'x':'')+nameOf(p)).join(',');
   if(el._sig===sig) return; el._sig=sig;
   el.querySelectorAll('.port.out,.plabel').forEach(x=>x.remove());
   const h=sizeOf(n).h; el.style.height=h+'px';
   sl.forEach((p,i)=>{
     const d=document.createElement('div');
-    const dflt=p==='default', top=h/2+(i-(sl.length-1)/2)*PORT_STEP;
-    d.className='port out '+(used.has(p)?'used':'free')+(dflt?' dflt':'')+(iff && !dflt?' iftrue':'')+(caseOff(n,p)?' off':''); d.dataset.side='out'; d.dataset.port=p;
+    const dflt=p==='default', top=dotTop(n,i,sl.length);
+    d.className='port out '+(used.has(p)?'used':'free')+(spareDot(n,'out',p)?' spare':'')+(dflt?' dflt':'')+(iff && !dflt?' iftrue':'')+(caseOff(n,p)?' off':''); d.dataset.side='out'; d.dataset.port=p;
     d.title=iff ? `${nameOf(p)} output — ${p==='default' ? 'taken when the conditions do not hold' : 'taken when the conditions hold'}. `+(used.has(p) ? 'Already connected' : 'Drag from this dot to connect a node')
       : dflt ? (used.has(p)?'Default output already connected':split ? 'Default output — gets the items that match no case. Drag from this dot to connect a node' : 'Default output — taken when no case matches. Drag from this dot to connect a node')
                  : (nameOf(p) ? nameOf(p)+' — ' : '')+(used.has(p)?'Output already connected':nameOf(p) ? 'drag from this dot to connect a node' : 'Drag from this dot to connect another node');

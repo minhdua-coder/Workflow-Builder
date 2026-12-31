@@ -6,8 +6,9 @@ function portPos(n,side,port,plain){
   const x = side==='in' ? n.x : n.x+widthOf(n);
   if(n.type==='loop' && side!=='in') return {x, y:n.y+(side==='loop' ? sizeOf(n).h-18 : 18)};      // the body dot stays 18 px above the bottom when the Loop is made taller
   if((hasCases(n) && side==='out') || (hasInputs(n) && side==='in')){      // several dots, stacked vertically and centered on the node height
-    const sl=side==='in' ? inputSlots(n) : switchSlots(n); let i=sl.indexOf(port); if(i<0) i=sl.length-1;
-    return {x, y:n.y+sizeOf(n).h/2+(i-(sl.length-1)/2)*PORT_STEP};
+    let sl=dotSlots(n,side,plain), i=sl.indexOf(port);      // spread evenly along the side; spare dots only while the node is open (docs/port-dots.md)
+    if(i<0){ sl=dotSlots(n,side,false); i=sl.indexOf(port); if(i<0) i=sl.length-1; }
+    return {x, y:n.y+dotTop(n,i,sl.length)};
   }
   return {x, y:n.y+sizeOf(n).h/2};
 }

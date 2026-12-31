@@ -21,12 +21,19 @@ function switchSlots(n){
   if(isIf(n)) return [0,'default'];      // If/Else: always the true and the false dot
   const own=state.edges.filter(e=>e.from===n.id && Number.isInteger(e.port)), used=[...new Set(own.map(e=>e.port))];
   const rest=[]; if(n.type==='split' || isFork(n)) n.meta.cases.forEach((c,i)=>{ if(!used.includes(i)) rest.push(i); });
-  let p=0; while(used.includes(p) || rest.includes(p)) p++;    // empty dot = the smallest port (case) that has no edge yet
-  rest.push(p);
+  rest.push(spareCase(n));    // empty dot = the smallest port (case) that has no edge yet
   const y=new Map();
   for(const e of own){ if(y.has(e.port)) continue; const d=byId(e.to); y.set(e.port, !d ? Infinity : inBody(d,n) ? 1e9 : portPos(d,'in',e.inPort,true).y); }      // plain: the order must not depend on port sides (they depend on sizes)
   used.sort((a,b)=>(y.get(a)-y.get(b)) || a-b);
   return isFork(n) ? [...used,...rest.sort((a,b)=>a-b)] : [...used,...rest.sort((a,b)=>a-b),'default'];      // Fork: no default output   // the "default" dot is always the last one and never goes away
+}
+/** The port of the empty dot (connect one more case / branch): the smallest port with no edge (and, for Conditional Split / Fork, no case). null for If/Else. */
+function spareCase(n){
+  if(isIf(n)) return null;
+  const used=new Set(state.edges.filter(e=>e.from===n.id && Number.isInteger(e.port)).map(e=>e.port));
+  const cases=n.type==='split' || isFork(n) ? n.meta.cases.length : 0;
+  let p=0; while(used.has(p) || p<cases) p++;
+  return p;
 }
 const nextPort = n => { if(isIf(n)) return ifNextPort(n) ?? 'default'; const used=new Set(state.edges.filter(e=>e.from===n.id && Number.isInteger(e.port)).map(e=>e.port)); let p=0; while(used.has(p)) p++; return p; };
 /** Switch case: how it compares the value at expressionPath. No operator (every case made before "is null" existed) = equals the text in `value`.
@@ -85,6 +92,28 @@ function inputSlots(n){
   const used=all.filter(i=>key.has(i)).sort((a,b)=>{ const p=key.get(a), q=key.get(b); return (p[0]-q[0]) || (p[1]<q[1]?-1:p[1]>q[1]?1:0) || (p[2]-q[2]) || a-b; });
   return [...used, ...all.filter(i=>!key.has(i))];
 }
+/* ---------- Which dots show, and where (docs/port-dots.md) ----------
+ * The empty dot (connect one more) and an output nobody connected to (Switch / Conditional Split "default", If/Else "false") show only while
+ * the node is open for a new link: the mouse is over it, it is selected (on a phone: tap the node), or an edge is being drawn from or onto it.
+ * The dots that show are spread evenly along the side of the node: dot i of k at (i+1)/(k+1) of its height, so they follow the node's size. */
+let dotsHover=null;      // the node the mouse is over (js/canvas.js)
+const dotsOpen = n => !!n && (dotsHover===n.id || (typeof selected!=='undefined' && !!selected && selected.kind==='node' && selected.id===n.id)
+  || (typeof conn!=='undefined' && !!conn && (conn.from===n.id || conn.over===n.id)));
+const multiDot = n => hasCases(n) || hasInputs(n);
+/** A dot that shows only while the node is open: the empty input of a Merge, the empty output, an unconnected default / false output. */
+function spareDot(n,side,p){
+  if(side==='in') return hasInputs(n) && p===n.meta.inputs.length;
+  if(!hasCases(n)) return false;
+  if(p==='default') return !state.edges.some(e=>e.from===n.id && e.port==='default');
+  return p===spareCase(n);
+}
+/** The dots drawn now, top to bottom. plain: as if the node were not open (Arrange and the dot order of other nodes use this, so they do not change on hover). */
+function dotSlots(n,side,plain){
+  const sl=side==='in' ? inputSlots(n) : switchSlots(n);
+  return !plain && dotsOpen(n) ? sl : sl.filter(p=>!spareDot(n,side,p));
+}
+/** Height of dot i of k from the top of the node: spread evenly along the side. */
+const dotTop = (n,i,k) => Math.round(sizeOf(n).h*(i+1)/(k+1)*2)/2;
 const inEdge = (n,i) => state.edges.find(e=>e.to===n.id && e.inPort===i);
 const nextInput = n => { let i=0; while(inEdge(n,i)) i++; return i; };         // a named branch that lost its edge is used again first
 /** Name proposed for a branch: the case label when the edge comes straight from a Switch / Conditional Split, otherwise the name of its last node ("Đọc OCR" → docOCR). */

@@ -107,7 +107,7 @@ Inside a Loop body, `continueOnIterationError` decides as usual: when it is true
 
 ## In the builder
 * Palette: **Flow control → Fork**, between Conditional Split and Merge. The node shows *Parallel* or *Sequential* under its name.
-* One output dot per branch + one empty dot, no `default` dot. Dragging from the empty dot to a node adds a branch with the name `branch<N>`; the edge shows the branch name.
+* One output dot per branch + one empty dot (shown only while the mouse is over the node or it is selected, docs/port-dots.md), no `default` dot. Dragging from the empty dot to a node adds a branch with the name `branch<N>`; the edge shows the branch name.
 * Panel: `mode`, and one row per branch: name, ↑ ↓ (the run order in `sequential` mode), Block from here, remove. **+ Add branch** adds a branch without an edge.
 * Removing an edge removes its branch when the name is still the one the builder gave (`branch<N>`); a name typed by hand stays, so the next edge can take it over. Later branches move up (`output-i` follows).
 * Block from here on a branch: the branch is left out of the export and later branches move up, as for a Switch case ([disabled-branches.md](disabled-branches.md)).

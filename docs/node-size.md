@@ -12,7 +12,7 @@ room for its dots. A node can be made bigger. The size is for the picture only: 
 * Sizes snap to steps of 8 px. Smallest: the default size of the node. Largest: 480 × 480.
 * The icon grows with the smaller side (40 px up to 96 px), and the name under the node gets wider with the node.
 * The dots follow: input / output on the middle of the sides (or the middle of the top / bottom, docs/port-sides.md), the dots of
-  Switch, Split, If/Else, Fork and Merge centred on the new height, the Loop `body` dot 18 px above the bottom.
+  Switch, Split, If/Else, Fork and Merge spread evenly along the new height (docs/port-dots.md), the Loop `body` dot 18 px above the bottom.
 * One drag, one field change or one double-click is one Undo step. The activity log writes it as `node.resize` (before / after,
   `default` or `W×H`).
 * Duplicate, Copy / Paste, the share link, Export / Import and the per-node JSON editor keep the size.
