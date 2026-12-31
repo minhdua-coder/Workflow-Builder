@@ -81,7 +81,7 @@ function syncSwitch(n){
     if(caseOff(n,p)) d.title=`${dflt ? 'default' : nameOf(p)||`Case ${p+1}`} — blocked: greyed and left out of the exported JSON. Select its edge and press Unblock`;
     d.style.top=top+'px';
     el.appendChild(d);
-    if(dflt || iff){ const lb=document.createElement('div'); lb.className='plabel pl-dflt'+(iff && !dflt ? ' pl-true' : '')+(caseOff(n,p)?' off':''); lb.textContent=iff ? nameOf(p) : 'default'; lb.style.top=(top-7)+'px'; el.appendChild(lb); }
+    if(dflt || iff){ const lb=document.createElement('div'); lb.className='plabel pl-dflt'+(iff && !dflt ? ' pl-true' : '')+(spareDot(n,'out',p)?' spare':'')+(caseOff(n,p)?' off':''); lb.textContent=iff ? nameOf(p) : 'default'; lb.style.top=(top-7)+'px'; el.appendChild(lb); }
   });
 }
 

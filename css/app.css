@@ -251,8 +251,11 @@ body.segdrag, body.segdrag *{cursor:var(--segcur) !important}
   box-shadow:0 0 0 4px color-mix(in srgb, var(--c) 25%, transparent), 0 0 14px 2px var(--c);
 }
 .port:hover{transform:scale(1.35) !important; background:var(--c)}
-/* the empty dot and an unconnected default / false output: only while the node is open for a link (docs/port-dots.md); they fade in */
-.node .port.spare{animation:dotIn .14s ease-out}
+/* the empty dot and an unconnected default / false output keep their slot but show only while the node is open for a link: hover,
+   selected (phone: tap), or the pointer of an edge being drawn is over it (docs/port-dots.md); they fade in */
+.node .port.spare, .node .plabel.spare{display:none}
+.node:hover .port.spare, .node.selected .port.spare, body.connecting .node.drop-ok .port.spare,
+.node:hover .plabel.spare, .node.selected .plabel.spare, body.connecting .node.drop-ok .plabel.spare{display:block; animation:dotIn .14s ease-out}
 @keyframes dotIn{from{opacity:0}}
 body.connecting .node{cursor:crosshair}
 body.connecting .node.drop-ok{border-color:var(--ok); box-shadow:0 0 0 4px rgba(22,163,74,.2)}

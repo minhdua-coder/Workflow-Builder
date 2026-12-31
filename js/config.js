@@ -93,25 +93,20 @@ function inputSlots(n){
   return [...used, ...all.filter(i=>!key.has(i))];
 }
 /* ---------- Which dots show, and where (docs/port-dots.md) ----------
- * The empty dot (connect one more) and an output nobody connected to (Switch / Conditional Split "default", If/Else "false") show only while
- * the node is open for a new link: the mouse is over it, it is selected (on a phone: tap the node), or an edge is being drawn from or onto it.
- * The dots that show are spread evenly along the side of the node: dot i of k at (i+1)/(k+1) of its height, so they follow the node's size. */
-let dotsHover=null;      // the node the mouse is over (js/canvas.js)
-const dotsOpen = n => !!n && (dotsHover===n.id || (typeof selected!=='undefined' && !!selected && selected.kind==='node' && selected.id===n.id)
-  || (typeof conn!=='undefined' && !!conn && (conn.from===n.id || conn.over===n.id)));
+ * Every dot has its slot, spread evenly along the side of the node: dot i of k at (i+1)/(k+1) of its height, so they follow the node's size.
+ * The empty dot (connect one more) and an output nobody connected to (Switch / Conditional Split "default", If/Else "false") keep their
+ * slot but are drawn only while the node is open for a new link: mouse over it, selected (on a phone: tap the node), or the pointer of an
+ * edge being drawn is over it (CSS, .port.spare). They are always the last slots, so showing them never moves the other dots or the edges. */
 const multiDot = n => hasCases(n) || hasInputs(n);
-/** A dot that shows only while the node is open: the empty input of a Merge, the empty output, an unconnected default / false output. */
+/** A dot drawn only while the node is open: the empty input of a Merge, the empty output, an unconnected default / false output. */
 function spareDot(n,side,p){
   if(side==='in') return hasInputs(n) && p===n.meta.inputs.length;
   if(!hasCases(n)) return false;
   if(p==='default') return !state.edges.some(e=>e.from===n.id && e.port==='default');
   return p===spareCase(n);
 }
-/** The dots drawn now, top to bottom. plain: as if the node were not open (Arrange and the dot order of other nodes use this, so they do not change on hover). */
-function dotSlots(n,side,plain){
-  const sl=side==='in' ? inputSlots(n) : switchSlots(n);
-  return !plain && dotsOpen(n) ? sl : sl.filter(p=>!spareDot(n,side,p));
-}
+/** Every dot slot, top to bottom. */
+const dotSlots = (n,side) => side==='in' ? inputSlots(n) : switchSlots(n);
 /** Height of dot i of k from the top of the node: spread evenly along the side. */
 const dotTop = (n,i,k) => Math.round(sizeOf(n).h*(i+1)/(k+1)*2)/2;
 const inEdge = (n,i) => state.edges.find(e=>e.to===n.id && e.inPort===i);
