@@ -71,7 +71,7 @@ function runPaint(){
     el.classList.remove('run-ok','run-fail','run-running','run-stopped','run-skip','run-none','run-cur','run-sel'); el.querySelector('.runbadge')?.remove(); });
   gEdges.querySelectorAll('.edge-g.run-taken').forEach(g=>g.classList.remove('run-taken'));
   document.body.classList.toggle('run-view',!!runView);
-  if(!runView || !runView.m) return;
+  if(!runView || !runView.m) return paintGroupRuns();
   if(runView.wfLocal!==lib.currentId){ runClose(); return; }      // another workflow was opened: the marks belong to the first one
   const m=runView.m;
   for(const n of state.nodes){
@@ -87,6 +87,7 @@ function runPaint(){
   for(const e of state.edges) if(m.nodes.has(e.from) && m.nodes.has(e.to)){
     const g=gEdges.querySelector(`[data-edge="${CSS.escape(e.id)}"]`)?.parentNode; if(g) g.classList.add('run-taken');
   }
+  paintGroupRuns();      // a collapsed group shows how its nodes ran (groups.js)
 }
 const _renderEdgesRun=renderEdges;
 renderEdges=function(...a){ const r=_renderEdgesRun.apply(this,a); if(runView) runPaint(); return r; };      // edges are drawn again often: keep the marks

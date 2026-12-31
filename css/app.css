@@ -520,11 +520,29 @@ body.tab-agents .wf-only{display:none !important}
 .ngroup-color{width:12px; height:12px; flex:none; border-radius:50%; border:2px solid #fff; box-shadow:0 0 0 1px var(--g); background:var(--g); padding:0; cursor:pointer}
 .ngroup-btn{display:none; flex:none; font:inherit; font-size:11px; font-weight:500; padding:1px 7px; border-radius:6px;
   border:1px solid var(--line); background:#fff; color:var(--muted); cursor:pointer}
-.ngroup-btn[data-act=rename]{margin-left:auto}
+.ngroup-btn[data-act=fold]{margin-left:auto; min-width:24px; padding:1px 5px}
 .ngroup-btn:hover{color:var(--text); border-color:var(--g)}
 .ngroup:hover .ngroup-btn, .ngroup.selected .ngroup-btn{display:inline-block}
 .ngroup-input{font:inherit; font-size:12.5px; font-weight:650; color:var(--text); min-width:0; width:200px; max-width:100%;
   border:1px solid var(--g); border-radius:6px; padding:1px 6px; background:#fff; user-select:text; -webkit-user-select:text}
+/* A collapsed group: one block like a node; its nodes are hidden and its edges end on the block (docs/groups.md, "Collapse") */
+.node.gc-hidden{display:none}
+.ngroup-body{display:none}
+.ngroup.collapsed{background:#fff; border:1.5px solid color-mix(in srgb, var(--g) 70%, #fff); border-left:5px solid var(--g); border-radius:14px;
+  box-shadow:4px 4px 0 -1px #fff, 4px 4px 0 0 color-mix(in srgb, var(--g) 35%, transparent), 0 6px 16px -8px rgba(51,61,71,.35)}
+.ngroup.collapsed:hover{border-style:solid}
+.ngroup.collapsed.selected{border-width:2px; border-left-width:5px; box-shadow:0 0 0 4px color-mix(in srgb, var(--g) 18%, transparent), 4px 4px 0 -1px #fff}
+.ngroup.collapsed.picked{box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent)}
+.ngroup.collapsed .ngroup-head{left:8px; right:6px; top:7px}
+.ngroup.collapsed .ngroup-btn:not([data-act=fold]){display:none}
+.ngroup.collapsed .ngroup-btn[data-act=fold]{display:inline-block}
+.ngroup.collapsed .ngroup-body{display:flex; position:absolute; left:8px; right:8px; top:33px; height:20px; align-items:center; gap:8px;
+  font-size:11.5px; color:var(--muted); white-space:nowrap; overflow:hidden}
+.ngroup-run{display:flex; gap:5px; margin-left:auto; font-weight:600}
+.ngroup-run .gr-ok{color:var(--ok)} .ngroup-run .gr-fail{color:var(--bad)} .ngroup-run .gr-running{color:#2563eb} .ngroup-run .gr-stopped{color:var(--warn)} .ngroup-run .gr-skip{color:var(--muted)}
+.ngroup.collapsed.run-ok{border-color:var(--ok)}
+.ngroup.collapsed.run-fail{border-color:var(--bad)}
+.ngroup.collapsed.run-running{border-color:#2563eb}
 .node.picked{border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent), 0 8px 20px -8px rgba(51,61,71,.3)}
 #marquee{position:absolute; z-index:6; border:1px solid color-mix(in srgb, #2563eb 70%, transparent); background:color-mix(in srgb, #2563eb 12%, transparent); pointer-events:none}
 #marquee.touch{border-style:dashed}      /* Alt held: nodes the box only touches are picked too */

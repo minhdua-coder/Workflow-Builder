@@ -123,10 +123,11 @@ function renderEdges(){
   const runs=new Set();      // return paths that share one run get one label
   const isSel=e=>!!selected && selected.kind==='edge' && selected.id===e.id;
   for(const e of [...state.edges.filter(e=>!isSel(e)),...state.edges.filter(isSel)]){      // the selected edge is drawn last, so it wins where edges overlap
-    const s=byId(e.from), d=byId(e.to); if(!s||!d) continue;
-    const geo=edgeGeom(e,s,d), {ret,rg}=geo, dPath=geo.path, sel=isSel(e);
+    const de=drawnEnds(e); if(!de) continue;      // an edge inside a collapsed group is not drawn; one into / out of it ends on the block (groups.js)
+    const {s,d,via}=de, s0=byId(e.from);
+    const geo=edgeGeom(de.e,s,d), {ret,rg}=geo, dPath=geo.path, sel=isSel(e);
     const st=e.style||{}, w=st.width||EDGE_W, dashed=st.line==='dashed';
-    const off=offE.has(e.id), g=svgEl('g',{class:'edge-g'+(conn && conn.re===e?' moving':'')+(off?' off':'')});
+    const off=offE.has(e.id), g=svgEl('g',{class:'edge-g'+(conn && conn.re===e?' moving':'')+(off?' off':'')+(via?' via-group':'')});
     if(sel){ const halo=svgEl('path',{d:dPath,class:'edge-halo'}); halo.style.strokeWidth=w+9; g.append(halo); }
     const hit=svgEl('path',{d:dPath,class:'edge-hit','data-edge':e.id});
     const vis=svgEl('path',{d:dPath,class:'edge','marker-end': st.color||dashed||st.width ? markerFor(st.color||(dashed&&edgeMotion?'#e00842':'#adb1b5'),w) : 'url(#ar)'});
@@ -140,13 +141,13 @@ function renderEdges(){
     if(edgeMotion || dashed) g.append(flow);
     gEdges.appendChild(g);
     const len=ret ? 0 : vis.getTotalLength();
-    if(sel) handles={e,geo,vis};
+    if(sel && !via) handles={e,geo,vis};      // an edge to a collapsed block cannot be bent: no handles
     if(e.blocked) g.append(blockMark(e,vis));      // barrier bar near the start of a blocked edge (js/branches.js)
     if(ret && !runs.has(e.to+rg.yb) && runs.add(e.to+rg.yb)){   // label for the Loop return path (TargetHandle = continue)
       const lt=svgEl('text',{class:'edge-lbl',x:(rg.xl+rg.xr)/2,y:rg.yb-(sel?14:6)}); lt.textContent='continue'; g.append(lt);
     }
     let lab=ret ? null : edgeLabel(e);
-    if(lab && caseOff(s,e.port)) lab={...lab, text:'blocked · '+lab.text, empty:false, off:true};
+    if(lab && caseOff(s0,e.port)) lab={...lab, text:'blocked · '+lab.text, empty:false, off:true};
     else if(lab && off) lab={...lab, empty:false, off:true};      // a case of a Switch / Conditional Split that lies after a blocked edge: grey too
     if(lab){   // Switch / Conditional Split: the case label + value are shown on the edge (click to open the panel and edit)
       const pt=labelAt(e,geo,vis,len);
@@ -158,7 +159,7 @@ function renderEdges(){
       const bb=tx.getBBox();
       const rc=svgEl('rect',{x:bb.x-6,y:bb.y-3,width:bb.width+12,height:bb.height+6,rx:(bb.height+6)/2});
       pill.insertBefore(rc,tx);
-      if(sel) handles.lbl={x:pt.x, y:pt.y, h:bb.height+6};      // where the rotate handle goes (drawHandles)
+      if(sel && handles) handles.lbl={x:pt.x, y:pt.y, h:bb.height+6};      // where the rotate handle goes (drawHandles)
     }
   }
   drawHandles(); syncEdgeBar(); renderGroups();      // group frames follow their nodes
@@ -349,6 +350,7 @@ function placeEdgeBar(clientY){ const r=canvas.getBoundingClientRect(); edgeBar.
 let ed=null;                 // {id, pid, kind:'pt'|'add'|'line'|'seg'|'run'|'end', i, sx, sy, w0, moved, pill}
 let lastTap=null;            // to recognize a double click / double tap on a handle (handles are redrawn, so dblclick is not reliable)
 function edgeDragStart(ev,id,kind,i,pill){
+  if(viaCollapsed(id)){ ed=null; return; }      // drawn to a collapsed group's block: select only (groups.js)
   ed={id, pid:ev.pointerId, kind, i, sx:ev.clientX, sy:ev.clientY, w0:toWorld(ev.clientX,ev.clientY), touch:ev.pointerType==='touch', moved:false, pill};
 }
 function edgeDragMove(ev){
@@ -477,7 +479,7 @@ function segDragEnd(e){
 /** Mouse over a stepped / straight edge: two-way arrow in the direction that part can move, and the part lights up. */
 function hoverSeg(ev){
   const hit=ev.pointerType!=='touch' && ev.target.closest && ev.target.closest('.edge-hit'), e=hit && state.edges.find(x=>x.id===hit.dataset.edge);
-  if(!e){ if(hoverSeg.on){ hoverSeg.on=false; showSeg(null); } return; }
+  if(!e || viaCollapsed(e.id)){ if(hoverSeg.on){ hoverSeg.on=false; showSeg(null); } return; }
   const geo=edgeGeom(e,byId(e.from),byId(e.to)), g=geo.segs && geo.segs[segAt(geo,toWorld(ev.clientX,ev.clientY))];
   hit.style.cursor=g ? segCursor(g) : ''; showSeg(g); hoverSeg.on=true;
 }
@@ -500,6 +502,7 @@ function removeEdge(id){
 
 /** panelMode: (empty) update the panel for the selection · 'hide' closes the panel · 'keep' leaves the current panel as is */
 function select(sel,panelMode){
+  if(sel && sel.kind==='node') revealNode(sel.id);      // a node inside a collapsed group: the group opens (groups.js)
   selected=sel;
   els.forEach((el,id)=>el.classList.toggle('selected', !!sel && sel.kind==='node' && sel.id===id));
   renderEdges();

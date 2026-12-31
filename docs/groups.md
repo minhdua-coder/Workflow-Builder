@@ -32,6 +32,7 @@ workflow without groups is exported exactly as before.
 | `Name` | text, up to 80 characters | shown at the top of the frame |
 | `NodeIds` | `nodeId`s of nodes in this workflow | the builder writes them in the order of `nodes` |
 | `Color` | `#rrggbb` | optional; left out for the default gray |
+| `Collapsed` | `true` | optional; the group is shown as one block (see "Collapse"). Left out when the group is open |
 
 * A node is in **one group at most**. Groups are not nested.
 * The frame has no stored size or position: the builder draws it around its nodes (with room for their names), so it
@@ -39,7 +40,7 @@ workflow without groups is exported exactly as before.
 * On import, anything unknown or invalid is ignored: a `Groups` that is not an array, entries that are not objects,
   `NodeIds` that name no node, a node listed again (it stays in the first group that lists it), a `Color` that is not
   `#rrggbb`. A group left with no node is dropped. An empty `Name` becomes `Group N`; a repeated `GroupId` gets `-2`.
-  Lower-case keys (`groupId`, `name`, `nodeIds`, `color`) are read too.
+  Lower-case keys (`groupId`, `name`, `nodeIds`, `color`, `collapsed`) are read too. `Collapsed` counts only when it is `true`.
 * When a `nodeId` is renamed in the node panel, the groups follow the new id. A deleted node leaves its group.
 
 ## In the builder
@@ -53,13 +54,37 @@ workflow without groups is exported exactly as before.
 | Move several nodes | Drag one of the picked nodes: all picked nodes move together. |
 | Rename | Double-click the name, or ✎ in the title of the frame. |
 | Colour | The dot in the title cycles through gray, red, blue, green, orange and purple. |
+| Collapse / expand | **▾** in the title of the frame collapses the group into one block; **▸** on the block, or a double-click on the block, opens it again. See "Collapse" below. |
 | Remove the frame | **Ungroup** in the title, the **Ungroup** button (bottom right, while a frame is selected), `Ctrl`/`Cmd`+`Shift`+`G`, or `Delete` with the frame selected. Only the frame goes; the nodes stay where they are. |
 | Take a node out | Select it and press `Ctrl`/`Cmd`+`Shift`+`G`. Grouping nodes that are already in a group moves them to the new group. |
 | Delete several nodes | Pick them, then `Delete` (one undo step). `Start` is kept. |
 
-* Every one of these is one undo step (`Ctrl`+`Z`): make, rename, colour, move, ungroup. Making a group and then
+* Every one of these is one undo step (`Ctrl`+`Z`): make, rename, colour, move, collapse, expand, ungroup. Making a group and then
   typing its name are two steps.
 * **Arrange** places the nodes as before and does not look at groups; the frames then fit their nodes at the new
   places. Nodes of one group can end up far apart, and a frame can then cover nodes of another group.
 * **Fit** keeps the frames in view.
 * Touch: a frame can be dragged with a finger. Press and hold on the empty canvas, then drag, to draw a selection box (docs/selection.md).
+
+## Collapse
+
+A group can be shown as **one block, like a node**, so a big workflow is easier to read. It is a view thing only:
+the nodes keep their places, their config and their edges, and `nodes` / `edges` in the exported JSON are exactly the
+same as when the group is open. The only change in the JSON is `"Collapsed": true` on that group in `Groups`, so a
+collapsed group stays collapsed after Save, reload, Import / Export and in a share link. The backend can ignore it.
+
+| What | How it works |
+|---|---|
+| Collapse | **▾** in the title of the frame (shows on hover or when the frame is selected). |
+| Expand | **▸** on the block, or double-click the block. Double-click the name on the block still renames it. |
+| The block | 184 × 64 px, at the top left corner of the group's nodes (the smallest x and y among them), so it sits where the group was. It shows the colour, the name, how many nodes, how many of them have a note (🗒 N) and, while a run is shown, how its nodes ran (✓ finished, ✕ failed, ● running, ■ did not finish, ↷ skipped, each with a count; the border turns red when one failed, blue while one runs, green when they finished). Hover = the names of its nodes. |
+| Its nodes | Hidden. Edges between two nodes of the group are not drawn. |
+| Edges into / out of the group | Drawn to the left side / from the right side of the block. Case labels (Switch, Conditional Split, If/Else, Fork) stay on them. They can be selected (edge panel, Block from here, Delete), but not bent or dragged: their bends are kept and come back when the group opens. Dropping a new edge on the block does nothing (a message says to expand the group first). |
+| Move | Drag the block: every node of the group moves with it. |
+| Select a hidden node from elsewhere | Notes list, AI Review, Validate or anything else that selects a node opens its group first (one undo step). |
+| Selection box | A node of a collapsed group is picked with its block: the box has to cover the block (with `Alt`: touch it). |
+| Fit | Fits the block, not the hidden nodes. |
+| Arrange | A collapsed group is one node of the block's size: Arrange places the block, then moves its nodes by as much as the block moved, so they keep their places relative to each other. Opening the group later can then cover nodes next to it: open it and Arrange again to give its nodes room. A collapsed group that is selected is not arranged on its own (the button then arranges the whole workflow). |
+| Ungroup | Removes the frame; the nodes show again. |
+
+Not tested: a real browser (only jsdom), phone / touch, Firefox, Safari.

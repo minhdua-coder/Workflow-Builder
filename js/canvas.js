@@ -206,6 +206,7 @@ function connectError(s,d,side=conn&&conn.side){
 
 function finishConnect(ev){
   const drop=dropAt(ev), re=conn.re;
+  if(!drop && document.elementFromPoint(ev.clientX,ev.clientY)?.closest('.ngroup.collapsed')) toast('This group is collapsed. Expand it (▸ or double-click the block), then connect to a node inside it');
   if(drop && drop.err) toast(drop.err,'err');
   else if(drop && !drop.same){
     const {s,d}=drop, sn=byId(s), dn=byId(d);

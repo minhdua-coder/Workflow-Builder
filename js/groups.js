@@ -16,8 +16,93 @@ const selGroup=()=>selected && selected.kind==='group' ? groupById(selected.id)|
 /** The nodes that Group would put in a frame: the picked ones and the selected one */
 const groupTargets=()=>{ const s=new Set(picked); if(selected && selected.kind==='node' && byId(selected.id)) s.add(selected.id); return state.nodes.filter(n=>s.has(n.id)).map(n=>n.id); };
 
-/** Frame of a group in canvas coordinates {x, y, w, h}; null when none of its nodes exists */
+/* ---------- Collapsed groups (docs/groups.md, "Collapse"): the group is drawn as one block, like a node ----------
+ * g.collapsed = true. Its nodes are hidden, edges between them are not drawn, edges into / out of the group end on the block.
+ * The block sits at the top left corner of its nodes (min x, min y), so it stays where the group was and moves the nodes when dragged.
+ * Display only: the nodes keep their places and the nodes / edges in the JSON do not change. */
+const GC_W=184, GC_H=64;
+/** The collapsed group a node is hidden in, or null */
+const hiddenIn=id=>{ const g=groupOf(id); return g && g.collapsed ? g : null; };
+const isHidden=id=>!!hiddenIn(id);
+/** Block of a collapsed group {x, y, w, h}; null when none of its nodes exists */
+function collapsedBox(g){
+  const ns=g.nodeIds.map(byId).filter(Boolean); if(!ns.length) return null;
+  return {x:Math.min(...ns.map(n=>n.x)), y:Math.min(...ns.map(n=>n.y)), w:GC_W, h:GC_H};
+}
+/** A stand-in node for the block: edges into / out of the group are drawn to it, and Arrange places it like one node */
+function groupProxy(g){
+  const b=collapsedBox(g); if(!b) return null;
+  return {id:'group:'+g.id, type:'group', name:g.name, x:b.x, y:b.y, size:{w:b.w,h:b.h}, meta:{}, gid:g.id};
+}
+/** Collapse (on = true) or expand a group: one Undo step */
+function setCollapsed(id,on){
+  const g=groupById(id); if(!g || !!g.collapsed===!!on) return;
+  if(on){
+    g.collapsed=true;
+    for(const i of g.nodeIds) picked.delete(i);
+    if(selected && ((selected.kind==='node' && g.nodeIds.includes(selected.id)) || (selected.kind==='edge' && (()=>{ const e=state.edges.find(x=>x.id===selected.id); return e && g.nodeIds.includes(e.from) && g.nodeIds.includes(e.to); })()))) selected={kind:'group',id};
+  } else delete g.collapsed;
+  select(selected && selected.kind==='node' && !byId(selected.id) ? null : selected, selected && selected.kind==='group' ? 'hide' : 'keep'); save();
+}
+const toggleCollapsed=id=>{ const g=groupById(id); if(g) setCollapsed(id,!g.collapsed); };
+/** A hidden node is selected from elsewhere (Notes list, AI Review, Validate, …): its group opens */
+function revealNode(id){
+  const g=hiddenIn(id); if(!g) return false;
+  delete g.collapsed; save(); toast(`Group "${g.name}" expanded to show the node`);
+  return true;
+}
+/** Edges into / out of a collapsed group are drawn from / to its block: the ends to draw, or null when the edge lies inside one collapsed group */
+function drawnEnds(e){
+  const s=byId(e.from), d=byId(e.to); if(!s || !d) return null;
+  const gs=hiddenIn(e.from), gd=hiddenIn(e.to);
+  if(gs && gs===gd) return null;
+  if(!gs && !gd) return {s,d,e,via:false};
+  const {points,route,lane,run,...rest}=e;      // bends belong to the hidden end: the edge takes its automatic path to the block
+  return {s:gs?groupProxy(gs):s, d:gd?groupProxy(gd):d, e:rest, via:true};
+}
+/** The edge is drawn to a collapsed block: it can be selected, but not bent or dragged (its bends are kept for when the group opens) */
+const viaCollapsed=id=>{ const e=state.edges.find(x=>x.id===id); return !!e && (isHidden(e.from) || isHidden(e.to)); };
+/** What Arrange works on: a collapsed group is one node (its block); afterwards its nodes move by as much as the block (arrange.js planLayout) */
+function layoutGraph(scope){
+  const col=groups().filter(g=>g.collapsed && g.nodeIds.some(byId));
+  if(!col.length) return {nodes:state.nodes, edges:state.edges, byId, scope, px:null};
+  const px=new Map(), of=new Map();
+  for(const g of col){
+    const p=groupProxy(g); p.members=g.nodeIds.map(byId).filter(Boolean);
+    p.hasStart=p.members.some(n=>n.type==='start'); p.hasEnd=!p.hasStart && p.members.some(n=>n.type==='end'); p.fixed=p.members.some(n=>TYPES[n.type] && TYPES[n.type].fixed);
+    px.set(p.id,p); p.members.forEach(n=>of.set(n.id,p));
+  }
+  const map=id=>of.has(id) ? of.get(id).id : id, nodes=[], put=new Set();
+  for(const n of state.nodes){ const p=of.get(n.id); if(!p) nodes.push(n); else if(!put.has(p.id)){ put.add(p.id); nodes.push(p); } }
+  const edges=state.edges.filter(e=>map(e.from)!==map(e.to)).map(e=>of.has(e.from)||of.has(e.to) ? {id:e.id, from:map(e.from), to:map(e.to), port:of.has(e.from)?undefined:e.port, inPort:of.has(e.to)?undefined:e.inPort} : e);
+  const look=id=>px.get(id)||byId(id);
+  return {nodes, edges, byId:look, px, scope:scope && {...scope, ids:new Set([...scope.ids].map(map)), root:scope.root ? map(scope.root) : null}};
+}
+/** The proxies' new places → their nodes' new places (pos: Map id → {x,y}) */
+function layoutUnfold(G,pos){
+  if(!G.px) return;
+  for(const p of G.px.values()){ const q=pos.get(p.id); if(!q) continue; pos.delete(p.id); const dx=q.x-p.x, dy=q.y-p.y; for(const n of p.members) pos.set(n.id,{x:n.x+dx, y:n.y+dy}); }
+}
+/** Run view: the block shows how its nodes ran (✓ finished, ✕ failed, ● running, ■ did not finish, ↷ skipped) */
+function paintGroupRuns(){
+  const m=typeof runView!=='undefined' && runView && runView.m;
+  groupEls.forEach((el,id)=>{
+    const g=groupById(id), box=el.querySelector('.ngroup-run'); if(!box) return;
+    el.classList.remove('run-ok','run-fail','run-running','run-stopped','run-skip');
+    const c={ok:0,fail:0,running:0,stopped:0,skip:0};
+    if(m && g && g.collapsed) for(const i of g.nodeIds){ const r=m.nodes.get(i); if(r && r.status in c) c[r.status]++; }
+    const st=c.fail ? 'fail' : c.running ? 'running' : c.stopped ? 'stopped' : c.ok ? 'ok' : c.skip ? 'skip' : '';
+    if(st) el.classList.add('run-'+st);
+    const sig=JSON.stringify(c); if(box.dataset.sig===sig) return; box.dataset.sig=sig; box.textContent='';
+    const sym={ok:'✓',fail:'✕',running:'●',stopped:'■',skip:'↷'};
+    for(const k in c) if(c[k]) box.append(h('span',{class:'gr-'+k,title:`${c[k]} ${RUN_LBL_G[k]}`},`${sym[k]}${c[k]}`));
+  });
+}
+const RUN_LBL_G={ok:'finished', fail:'failed', running:'running', stopped:'did not finish', skip:'skipped'};
+
+/** Frame of a group in canvas coordinates {x, y, w, h}; null when none of its nodes exists. A collapsed group: its block. */
 function groupBox(g){
+  if(g.collapsed) return collapsedBox(g);
   let x0=Infinity, y0=Infinity, x1=-Infinity, y1=-Infinity;
   for(const n of g.nodeIds.map(byId)) if(n){
     const s=sizeOf(n);
@@ -32,9 +117,11 @@ function mkGroupEl(){
   el.innerHTML='<div class="ngroup-head">'+
     '<button class="ngroup-color" data-act="color" title="Change the colour of the frame"></button>'+
     '<span class="ngroup-name" title="Double-click to rename"></span>'+
+    '<button class="ngroup-btn" data-act="fold" title="Collapse: show the group as one block"></button>'+
     '<button class="ngroup-btn" data-act="rename" title="Rename (or double-click the name)">✎</button>'+
     '<button class="ngroup-btn" data-act="ungroup" title="Remove the frame. The nodes stay where they are (Ctrl+Shift+G)">Ungroup</button>'+
-    '</div>';
+    '</div>'+
+    '<div class="ngroup-body"><span class="ngroup-count"></span><span class="ngroup-notes"></span><span class="ngroup-run"></span></div>';
   return el;
 }
 /** Draw every frame (called by renderEdges, so frames follow the nodes) and mark the picked nodes */
@@ -50,11 +137,22 @@ function renderGroups(){
     el.style.setProperty('--g',g.color||GROUP_COLORS[0]);
     const nm=el.querySelector('.ngroup-name'); if(nm && nm.textContent!==g.name) nm.textContent=g.name;      // while renaming, the name is an input
     el.classList.toggle('selected', sg===g);
+    const col=!!g.collapsed, ns=g.nodeIds.map(byId).filter(Boolean);
+    el.classList.toggle('collapsed', col);
+    el.classList.toggle('picked', col && picked.size>0 && ns.every(n=>picked.has(n.id)));
+    const fb=el.querySelector('[data-act=fold]'), ft=col ? '▸' : '▾';
+    if(fb.textContent!==ft){ fb.textContent=ft; fb.title=col ? 'Expand: show the nodes of this group again (or double-click the block)' : 'Collapse: show the group as one block, like a node'; }
+    if(col){
+      const nt=ns.filter(n=>String(n.note||'').trim()).length;
+      el.querySelector('.ngroup-count').textContent=`${ns.length} node${ns.length===1?'':'s'}`;
+      const ne=el.querySelector('.ngroup-notes'); ne.textContent=nt ? `🗒 ${nt}` : ''; ne.title=nt ? `${nt} node${nt===1?' has a note':'s have notes'}` : '';
+      el.title=`${g.name} (collapsed): ${ns.map(n=>n.name||n.id).join(', ')}\nDouble-click or ▸ to expand. Drag to move all its nodes`;
+    } else el.removeAttribute('title');
   }
   groupEls.forEach((el,id)=>{ if(!live.has(id)){ el.remove(); groupEls.delete(id); } });
   for(const id of picked) if(!byId(id)) picked.delete(id);
-  els.forEach((el,id)=>el.classList.toggle('picked',picked.has(id)));
-  paintPickedEdges(); syncGroupBtn(); if(typeof syncLayoutBtn==='function') syncLayoutBtn();
+  els.forEach((el,id)=>{ el.classList.toggle('picked',picked.has(id)); el.classList.toggle('gc-hidden',isHidden(id)); });
+  paintPickedEdges(); syncGroupBtn(); if(typeof syncLayoutBtn==='function') syncLayoutBtn(); paintGroupRuns();
 }
 function syncGroupBtn(){
   const b=$('#btnGroup'), g=selGroup(), n=groupTargets().length; if(!b) return;
@@ -175,10 +273,11 @@ function moveMarquee(ev){
   m.classList.toggle('touch',touch);
   picked.clear(); mq.keep.forEach(i=>picked.add(i));
   if(mq.moved) for(const n of state.nodes){
-    const s=sizeOf(n);
-    if(touch ? n.x<b.x && n.x+s.w>a.x && n.y<b.y && n.y+s.h>a.y : n.x>=a.x && n.x+s.w<=b.x && n.y>=a.y && n.y+s.h<=b.y) picked.add(n.id);
+    const hg=hiddenIn(n.id), r=hg ? collapsedBox(hg) : {x:n.x, y:n.y, ...sizeOf(n)};      // a node of a collapsed group is picked with its block
+    if(touch ? r.x<b.x && r.x+r.w>a.x && r.y<b.y && r.y+r.h>a.y : r.x>=a.x && r.x+r.w<=b.x && r.y>=a.y && r.y+r.h<=b.y) picked.add(n.id);
   }
   els.forEach((el,id)=>el.classList.toggle('picked',picked.has(id)));
+  groupEls.forEach((el,id)=>{ const g=groupById(id); el.classList.toggle('picked', !!g && !!g.collapsed && picked.size>0 && g.nodeIds.filter(byId).every(i=>picked.has(i))); });
   paintPickedEdges(); syncGroupBtn(); if(typeof syncLayoutBtn==='function') syncLayoutBtn();
 }
 /** Edges whose two ends are both picked are shown as picked too (they are copied, duplicated and deleted with the nodes) */
@@ -193,7 +292,7 @@ function endMarquee(){ $('#marquee').hidden=true; mq=null; }
 
 /* ---------- groups in the JSON: workflowDefinition.Groups (docs/groups.md) ---------- */
 function groupsOut(){
-  return groups().map(g=>({GroupId:g.id, Name:g.name, NodeIds:g.nodeIds.filter(i=>byId(i)), ...(g.color?{Color:g.color}:{})})).filter(g=>g.NodeIds.length);
+  return groups().map(g=>({GroupId:g.id, Name:g.name, NodeIds:g.nodeIds.filter(i=>byId(i)), ...(g.color?{Color:g.color}:{}), ...(g.collapsed?{Collapsed:true}:{})})).filter(g=>g.NodeIds.length);
 }
 /** Read groups from the JSON (GroupId / Name / NodeIds / Color) or from the saved state (id / name / nodeIds / color). Needs the nodes in place.
  *  Anything invalid is skipped; a node listed twice stays in the first group; a group with no existing node is dropped. */
@@ -209,6 +308,7 @@ function groupsIn(list){
     let id=String(v('GroupId','groupId','id')??'').trim()||`group-${out.length+1}`; while(out.some(g=>g.id===id)) id+='-2';
     const g={id, name:String(v('Name','name')??'').trim().slice(0,80)||`Group ${out.length+1}`, nodeIds}, c=String(v('Color','color')??'').toLowerCase();
     if(/^#[0-9a-f]{6}$/.test(c) && c!==GROUP_COLORS[0]) g.color=c;
+    if(v('Collapsed','collapsed')===true) g.collapsed=true;      // shown as one block (display only)
     out.push(g);
   }
   return out;
@@ -222,8 +322,15 @@ $('#groups').addEventListener('click',ev=>{
   if(act==='color') recolorGroup(id);
   else if(act==='rename'){ select({kind:'group',id},'hide'); renameGroup(id); }
   else if(act==='ungroup') ungroup(id);
+  else if(act==='fold') toggleCollapsed(id);
 });
-$('#groups').addEventListener('dblclick',ev=>{ const el=ev.target.closest('.ngroup'); if(el && ev.target.closest('.ngroup-head') && !ev.target.closest('[data-act],input')) renameGroup(el.dataset.id); });
+$('#groups').addEventListener('dblclick',ev=>{
+  const el=ev.target.closest('.ngroup'); if(!el || ev.target.closest('[data-act],input')) return;
+  const g=groupById(el.dataset.id);
+  if(ev.target.closest('.ngroup-name')) renameGroup(el.dataset.id);
+  else if(g && g.collapsed) setCollapsed(g.id,false);      // double-click the block: open it
+  else if(ev.target.closest('.ngroup-head')) renameGroup(el.dataset.id);
+});
 /** Ctrl/Cmd+G groups, Ctrl/Cmd+Shift+G ungroups (or takes the selected nodes out of their group), Ctrl/Cmd+A picks every node. true = handled. */
 function groupKeys(ev){
   if(!(ev.ctrlKey||ev.metaKey) || ev.altKey) return false;

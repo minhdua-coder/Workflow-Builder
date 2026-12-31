@@ -76,12 +76,13 @@ async function runElk(elk,nodes,edges,wide){
  *  Depends only on nodes and edges, not on where the nodes stand, so the same workflow always gets the same picture. Changes nothing;
  *  resolves to {pos: Map id → {x,y}, lanes: [{e, back, pts}]}. With a scope, pos holds the scope's nodes only, placed so that
  *  scope.root keeps its place (no root: the top left corner of the scope's nodes keeps its place). */
-async function planLayout(elk,scope){
-  const inS=id=>!scope || scope.ids.has(id), mine=state.nodes.filter(n=>inS(n.id));
+async function planLayout(elk,scope0){
+  const G=layoutGraph(scope0), scope=G.scope, byId=G.byId;      // a collapsed group is one node here (groups.js)
+  const inS=id=>!scope || scope.ids.has(id), mine=G.nodes.filter(n=>inS(n.id));
   arrangeCell(mine);
-  const start=scope ? (scope.root ? byId(scope.root) : null) : state.nodes.find(n=>n.type==='start'), links=state.edges.filter(e=>byId(e.from)&&byId(e.to)&&inS(e.from)&&inS(e.to));
-  const linked=new Set(links.flatMap(e=>[e.from,e.to])), flow=mine.filter(n=>linked.has(n.id)||(!scope && TYPES[n.type].fixed)), footOf=n=>sizeOf(n).h+LABEL_ROOM;
-  const loopIn=new Map(); for(const l of state.nodes) if(l.type==='loop' && linked.has(l.id)) for(const c of loopKids(l)) if(linked.has(c.id) && !loopIn.has(c.id)) loopIn.set(c.id,l.id);
+  const start=scope ? (scope.root ? byId(scope.root) : null) : G.nodes.find(n=>n.type==='start'||n.hasStart), links=G.edges.filter(e=>byId(e.from)&&byId(e.to)&&inS(e.from)&&inS(e.to));
+  const linked=new Set(links.flatMap(e=>[e.from,e.to])), flow=mine.filter(n=>linked.has(n.id)||(!scope && (n.fixed || (TYPES[n.type]||{}).fixed))), footOf=n=>sizeOf(n).h+LABEL_ROOM;
+  const loopIn=new Map(); for(const l of G.nodes) if(l.type==='loop' && linked.has(l.id)) for(const c of loopKids(l)) if(linked.has(c.id) && !loopIn.has(c.id)) loopIn.set(c.id,l.id);
   const dots=e=>{ const s=byId(e.from), d=byId(e.to), g=edgeEnds(s,d,{port:e.port,inPort:e.inPort},true); return {ao:g.a.y-s.y,bo:g.b.y-d.y}; };
   const body=new Map();
   for(const l of flow) if(l.type==='loop'){
@@ -95,7 +96,7 @@ async function planLayout(elk,scope){
   }
   const rep=i=>loopIn.get(i)||i, place=(i,o)=>{ const l=loopIn.get(i), b=body.get(l||i); return !b ? {s:0,o} : !l ? {s:0,o:o+b.up} : {s:1+Math.round(b.r.pos.get(i).x/COL),o:o+b.up+b.dy+b.r.pos.get(i).y}; };
   const outer=links.filter(e=>rep(e.from)!==rep(e.to)).map(e=>{ const d=dots(e), p=place(e.from,d.ao), q=place(e.to,d.bo), box=body.get(e.from); return {e,a:rep(e.from),b:rep(e.to),ao:p.o,bo:q.o,sa:box?box.w:p.s,sb:q.s,sa_body:loopIn.has(e.from)}; });
-  const top=flow.filter(n=>!loopIn.has(n.id)), r=top.length ? await runElk(elk,top.map(n=>{ const b=body.get(n.id); return {id:n.id,h:b?b.h:footOf(n),first:n===start,last:n.type==='end',box:b?b.w:0,keep:b?b.up+18:0}; }),outer) : {pos:new Map(),lanes:[],bottom:-60};
+  const top=flow.filter(n=>!loopIn.has(n.id)), r=top.length ? await runElk(elk,top.map(n=>{ const b=body.get(n.id); return {id:n.id,h:b?b.h:footOf(n),first:n===start,last:n.type==='end'||!!n.hasEnd,box:b?b.w:0,keep:b?b.up+18:0}; }),outer) : {pos:new Map(),lanes:[],bottom:-60};
 
   const s0=!scope && r.pos.get(start.id), X0=s0 ? 60-s0.x : 0, Y0=s0 ? 260-NODE_H/2-s0.y : 0, pos=new Map(), shift=(ls,x,y)=>ls.map(g=>({...g,pts:g.pts.map(p=>({x:p.x+x,y:p.y+y}))}));
   let lanes=shift(r.lanes,X0,Y0);
@@ -110,6 +111,7 @@ async function planLayout(elk,scope){
     const [ox,oy]=scope.root ? [byId(scope.root).x,byId(scope.root).y] : box(mine), [nx,ny]=scope.root ? [pos.get(scope.root).x,pos.get(scope.root).y] : box([...pos.values()]);
     const dx=Math.round(ox-nx), dy=Math.round(oy-ny); pos.forEach(p=>{ p.x+=dx; p.y+=dy; }); lanes=shift(lanes,dx,dy);
   }
+  layoutUnfold(G,pos);      // the block's place → its nodes' places
   return {pos,lanes};
 }
 
@@ -123,7 +125,7 @@ function arrangeKind(){
   if(t.length>1) return {kind:'sel',n:t.length};
   if(selected && selected.kind==='edge' && state.edges.some(e=>e.id===selected.id)) return {kind:'edge'};
   if(t.length===1) return {kind:'node'};
-  if(g && g.nodeIds.some(byId)) return {kind:'group',n:g.nodeIds.filter(byId).length};
+  if(g && !g.collapsed && g.nodeIds.some(byId)) return {kind:'group',n:g.nodeIds.filter(byId).length};      // a collapsed group moves as one block
   return {kind:'all'};
 }
 /** Nodes after `root`: along the edges, without the way back from a Loop body to its Loop and without edges that close a ring. */
