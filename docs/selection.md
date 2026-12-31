@@ -24,6 +24,7 @@ Builder behaviour only: nothing here changes the exported JSON.
 | Do | How | Undo |
 |---|---|---|
 | Move | Drag any selected node: all of them move | one step |
+| Nudge | Arrow keys: 1 px, `Shift`+arrow: 10 px (docs/align.md) | one step per run of presses |
 | Delete | `Delete` / `Backspace`. Their edges go too. `Start` is kept | one step |
 | Copy, cut, paste | `Ctrl`/`Cmd`+`C`, `X`, `V` | paste and cut: one step each |
 | Duplicate | `Ctrl`/`Cmd`+`D` (with one node selected it duplicates that node as before) | one step |

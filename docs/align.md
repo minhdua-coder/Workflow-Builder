@@ -47,7 +47,27 @@ keyboard layout. They do nothing while typing in a field, or in the Agents / Env
 
 Code: `js/align.js`.
 
+## Arrow keys
+
+With nodes selected, the arrow keys move them, like draw.io / Figma:
+
+| Key | Moves |
+|---|---|
+| `←` `→` `↑` `↓` | 1 px |
+| `Shift` + arrow | 10 px |
+
+* What moves: the picked nodes, or the one selected node, or a selected group (frame or collapsed block) with all its
+  nodes. A collapsed group whose block is picked moves whole. An edge selected: nothing moves.
+* A run of presses (held key or presses less than 0.7 s apart) is **one Undo step** and one activity log entry
+  ("Moved with the arrow keys", type `node.move`). Any other key (`Ctrl`+`Z`, `Delete`, …) or a click ends the run first,
+  so `Ctrl`+`Z` right after undoes just those moves. Selecting other nodes starts a new step.
+* Not while typing in a field (the arrows move the text cursor there), on the panel grip, in the Align menu, in a dialog,
+  or in the Agents / Environments tabs. `Ctrl` / `Cmd` / `Alt` + arrow are left to the browser.
+* The page does not scroll; the view does not follow the nodes.
+
+Code: `nudgeIds`, `nudgeBy`, `nudgeFlush` in `js/align.js`.
+
 ## Not tested
 
-Tested in jsdom only (positions, Undo, shortcuts, collapsed / open groups, the menu's enabled items). Not tested in a
+Tested in jsdom only (positions, Undo, shortcuts, arrow keys, collapsed / open groups, the menu's enabled items). Not tested in a
 real browser: the look of the menu, its place above the button, touch, Firefox, Safari.

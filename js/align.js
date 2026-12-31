@@ -68,6 +68,7 @@ function alignPlan(id,us){
 function alignRun(id){
   const act=ALIGN_ACTS.find(a=>a.id===id); if(!act) return;
   if(drag||conn||pan||ed||mq||rz) return;      // not while something is being dragged
+  nudgeFlush();      // arrow-key moves just before: their own Undo step
   const us=alignUnits();
   if(us.length<act.min) return toast(act.min===2
     ? 'Select at least 2 nodes first: drag a box around them on the empty canvas, or Shift+click them'
@@ -146,4 +147,49 @@ function syncAlignMenu(){
     const a=ALIGN_ACTS.find(x=>ev.code==='Key'+x.key); if(!a) return;
     ev.preventDefault(); alignRun(a.id);
   },true);
+})();
+
+/* ---------- Move with the arrow keys (docs/align.md, "Arrow keys") ----------
+ * Selected nodes (picked, one selected node, or a selected group frame / collapsed block: its nodes) move 1 px per press,
+ * 10 px with Shift. A run of presses close together is one Undo step: the step is taken NUDGE_MS after the last press,
+ * or at once when anything else is pressed or clicked. */
+const NUDGE_STEP=1, NUDGE_BIG=10, NUDGE_MS=700;
+let nudge=null;      // {timer, ids} while a run of presses is open
+/** Node ids the arrow keys move now */
+function nudgeIds(){
+  const out=new Set(), add=id=>{ const hg=hiddenIn(id); if(hg) hg.nodeIds.filter(byId).forEach(i=>out.add(i)); else if(byId(id)) out.add(id); };
+  groupTargets().forEach(add);
+  if(!out.size){ const g=selGroup(); if(g) g.nodeIds.filter(byId).forEach(i=>out.add(i)); }
+  return [...out];
+}
+function nudgeFlush(){
+  if(!nudge) return;
+  clearTimeout(nudge.timer); const n=nudge.ids.length; nudge=null;
+  actTag('user','node.move',`Moved with the arrow keys (${n} node${n===1?'':'s'})`);      // js/activity-log.js
+  save();
+}
+function nudgeBy(dx,dy){
+  const ids=nudgeIds(); if(!ids.length) return false;
+  if(nudge && nudge.ids.join()!==ids.join()) nudgeFlush();      // other nodes: a new step
+  for(const id of ids){ const n=byId(id); n.x+=dx; n.y+=dy; placeNode(n); }
+  renderEdges();
+  if(!nudge) nudge={ids};
+  clearTimeout(nudge.timer); nudge.timer=setTimeout(nudgeFlush,NUDGE_MS);
+  return true;
+}
+(function(){
+  const DIRS={ArrowLeft:[-1,0], ArrowRight:[1,0], ArrowUp:[0,-1], ArrowDown:[0,1]};
+  window.addEventListener('keydown',ev=>{
+    const d=DIRS[ev.key];
+    if(!d){ if(nudge && !['Shift','Alt','Control','Meta'].includes(ev.key)) nudgeFlush(); return; }      // Ctrl+Z, Delete, …: the run of presses is one step first
+    if(ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    if(document.body.classList.contains('tab-agents') || document.body.classList.contains('tab-envs')) return;
+    if(['#exp','#imp','#lib','#crl'].some(s=>$(s) && !$(s).hidden)) return;
+    const t=ev.target; if(t && t.closest && t.closest('input,textarea,select,[contenteditable],[role=separator],[role=menu],dialog')) return;      // typing, the panel grip, the Align menu
+    if(drag||conn||pan||ed||mq||rz) return;
+    const s=ev.shiftKey ? NUDGE_BIG : NUDGE_STEP;
+    if(nudgeBy(d[0]*s,d[1]*s)) ev.preventDefault();      // no page scroll
+  },true);
+  window.addEventListener('pointerdown',()=>nudgeFlush(),true);
+  window.addEventListener('blur',()=>nudgeFlush());
 })();
