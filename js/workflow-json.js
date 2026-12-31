@@ -81,6 +81,7 @@ function nodeToJson(n){
   const j={nodeId:n.id, nodeCode:'workflow.'+cfg.nt, nodeType:cfg.nt, displayName:n.name, metadata:md};
   j.position={X:n.x, Y:n.y};
   const ps=sidesOut(n); if(ps) j.portSides=ps;      // only dots moved by hand (docs/port-sides.md)
+  const sz=sizeOut(n); if(sz) j.size=sz;      // only a size changed by hand (docs/node-size.md)
   return j;
 }
 
@@ -239,6 +240,7 @@ function importWorkflow(obj){
     const n={ id:uniqueId(j.nodeId||`${TYPES[type].nt}-node`), type, name:j.displayName||TYPES[type].label,
       x:Math.round(x??0), y:Math.round(y??0), meta:metaFromJson(type,j.metadata,j) };
     const sd=sidesIn(j); if(sd) n.sides=sd;
+    const sz=sizeIn(j); if(sz) n.size=sz;      // docs/node-size.md
     state.counters[type]=(state.counters[type]||0)+1;
     state.nodes.push(n); mountNode(n);
   }

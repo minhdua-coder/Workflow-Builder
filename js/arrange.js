@@ -17,18 +17,21 @@ function loadElk(){
   });
   return elkReady ||= add(0).catch(e=>{ elkReady=null; throw e; });
 }
-const COL=NODE_W+GAP_X, RUN_ROOM=24;      // RUN_ROOM: height kept free under a Loop body for its return path
+const RUN_ROOM=24;      // RUN_ROOM: height kept free under a Loop body for its return path
+/** Width of a column: the widest node Arrange works on (nodes made wider by hand, js/node-size.js); every column is that wide, the nodes stand at its left. */
+let ARR_W=NODE_W, COL=NODE_W+GAP_X;
+function arrangeCell(ns){ ARR_W=Math.max(NODE_W,...ns.map(widthOf)); COL=ARR_W+GAP_X; }
 
 /** One ELK run. nodes: [{id, h, first, last, box}] · box = columns a Loop + body takes · edges: [{e, a, b, ao, bo, sa, sb, out}] ao / bo = height of the dot, sa / sb = column
  *  inside a box, out = way back to the Loop (only keeps the way to the right free). Returns {pos: Map id → {x,y}, lanes: [{e, back, pts}], w, top, bottom}, in world distances. */
 async function runElk(elk,nodes,edges,wide){
   const kids=[], ports=new Map(), size=new Map(nodes.map(n=>[n.id,n])), seg=(id,k)=>wide || !k ? id : `${id}#${k}`;
-  const add=(id,h,o={},width=NODE_W)=>{ const p=[]; ports.set(id,p); kids.push({id,width,height:h,ports:p,layoutOptions:{'elk.portConstraints':'FIXED_POS',...o}}); };
+  const add=(id,h,o={},width=ARR_W)=>{ const p=[]; ports.set(id,p); kids.push({id,width,height:h,ports:p,layoutOptions:{'elk.portConstraints':'FIXED_POS',...o}}); };
   const port=(id,side,y)=>{ const k=`${id}|${side}|${y}`, l=ports.get(id); if(!l.some(p=>p.id===k)) l.push({id:k,x:side==='WEST'?0:kids.find(c=>c.id===id).width,y,width:0,height:0,layoutOptions:{'elk.port.side':side}}); return k; };
   const lines=[], line=(id,a,ao,b,bo,o)=>lines.push({id,sources:[port(a,'EAST',ao)],targets:[port(b,'WEST',bo)],...(o?{layoutOptions:o}:{})});
   for(const n of nodes){
     const where=n.first ? {'elk.layered.layering.layerConstraint':'FIRST'} : n.last ? {'elk.layered.layering.layerConstraint':'LAST'} : {};
-    add(n.id,n.h,where,wide && n.box ? n.box*COL+NODE_W : NODE_W);
+    add(n.id,n.h,where,wide && n.box ? n.box*COL+ARR_W : ARR_W);
     if(n.box && !wide) for(let k=1;k<=n.box;k++){      // a box is a row of equal parts, one per column, held together by strong edges
       add(seg(n.id,k),n.h);
       for(const y of [n.keep,n.h-1]) line(`${n.id}#${k}|${y}`,seg(n.id,k-1),y,seg(n.id,k),y,{'elk.layered.priority.straightness':'100','elk.layered.priority.shortness':'100'});
@@ -48,20 +51,20 @@ async function runElk(elk,nodes,edges,wide){
     'elk.layered.thoroughness':'40'}});
   const at=new Map(r.children.map(c=>[c.id,c])), sec=new Map(r.edges.map(e=>[e.id,e.sections?.[0]?.bendPoints||[]]));
   // ELK widens some gaps by a few pixels: put the columns back on an even grid
-  const xs=[...r.children.map(c=>c.x),...r.edges.flatMap(e=>(sec.get(e.id)).map(p=>p.x))].sort((p,q)=>p-q), left=[]; xs.forEach(x=>{ if(!left.length || x>left[left.length-1]+NODE_W+20) left.push(x); });
-  const col=x=>{ let k=0; while(k+1<left.length && left[k+1]<=x+1) k++; return k; }, X=x=>wide ? x : col(x)*COL+(x-left[col(x)]>NODE_W/2 ? NODE_W : 0);
+  const xs=[...r.children.map(c=>c.x),...r.edges.flatMap(e=>(sec.get(e.id)).map(p=>p.x))].sort((p,q)=>p-q), left=[]; xs.forEach(x=>{ if(!left.length || x>left[left.length-1]+ARR_W+20) left.push(x); });
+  const col=x=>{ let k=0; while(k+1<left.length && left[k+1]<=x+1) k++; return k; }, X=x=>wide ? x : col(x)*COL+(x-left[col(x)]>ARR_W/2 ? ARR_W : 0);
   if(!wide) for(const n of nodes) if(n.box) for(let k=1;k<=n.box;k++){ const p=at.get(n.id), q=at.get(seg(n.id,k)); if(Math.abs(p.y-q.y)>1 || col(q.x)!==col(p.x)+k) return runElk(elk,nodes,edges,true); }      // the parts of a box came apart: once more with solid boxes
   const res={pos:new Map(),lanes:[],w:1,top:Infinity,bottom:-Infinity};
   for(const n of nodes){ const c=at.get(n.id), p={x:X(c.x),y:Math.round(c.y)}; res.pos.set(n.id,p); res.top=Math.min(res.top,p.y); res.bottom=Math.max(res.bottom,p.y+n.h); res.w=Math.max(res.w,Math.round(p.x/COL)+(n.box||0)+1); }
   edges.forEach((x,i)=>{
     if(x.back || x.out) return;
     const pts=sec.get('e'+i).map(p=>({x:X(p.x),y:Math.round(p.y)})), A=res.pos.get(x.a); pts.forEach(p=>{ res.top=Math.min(res.top,p.y); res.bottom=Math.max(res.bottom,p.y); });
-    if(size.get(x.a).box && !x.sa_body) pts.unshift({x:A.x+size.get(x.a).box*COL+NODE_W,y:A.y+x.ao});      // "completed" runs level above the body first
+    if(size.get(x.a).box && !x.sa_body) pts.unshift({x:A.x+size.get(x.a).box*COL+ARR_W,y:A.y+x.ao});      // "completed" runs level above the body first
     if(pts.length) res.lanes.push({e:x.e,pts});
   });
   for(const x of edges) if(x.back){
-    const a=res.pos.get(x.a), b=res.pos.get(x.b), x0=b.x+x.sb*COL-30, x1=a.x+x.sa*COL+NODE_W+30;
-    const span=nodes.filter(n=>{ const p=res.pos.get(n.id); return p.x<x1 && p.x+(n.box||0)*COL+NODE_W>x0; }), runs=res.lanes.flatMap(l=>l.pts.filter(p=>p.x>=x0 && p.x<=x1).map(p=>p.y));
+    const a=res.pos.get(x.a), b=res.pos.get(x.b), x0=b.x+x.sb*COL-30, x1=a.x+x.sa*COL+ARR_W+30;
+    const span=nodes.filter(n=>{ const p=res.pos.get(n.id); return p.x<x1 && p.x+(n.box||0)*COL+ARR_W>x0; }), runs=res.lanes.flatMap(l=>l.pts.filter(p=>p.x>=x0 && p.x<=x1).map(p=>p.y));
     const beside=nodes.filter(n=>n.id!==x.a && res.pos.get(n.id).x===a.x), over=beside.filter(n=>res.pos.get(n.id).y<a.y).length*2<beside.length;      // above when the edge starts near the top of its column
     const y=over ? Math.min(...span.map(n=>res.pos.get(n.id).y),...runs)-16 : Math.max(...span.map(n=>res.pos.get(n.id).y+n.h),...runs)+16;
     res.lanes.push({e:x.e,back:true,pts:[{x:(x0+x1)/2,y}]}); res.top=Math.min(res.top,y-8); res.bottom=Math.max(res.bottom,y+8);
@@ -75,6 +78,7 @@ async function runElk(elk,nodes,edges,wide){
  *  scope.root keeps its place (no root: the top left corner of the scope's nodes keeps its place). */
 async function planLayout(elk,scope){
   const inS=id=>!scope || scope.ids.has(id), mine=state.nodes.filter(n=>inS(n.id));
+  arrangeCell(mine);
   const start=scope ? (scope.root ? byId(scope.root) : null) : state.nodes.find(n=>n.type==='start'), links=state.edges.filter(e=>byId(e.from)&&byId(e.to)&&inS(e.from)&&inS(e.to));
   const linked=new Set(links.flatMap(e=>[e.from,e.to])), flow=mine.filter(n=>linked.has(n.id)||(!scope && TYPES[n.type].fixed)), footOf=n=>sizeOf(n).h+LABEL_ROOM;
   const loopIn=new Map(); for(const l of state.nodes) if(l.type==='loop' && linked.has(l.id)) for(const c of loopKids(l)) if(linked.has(c.id) && !loopIn.has(c.id)) loopIn.set(c.id,l.id);
@@ -86,7 +90,7 @@ async function planLayout(elk,scope){
     const r=await runElk(elk,kids.map(k=>({id:k.id,h:footOf(k)})),inner);
     const entry=links.find(e=>e.from===l.id && loopIn.get(e.to)===l.id), in1=entry ? r.pos.get(entry.to).y-r.top+dots(entry).bo : 0;
     const goesOn=links.some(e=>e.from===l.id && loopIn.get(e.to)!==l.id);
-    const y0=goesOn ? NODE_H : NODE_H-18-in1, up=Math.max(0,-y0), H=r.bottom-r.top;      // below the "completed" line; without one: level with the "body" dot
+    const y0=goesOn ? sizeOf(l).h : sizeOf(l).h-18-in1, up=Math.max(0,-y0), H=r.bottom-r.top;      // below the "completed" line; without one: level with the "body" dot
     body.set(l.id,{r,w:r.w,dy:y0-r.top,up,h:up+Math.max(footOf(l),y0+H)+RUN_ROOM});
   }
   const rep=i=>loopIn.get(i)||i, place=(i,o)=>{ const l=loopIn.get(i), b=body.get(l||i); return !b ? {s:0,o} : !l ? {s:0,o:o+b.up} : {s:1+Math.round(b.r.pos.get(i).x/COL),o:o+b.up+b.dy+b.r.pos.get(i).y}; };
@@ -173,6 +177,7 @@ function setLanes(lanes,scope){
 }
 /** Lanes are not part of the JSON. An imported workflow whose nodes stand exactly where Arrange puts them gets its lanes back. */
 async function lanesFromPositions(){
+  arrangeCell(state.nodes);
   const st=state, long=e=>{ const s=byId(e.from), d=byId(e.to); return s && d && !isRet(e) && (d.x<=s.x || d.x-s.x>COL*1.5); };
   if(!st.edges.some(long)) return;
   let plan; try{ plan=await planLayout(await loadElk()); }catch(e){ return; }
@@ -197,6 +202,7 @@ function tangle(e){
 /** Plain columns (longest way from Start, one below the other): shown while ELK loads, and what remains when it cannot be loaded. */
 function columnLayout(){
   const ns=state.nodes, L={}, linked=new Set(state.edges.flatMap(e=>[e.from,e.to])), rowH=NODE_H+LABEL_ROOM+20;
+  arrangeCell(ns);
   ns.forEach(n=>L[n.id]=0);
   for(let i=0;i<ns.length;i++) for(const e of state.edges){ const f=byId(e.from), t=byId(e.to); if(f && t && !inBody(t,f)) L[t.id]=Math.min(ns.length,Math.max(L[t.id],L[f.id]+1)); }
   const loose=ns.filter(n=>!linked.has(n.id)&&!TYPES[n.type].fixed), last=1+Math.max(0,...ns.filter(n=>n.type!=='end').map(n=>L[n.id]));

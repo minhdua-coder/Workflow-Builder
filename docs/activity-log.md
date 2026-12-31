@@ -10,7 +10,7 @@ Open it with **📝 Log** in the top bar.
 
 | Where | Entry type | Notes |
 |---|---|---|
-| Canvas and panels | `node.add`, `node.add-many`, `node.delete`, `node.edit`, `node.move`, `edge.connect`, `edge.delete`, `edge.edit`, `edge.block`, `edge.label`, `edge.style`, `edge.reshape`, `group`, `workflow.env`, `workflow.edit` | One entry for each Undo step (docs/undo.md): one drag, one click, one stretch of typing in a field. The type is the main change; `cats` lists every kind of change in the step. |
+| Canvas and panels | `node.add`, `node.add-many`, `node.delete`, `node.edit`, `node.resize`, `node.move`, `edge.connect`, `edge.delete`, `edge.edit`, `edge.block`, `edge.label`, `edge.style`, `edge.reshape`, `group`, `workflow.env`, `workflow.edit` | One entry for each Undo step (docs/undo.md): one drag, one click, one stretch of typing in a field. The type is the main change; `cats` lists every kind of change in the step. |
 | Undo / Redo | `undo`, `redo` | What the Undo or Redo changed back. |
 | Arrange, Reset | `arrange`, `workflow.reset` | |
 | Paste curl | type from the change, source `curl` | |

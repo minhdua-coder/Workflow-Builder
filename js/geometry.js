@@ -4,7 +4,7 @@ function portPos(n,side,port,plain){
   if(!plain && side==='in' && inSideFree(n) && sideOf(n,'in')==='top') return {x:n.x+widthOf(n)/2, y:n.y};            // docs/port-sides.md
   if(!plain && side==='out' && outSideFree(n) && sideOf(n,'out')==='bottom') return {x:n.x+widthOf(n)/2, y:n.y+sizeOf(n).h};
   const x = side==='in' ? n.x : n.x+widthOf(n);
-  if(n.type==='loop' && side!=='in') return {x, y:n.y+(side==='loop' ? NODE_H-18 : 18)};
+  if(n.type==='loop' && side!=='in') return {x, y:n.y+(side==='loop' ? sizeOf(n).h-18 : 18)};      // the body dot stays 18 px above the bottom when the Loop is made taller
   if((hasCases(n) && side==='out') || (hasInputs(n) && side==='in')){      // several dots, stacked vertically and centered on the node height
     const sl=side==='in' ? inputSlots(n) : switchSlots(n); let i=sl.indexOf(port); if(i<0) i=sl.length-1;
     return {x, y:n.y+sizeOf(n).h/2+(i-(sl.length-1)/2)*PORT_STEP};

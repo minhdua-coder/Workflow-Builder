@@ -246,6 +246,7 @@ function applyNodeJson(n,text){
     if(typeof j.displayName==='string') n.name=j.displayName;
     const pos=j.position||{}, x=pos.X??pos.x, y=pos.Y??pos.y;
     if(Number.isFinite(x) && Number.isFinite(y)){ n.x=Math.round(x); n.y=Math.round(y); placeNode(n); }
+    if('size' in j || 'Size' in j) sizeFromJson(n,j);      // size: null = default size; left out = kept as it is (docs/node-size.md)
   }
   if(n.type==='loop'){      // body nodes must exist, be regular nodes, and belong to a single Loop
     n.meta.bodyNodeIds=[...new Set(n.meta.bodyNodeIds)].filter(b=>b!==n.id && byId(b) && byId(b).type!=='loop' && !TYPES[byId(b).type].fixed);
@@ -589,7 +590,8 @@ function buildPanel(n){
     h('div',{class:'grid2'},
       lbl('nodeCode',h('input',{type:'text',value:'workflow.'+cfg.nt,disabled:true})),
       lbl('nodeType',h('input',{type:'text',value:cfg.nt,disabled:true}))),
-    sidesField(n)      // input left / top, output right / bottom (js/port-sides.js)
+    sidesField(n),      // input left / top, output right / bottom (js/port-sides.js)
+    sizeField(n)        // width × height (js/node-size.js)
   ]));
   if(n.type!=='start' && n.type!=='end') pbody.append(scopeSection(n));
 

@@ -168,12 +168,12 @@ body.segdrag, body.segdrag *{cursor:var(--segcur) !important}
 .node:hover{border-color:var(--c); transform:translateY(-1px)}
 .node.selected{border-color:var(--c); box-shadow:0 0 0 4px color-mix(in srgb, var(--c) 22%, transparent), 0 8px 20px -8px rgba(51,61,71,.3)}
 .node.dragging{cursor:grabbing; transform:none; box-shadow:0 16px 30px -10px rgba(20,25,45,.38)}
-.node .ic{width:40px; height:40px; border-radius:12px; display:grid; place-items:center; color:var(--c); pointer-events:none;
+.node .ic{width:var(--ic,40px); height:var(--ic,40px); border-radius:12px; display:grid; place-items:center; color:var(--c); pointer-events:none;
   background:color-mix(in srgb, var(--c) 12%, #fff)}
-.node .ic svg{width:24px; height:24px}
+.node .ic svg{width:calc(var(--ic,40px)*.6); height:calc(var(--ic,40px)*.6)}
 .node.t-start .ic, .node.t-end .ic{border-radius:50%}
 .node .lbl{
-  position:absolute; top:calc(100% + 8px); left:50%; transform:translateX(-50%); width:132px;
+  position:absolute; top:calc(100% + 8px); left:50%; transform:translateX(-50%); width:var(--lw,132px);
   text-align:center; line-height:1.25; pointer-events:none;
 }
 .node .lbl b{
@@ -202,9 +202,9 @@ body.segdrag, body.segdrag *{cursor:var(--segcur) !important}
 .node .plabel.pl-dflt.pl-true{color:#2f7d4f}
 /* Loop (ForEach): small node; the "completed" (top) and "body" (bottom) outputs sit on the right and are labelled */
 .node.loop .port.out{top:18px}
-.node.loop .port.loopout{right:-8px; left:auto; top:46px}
+.node.loop .port.loopout{right:-8px; left:auto; top:calc(100% - 18px)}
 .node .plabel{position:absolute; left:calc(100% + 11px); font-size:10px; line-height:14px; color:var(--muted); pointer-events:none; letter-spacing:.2px}
-.node .pl-done{top:11px} .node .pl-loop{top:39px}
+.node .pl-done{top:11px} .node .pl-loop{top:calc(100% - 25px)}
 /* Start = trigger: rounded left end; End: rounded right end */
 .node.t-start{border-radius:32px 14px 14px 32px}
 .node.t-end{border-radius:14px 32px 32px 14px}
@@ -919,3 +919,18 @@ body.run-view .edge-flow{display:none}
 #act .note{color:var(--muted); font-size:12px}
 #revPanel .rev-incl{display:flex; gap:5px; align-items:center; font-size:12px; color:var(--muted)}
 #revPanel .rev-cnt{width:52px; font:inherit; font-size:12px; padding:2px 4px; border:1px solid var(--line); border-radius:6px}
+
+/* resize grip at the bottom right corner of a node (js/node-size.js, docs/node-size.md) */
+.node .rsz{position:absolute; right:3px; bottom:3px; width:12px; height:12px; cursor:nwse-resize; z-index:4; opacity:0; transition:opacity .15s;
+  background:linear-gradient(135deg, transparent 0 45%, var(--c) 45% 55%, transparent 55% 70%, var(--c) 70% 80%, transparent 80%)}
+.node .rsz::after{content:""; position:absolute; inset:-6px}      /* larger hit area */
+.node:hover .rsz, .node.selected .rsz, .node.resizing .rsz{opacity:.75}
+.node .rsz:hover{opacity:1}
+.node.resizing{transform:none; border-color:var(--c)}
+body.resizing, body.resizing *{cursor:nwse-resize !important}
+body.connecting .node .rsz{display:none}
+.sizetip{position:fixed; z-index:1000; pointer-events:none; font:600 11px/1.6 ui-monospace,Consolas,monospace; color:#fff; background:rgba(30,35,45,.85); border-radius:5px; padding:0 6px}
+.sizerow{display:flex; align-items:center; gap:6px}
+.sizerow input{width:76px}
+.sizerow span{color:var(--muted)}
+.node.t-end .rsz{right:9px; bottom:9px}      /* round corner */

@@ -10,7 +10,7 @@ function startPan(ev){
 }
 
 canvas.addEventListener('pointerdown', ev=>{
-  if(ed || drag || conn || pan || mq) return;     // ed: a second finger must not start anything while an edge is being dragged
+  if(ed || drag || conn || pan || mq || rz) return;     // ed: a second finger must not start anything while an edge is being dragged
   const t=ev.target;
   if(t.closest('#edgeBar') || t.closest('#tools')) return;      // the buttons at the bottom right (Group, Fit, …) keep the selection
   if(t.closest('input,textarea,select')) return;                // typing a group name
@@ -18,6 +18,9 @@ canvas.addEventListener('pointerdown', ev=>{
   if(ev.button===1 || ev.button===2 || (ev.button===0 && spaceDown)){ startPan(ev); return; }
   if(ev.button!==0) return;
 
+  // 0b) the grip at the bottom right corner of a node: resize it (js/node-size.js)
+  const grip=t.closest('.rsz');
+  if(grip && !ev.shiftKey && !ev.ctrlKey && !ev.metaKey){ resizeStart(ev,byId(grip.closest('.node').dataset.id)); return; }
   // 1) start connecting from a dot
   const port=t.closest('.port');
   if(port){
@@ -87,11 +90,13 @@ canvas.addEventListener('pointerdown', ev=>{
     startMarquee(p,false);
   },450);
 });
+canvas.addEventListener('dblclick', ev=>{ const g=ev.target.closest && ev.target.closest('.rsz'); if(g){ ev.preventDefault(); ev.stopPropagation(); resizeReset(byId(g.closest('.node').dataset.id)); } });
 canvas.addEventListener('mousedown', ev=>{ if(ev.button===1) ev.preventDefault(); });      // middle button: no autoscroll, it pans
 canvas.addEventListener('contextmenu', ev=>{ if(!ev.target.closest('input,textarea,select')) ev.preventDefault(); });   // right drag pans, so no browser menu on the canvas
 
 window.addEventListener('pointermove', ev=>{
   if(ed){ if(ev.pointerId===ed.pid) edgeDragMove(ev); return; }
+  if(rz){ resizeMove(ev); return; }
   if(drag){
     if(!drag.moved){
       if(Math.hypot(ev.clientX-drag.sx,ev.clientY-drag.sy)<4) return;   // threshold: a small hand tremor while clicking does not count as a drag
@@ -114,6 +119,7 @@ window.addEventListener('pointermove', ev=>{
 window.addEventListener('pointercancel', ev=>{ if(ed && ev.pointerId===ed.pid) edgeDragEnd(ev,true); });
 window.addEventListener('pointerup', ev=>{
   if(ed){ if(ev.pointerId===ed.pid) edgeDragEnd(ev); return; }
+  if(rz){ resizeEnd(); return; }
   if(drag){
     els.get(drag.id)?.classList.remove('dragging'); groupEls.get(drag.group)?.classList.remove('dragging');
     if(drag.moved) save();
@@ -125,7 +131,7 @@ window.addEventListener('pointerup', ev=>{
   if(pan){ pan=null; canvas.classList.remove('panning'); save(true); }
   clearTimeout(touchBox);
 });
-window.addEventListener('pointercancel', ev=>{ if(pan){ pan=null; canvas.classList.remove('panning'); } if(mq) endMarquee(); clearTimeout(touchBox); });
+window.addEventListener('pointercancel', ev=>{ if(rz) resizeEnd(); if(pan){ pan=null; canvas.classList.remove('panning'); } if(mq) endMarquee(); clearTimeout(touchBox); });
 
 function nodeUnder(ev){
   const el=document.elementFromPoint(ev.clientX,ev.clientY);

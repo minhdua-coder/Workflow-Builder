@@ -127,7 +127,7 @@ function moveInput(n,i,j){
 /** Number of output dots of a Switch / Conditional Split / If-Else, without ordering them (sizeOf must not depend on where other nodes stand). */
 const caseDots = n => isIf(n) ? 2 : new Set([...state.edges.filter(e=>e.from===n.id && Number.isInteger(e.port)).map(e=>e.port), ...(n.type==='split' || isFork(n) ? n.meta.cases.keys() : [])]).size+(isFork(n) ? 1 : 2);
 const dotsOf = n => hasCases(n) ? caseDots(n) : hasInputs(n) ? n.meta.inputs.length+1 : 0;
-const sizeOf = n => ({w:NODE_W, h: Math.max(NODE_H, dotsOf(n)*PORT_STEP+(dotsOf(n)?20:0))});
+const sizeOf = n => ({w: Math.max(NODE_W, n.size ? n.size.w||0 : 0), h: Math.max(NODE_H, dotsOf(n)*PORT_STEP+(dotsOf(n)?20:0), n.size ? n.size.h||0 : 0)});      // n.size: made bigger by hand (js/node-size.js)
 const widthOf = n => sizeOf(n).w;
 const STORE = 'workflow-builder-v1';          // legacy key (single workflow) — only used to migrate data into the library
 const LIB_KEY = 'workflow-builder-lib-v1';    // multi-workflow library

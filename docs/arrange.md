@@ -10,6 +10,7 @@ Arrange also runs when an imported workflow has nodes without a `position`.
 * **Loop**: the body is arranged on its own first. Loop + body then take part as one box: "completed" runs above the body, nothing else passes through.
   All return paths of one Loop share one line under the body.
 * **Edges that go backwards** (a ring outside a Loop) are left out while arranging and drawn as a return path below the nodes, or above when that is nearer.
+* **Node size** (docs/node-size.md): each node takes its own height. Every column is as wide as the widest node being arranged (one wide node makes all columns of that Arrange wider); nodes stand at the left of their column.
 * **End** nodes stand in the last column. Nodes without any edge go in a row at the bottom.
 * The result depends only on nodes and edges, not on where the nodes stood. Pressing Arrange twice changes nothing.
 * **Bends made by hand** stay, unless the edge would now cross more edges or nodes than its automatic path; then it goes back to automatic and a message says so.

@@ -13,7 +13,7 @@ let histPend=null, histTimer=0, histMute=0;
 const snap=()=>JSON.stringify(state,function(k,v){ return this===state && k==='view' ? undefined : v; });
 const HIST_TEXT=new Set(['text','number','search','url','email','tel','']);
 const histTyping=t=>!!t && t.nodeType===1 && (t.tagName==='TEXTAREA' || t.isContentEditable || (t.tagName==='INPUT' && HIST_TEXT.has((t.getAttribute('type')||'').toLowerCase())));
-const histBusy=()=>!!(drag||conn||pan||ed);      // a node, edge or the canvas is being dragged: undo waits until it ends
+const histBusy=()=>!!(drag||conn||pan||ed||rz);      // a node, edge or the canvas is being dragged: undo waits until it ends
 function histUi(){
   const u=$('#btnUndo'), r=$('#btnRedo'); if(!u) return;
   u.disabled=!(hist.undo.length || histPend!=null || histTimer);
