@@ -160,6 +160,7 @@ function arrangeScope(){
 }
 /** The Arrange button says what it will arrange */
 function syncLayoutBtn(){
+  if(typeof syncAlignMenu==='function') syncAlignMenu();      // the Align button follows the same selection (js/align.js)
   const b=$('#btnLayout'); if(!b) return; const k=arrangeKind();
   const txt={all:'Arrange',node:'Arrange from here',edge:'Arrange from here',sel:`Arrange selection (${k.n})`,group:'Arrange group'}[k.kind];
   if(b.textContent!==txt) b.textContent=txt;

@@ -29,6 +29,7 @@ Builder behaviour only: nothing here changes the exported JSON.
 | Duplicate | `Ctrl`/`Cmd`+`D` (with one node selected it duplicates that node as before) | one step |
 | Group | `Ctrl`/`Cmd`+`G` or the **Group** button | one step |
 | Arrange only these nodes | the **Arrange selection** button (docs/arrange.md); the rest does not move | one step |
+| Align, space evenly | the **Align ▾** button next to Arrange, or `Alt`+`Shift`+`L` / `C` / `R` / `T` / `M` / `B` / `H` / `V` (docs/align.md) | one step |
 
 Copy and paste:
 
