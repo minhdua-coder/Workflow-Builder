@@ -32,6 +32,7 @@ workflow without groups is exported exactly as before.
 | `Name` | text, up to 80 characters | shown at the top of the frame |
 | `NodeIds` | `nodeId`s of nodes in this workflow | the builder writes them in the order of `nodes` |
 | `Color` | `#rrggbb` | optional; left out for the default gray |
+| `Size` | `{ "Width": n, "Height": n }` (px) | optional; the frame made bigger by hand (see "Size"). Left out when the frame just fits its nodes |
 | `Collapsed` | `true` | optional; the group is shown as one block (see "Collapse"). Left out when the group is open |
 
 * A node is in **one group at most**. Groups are not nested.
@@ -41,7 +42,7 @@ workflow without groups is exported exactly as before.
 * On import, anything unknown or invalid is ignored: a `Groups` that is not an array, entries that are not objects,
   `NodeIds` that name no node, a node listed again (it stays in the first group that lists it), a `Color` that is not
   `#rrggbb`. A group left with no node is dropped. An empty `Name` becomes `Group N`; a repeated `GroupId` gets `-2`.
-  Lower-case keys (`groupId`, `name`, `nodeIds`, `color`, `collapsed`) are read too. `Collapsed` counts only when it is `true`.
+  Lower-case keys (`groupId`, `name`, `nodeIds`, `color`, `collapsed`, `size` with `width` / `height`) are read too. A `Size` that is not two positive numbers is ignored. `Collapsed` counts only when it is `true`.
 * When a `nodeId` is renamed in the node panel, the groups follow the new id. A deleted node leaves its group.
 
 ## In the builder
@@ -91,3 +92,17 @@ collapsed group stays collapsed after Save, reload, Import / Export and in a sha
 | Ungroup | Removes the frame; the nodes show again. |
 
 Not tested: a real browser (only jsdom), phone / touch, Firefox, Safari.
+
+## Size
+
+An open frame can be made bigger by hand, to leave room or line frames up.
+
+| What | How it works |
+|---|---|
+| Resize | Drag the right edge (wider), the bottom edge (taller) or the grip at the bottom right corner (both) of the frame. The grips show on hover or when the frame is selected. Snaps to 8 px, up to 4000 px. One Undo step per drag. |
+| Panel | Group panel → General → **Size**: width × height in px, and **Fit nodes**. |
+| Back to fit | Double-click a grip, or **Fit nodes** in the panel. |
+| Smallest size | The frame never gets smaller than its nodes need. It starts at the top left of its nodes as before and grows right and down; when a node is moved out past the size, the frame still grows to fit it. |
+| In the JSON | `"Size": {"Width": 464, "Height": 224}` on the group in `Groups`, only when it was made bigger. `nodes` and `edges` do not change. Share link, Import, Save and Undo keep it. |
+| Arrange | Places the nodes as before; the frame keeps its size from the new top left of its nodes. |
+| Collapse | The block is node-sized whatever the frame size; opening the group again makes room for the frame at its set size. |

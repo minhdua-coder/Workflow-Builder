@@ -163,6 +163,12 @@ const RUN_LBL_G={ok:'finished', fail:'failed', running:'running', stopped:'did n
 /** Frame of a group in canvas coordinates {x, y, w, h}; null when none of its nodes exists. A collapsed group: its block. */
 function groupBox(g){
   if(g.collapsed) return collapsedBox(g);
+  const b=fitBox(g); if(!b) return null;
+  if(g.size){ b.w=Math.max(b.w,g.size.w||0); b.h=Math.max(b.h,g.size.h||0); }      // made bigger by hand: grows right / down from the top left corner
+  return b;
+}
+/** The smallest frame that fits the nodes (with room for their names) */
+function fitBox(g){
   let x0=Infinity, y0=Infinity, x1=-Infinity, y1=-Infinity;
   for(const n of g.nodeIds.map(byId)) if(n){
     const s=sizeOf(n);
@@ -171,11 +177,30 @@ function groupBox(g){
   }
   return x0===Infinity ? null : {x:x0, y:y0, w:x1-x0, h:y1-y0};
 }
+/* ---------- Group size (docs/groups.md, "Size") ----------
+ * g.size = {w, h}: the frame made bigger by hand. The frame starts at the top left of its nodes as before and is at least
+ * that big; it never gets smaller than its nodes need, so moving a node out still grows it. Snaps to 8 px, up to 4000 px. */
+const GSIZE_SNAP=8, GSIZE_MAX=4000;
+function setGroupSize(id,w,h){
+  const g=groupById(id); if(!g) return;
+  const f=fitBox(g); if(!f) return;
+  const cl=(v,lo)=>Math.min(GSIZE_MAX,Math.max(lo,Math.round(v/GSIZE_SNAP)*GSIZE_SNAP));
+  w=cl(w,f.w); h=cl(h,f.h);
+  if(w<=Math.ceil(f.w) && h<=Math.ceil(f.h)) delete g.size; else g.size={w,h};
+}
+/** pointermove while a grip of the frame is dragged (canvas.js) */
+function groupResizeMove(ev){
+  const r=drag.gres, k=state.view.k, dx=(ev.clientX-drag.sx)/k, dy=(ev.clientY-drag.sy)/k;
+  setGroupSize(r.id, r.kind==='s' ? r.w0 : r.w0+dx, r.kind==='e' ? r.h0 : r.h0+dy);
+  renderEdges();
+}
 
 function mkGroupEl(){
   const el=document.createElement('div'); el.className='ngroup';
   // only the ▾ (collapse) is on the frame; name, colour, ungroup and the rest are in the group panel (click the frame)
   el.innerHTML='<button class="ngroup-fold" data-act="fold" title="Collapse: show the group as one block"></button>'+
+    '<div class="ngrip" data-gr="e" title="Drag to make the frame wider"></div><div class="ngrip" data-gr="s" title="Drag to make the frame taller"></div>'+
+    '<div class="ngrip" data-gr="se" title="Drag to resize the frame · double-click: fit its nodes"></div>'+
     '<div class="ngroup-head"><span class="ngroup-name" title="Double-click to rename"></span><small class="ngroup-sub"></small></div>'+
     '<div class="ngroup-node"><div class="gport in"></div><div class="ic">'+GROUP_ICON+'</div><span class="gcount"></span><span class="gnote" hidden>🗒</span>'+
     '<span class="ngroup-run"></span><button class="gexp" data-act="fold" title="Expand: show the nodes of this group again (or double-click)">▸</button>'+
@@ -312,7 +337,12 @@ function groupPointerDown(ev,gel){
   if(ev.target.closest('[data-act]')){ ev.preventDefault(); return true; }   // a button in the header: its click does the rest
   picked.clear();
   select({kind:'group',id:g.id},'hide');
-  const w=toWorld(ev.clientX,ev.clientY);
+  const w=toWorld(ev.clientX,ev.clientY), grip=!g.collapsed && ev.target.closest('.ngrip');
+  if(grip){      // a grip: change the size of the frame
+    const b=groupBox(g);
+    drag={group:g.id, sx:ev.clientX, sy:ev.clientY, moved:false, gres:{id:g.id, kind:grip.dataset.gr, w0:b.w, h0:b.h}};
+    gel.classList.add('resizing'); ev.preventDefault(); return true;
+  }
   drag={group:g.id, sx:ev.clientX, sy:ev.clientY, wx:w.x, wy:w.y, moved:false, multi:g.nodeIds.map(byId).filter(Boolean).map(n=>({n,x:n.x,y:n.y}))};
   gel.classList.add('dragging');
   ev.preventDefault(); return true;
@@ -360,7 +390,7 @@ function endMarquee(){ $('#marquee').hidden=true; mq=null; }
 
 /* ---------- groups in the JSON: workflowDefinition.Groups (docs/groups.md) ---------- */
 function groupsOut(){
-  return groups().map(g=>({GroupId:g.id, Name:g.name, NodeIds:g.nodeIds.filter(i=>byId(i)), ...(g.color?{Color:g.color}:{}), ...(g.collapsed?{Collapsed:true}:{})})).filter(g=>g.NodeIds.length);
+  return groups().map(g=>({GroupId:g.id, Name:g.name, NodeIds:g.nodeIds.filter(i=>byId(i)), ...(g.color?{Color:g.color}:{}), ...(g.collapsed?{Collapsed:true}:{}), ...(g.size?{Size:{Width:g.size.w, Height:g.size.h}}:{})})).filter(g=>g.NodeIds.length);
 }
 /** Read groups from the JSON (GroupId / Name / NodeIds / Color) or from the saved state (id / name / nodeIds / color). Needs the nodes in place.
  *  Anything invalid is skipped; a node listed twice stays in the first group; a group with no existing node is dropped. */
@@ -377,6 +407,8 @@ function groupsIn(list){
     const g={id, name:String(v('Name','name')??'').trim().slice(0,80)||`Group ${out.length+1}`, nodeIds}, c=String(v('Color','color')??'').toLowerCase();
     if(/^#[0-9a-f]{6}$/.test(c) && c!==GROUP_COLORS[0]) g.color=c;
     if(v('Collapsed','collapsed')===true) g.collapsed=true;      // shown as one block (display only)
+    const sz=v('Size','size'), sw=sz && Number(sz.Width??sz.width??sz.w), sh=sz && Number(sz.Height??sz.height??sz.h);
+    if(sz && typeof sz==='object' && Number.isFinite(sw) && Number.isFinite(sh) && sw>0 && sh>0) g.size={w:Math.min(GSIZE_MAX,Math.round(sw)), h:Math.min(GSIZE_MAX,Math.round(sh))};      // made bigger by hand
     if(x.spread && typeof x.spread==='object' && !Array.isArray(x.spread)){      // browser only (saved state): what opening it pushed away
       const sp={}; for(const [k,a] of Object.entries(x.spread)) if(Array.isArray(a) && a.length===4 && a.every(Number.isFinite) && byId(k)) sp[k]=a;
       if(Object.keys(sp).length) g.spread=sp;
@@ -399,6 +431,7 @@ $('#groups').addEventListener('click',ev=>{
 $('#groups').addEventListener('dblclick',ev=>{
   const el=ev.target.closest('.ngroup'); if(!el || ev.target.closest('[data-act],input')) return;
   const g=groupById(el.dataset.id);
+  if(g && ev.target.closest('.ngrip')){ if(g.size){ delete g.size; renderEdges(); save(); } return; }      // double-click a grip: the frame fits its nodes again
   if(ev.target.closest('.ngroup-name')) renameGroup(el.dataset.id);
   else if(g && g.collapsed) setCollapsed(g.id,false);      // double-click the block: open it
   else if(ev.target.closest('.ngroup-head')) renameGroup(el.dataset.id);
@@ -437,8 +470,8 @@ function syncGroupPanel(){
   const st=pbody.scrollTop; buildGroupPanel(g); pbody.scrollTop=st;
 }
 function groupPanelSig(g){
-  const m=typeof runView!=='undefined' && runView && runView.m;
-  return JSON.stringify([g.name,g.color||'',!!g.collapsed,g.nodeIds.map(byId).filter(Boolean).map(n=>[n.id,n.name,n.type,!!String(n.note||'').trim(),m && m.nodes.get(n.id) ? m.nodes.get(n.id).status : ''])]);
+  const m=typeof runView!=='undefined' && runView && runView.m, b=groupBox(g);
+  return JSON.stringify([g.name,g.color||'',!!g.collapsed,b ? [Math.round(b.w),Math.round(b.h)] : 0,!!g.size,g.nodeIds.map(byId).filter(Boolean).map(n=>[n.id,n.name,n.type,!!String(n.note||'').trim(),m && m.nodes.get(n.id) ? m.nodes.get(n.id).status : ''])]);
 }
 function buildGroupPanel(g){
   groupSig=groupPanelSig(g);
@@ -461,6 +494,7 @@ function buildGroupPanel(g){
   pbody.append(sec('General',[
     row('Name',nm), row('Color',sw),
     row('View',view,g.collapsed ? 'Its nodes are hidden; edges into and out of the group end on the block. Double-click the block to expand it.' : 'Collapsed shows the group as one block, like a node. Nothing in the exported nodes and edges changes.'),
+    g.collapsed ? null : groupSizeRow(g,row),
     row('GroupId',h('input',{type:'text',value:g.id,disabled:true}))
   ]));
   const sym={ok:'✓',fail:'✕',running:'●',stopped:'■',skip:'↷'};
@@ -479,4 +513,15 @@ function buildGroupPanel(g){
     h('button',{type:'button',class:'btn sm',title:'Fit the view',onclick:()=>{ if(typeof fit==='function') fit(); }},'Fit view'));
   pbody.append(sec('Actions',[acts]),
     h('div',{class:'edel'},h('button',{type:'button',class:'btn danger',title:'Remove the frame. The nodes stay where they are (Delete key)',onclick:()=>ungroup(id)},'Ungroup')));
+}
+
+/** The Size row of the group panel: width x height of the frame, Fit nodes */
+function groupSizeRow(g,row){
+  const id=g.id, b=groupBox(g), f=fitBox(g); if(!b || !f) return null;
+  const inp=(v,lab)=>h('input',{type:'number',min:String(Math.ceil(lab==='Width'?f.w:f.h)),max:String(GSIZE_MAX),step:String(GSIZE_SNAP),value:String(Math.round(v)),'aria-label':'Frame '+lab.toLowerCase(),title:`${lab} of the frame (px). It cannot be smaller than its nodes need (${Math.ceil(lab==='Width'?f.w:f.h)} px)`});
+  const wi=inp(b.w,'Width'), hi=inp(b.h,'Height');
+  const go=()=>{ const w=Number(wi.value), hh=Number(hi.value); if(!Number.isFinite(w) || !Number.isFinite(hh)) return; setGroupSize(id,w,hh); renderEdges(); save(); };
+  wi.addEventListener('change',go); hi.addEventListener('change',go);
+  const fitB=h('button',{type:'button',class:'btn sm',disabled:!g.size,title:'The frame fits its nodes again (or double-click the grip at its bottom right)',onclick:()=>{ const x=groupById(id); if(x && x.size){ delete x.size; renderEdges(); save(); } }},'Fit nodes');
+  return row('Size',h('div',{class:'sizerow'},wi,h('span',{},'×'),hi,fitB),'Drag the edges or the bottom right corner of the frame to resize it.');
 }

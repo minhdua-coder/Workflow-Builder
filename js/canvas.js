@@ -105,6 +105,7 @@ window.addEventListener('pointermove', ev=>{
       if(Math.hypot(ev.clientX-drag.sx,ev.clientY-drag.sy)<4) return;   // threshold: a small hand tremor while clicking does not count as a drag
       drag.moved=true; hidePanel();                                     // started dragging a node → hide the panel so it stays out of the way
     }
+    if(drag.gres){ groupResizeMove(ev); return; }      // a grip of a group frame (groups.js)
     if(drag.multi){ dragMany(ev); return; }
     const n=byId(drag.id), w=toWorld(ev.clientX,ev.clientY);
     n.x=Math.round(w.x-drag.ox); n.y=Math.round(w.y-drag.oy);
@@ -124,7 +125,7 @@ window.addEventListener('pointerup', ev=>{
   if(ed){ if(ev.pointerId===ed.pid) edgeDragEnd(ev); return; }
   if(rz){ resizeEnd(); return; }
   if(drag){
-    els.get(drag.id)?.classList.remove('dragging'); groupEls.get(drag.group)?.classList.remove('dragging');
+    els.get(drag.id)?.classList.remove('dragging'); groupEls.get(drag.group)?.classList.remove('dragging','resizing');
     if(drag.moved) save();
     else if(drag.group) renderPanel();      // click on a frame / a collapsed block: the group panel (groups.js)
     else if(!drag.group){ if(drag.multi){ picked.clear(); renderGroups(); } renderPanel(); }     // click (no drag) on a node → open the config panel

@@ -525,6 +525,19 @@ body.tab-agents .wf-only{display:none !important}
 .ngroup:hover .ngroup-fold, .ngroup.selected .ngroup-fold{opacity:1; transform:scale(1)}
 .ngroup-fold:hover{background:var(--g); color:#fff; border-color:var(--g)}
 .ngroup.collapsed .ngroup-fold{display:none}
+/* grips to resize an open frame (groups.js, docs/groups.md "Size") */
+.ngrip{position:absolute; z-index:3; opacity:0; transition:opacity .15s}
+.ngrip[data-gr=e]{top:16px; bottom:16px; right:-5px; width:10px; cursor:ew-resize}
+.ngrip[data-gr=s]{left:16px; right:16px; bottom:-5px; height:10px; cursor:ns-resize}
+.ngrip[data-gr=se]{right:-6px; bottom:-6px; width:16px; height:16px; cursor:nwse-resize; border-radius:4px;
+  background:linear-gradient(135deg,transparent 45%,var(--g) 45%,var(--g) 55%,transparent 55%,transparent 70%,var(--g) 70%,var(--g) 80%,transparent 80%)}
+.ngrip[data-gr=e]::after, .ngrip[data-gr=s]::after{content:""; position:absolute; background:var(--g); border-radius:2px}
+.ngrip[data-gr=e]::after{left:4px; top:50%; width:3px; height:24px; margin-top:-12px}
+.ngrip[data-gr=s]::after{top:4px; left:50%; height:3px; width:24px; margin-left:-12px}
+.ngroup:hover .ngrip, .ngroup.selected .ngrip, .ngroup.resizing .ngrip{opacity:.75}
+.ngrip:hover{opacity:1 !important}
+.ngroup.collapsed .ngrip{display:none}
+.ngroup.resizing{border-style:solid}
 .ngroup-input{font:inherit; font-size:12.5px; font-weight:650; color:var(--text); min-width:0; width:200px; max-width:100%;
   border:1px solid var(--g); border-radius:6px; padding:1px 6px; background:#fff; user-select:text; -webkit-user-select:text; text-align:center}
 /* A collapsed group: drawn like a node (same size, icon, the name under it); its nodes are hidden and its edges end on it (docs/groups.md, "Collapse") */
