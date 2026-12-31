@@ -3,7 +3,8 @@
  * state.groups = [{id, name, nodeIds, color?}]; the key is left out when there are none. A node is in one group at most.
  * The frame is computed from its nodes each time the edges are drawn, so it always fits them; only the node list is kept.
  * Selecting several nodes: Shift / Ctrl / Cmd + click toggles a node, a drag on the empty canvas draws a box (docs/selection.md), Ctrl / Cmd + A picks all. */
-const GROUP_PAD=14, GROUP_HEAD=30, GROUP_SIDE=34+14;      // GROUP_SIDE: the name under a node is wider than the node (132 px)
+const GROUP_PAD=14, GROUP_HEAD=8, GROUP_SIDE=34+14;      // GROUP_HEAD: a little room at the top for the ▾ button; the name sits under the frame
+      // GROUP_SIDE: the name under a node is wider than the node (132 px)
 const GROUP_COLORS=['#666e75','#e00842','#2563eb','#16a34a','#d97706','#7c3aed'];   // the first is the default (no Color in the JSON)
 const picked=new Set();          // nodes picked for a group (besides the selected one)
 const groupEls=new Map();        // group id -> frame element
@@ -115,13 +116,9 @@ function groupBox(g){
 
 function mkGroupEl(){
   const el=document.createElement('div'); el.className='ngroup';
-  el.innerHTML='<div class="ngroup-head">'+
-    '<button class="ngroup-color" data-act="color" title="Change the colour of the frame"></button>'+
-    '<span class="ngroup-name" title="Double-click to rename"></span>'+
-    '<button class="ngroup-btn" data-act="fold" title="Collapse: show the group as one block"></button>'+
-    '<button class="ngroup-btn" data-act="rename" title="Rename (or double-click the name)">✎</button>'+
-    '<button class="ngroup-btn" data-act="ungroup" title="Remove the frame. The nodes stay where they are (Ctrl+Shift+G)">Ungroup</button>'+
-    '</div>'+
+  // only the ▾ (collapse) is on the frame; name, colour, ungroup and the rest are in the group panel (click the frame)
+  el.innerHTML='<button class="ngroup-fold" data-act="fold" title="Collapse: show the group as one block"></button>'+
+    '<div class="ngroup-head"><span class="ngroup-name" title="Double-click to rename"></span><small class="ngroup-sub"></small></div>'+
     '<div class="ngroup-node"><div class="gport in"></div><div class="ic">'+GROUP_ICON+'</div><span class="gcount"></span><span class="gnote" hidden>🗒</span>'+
     '<span class="ngroup-run"></span><button class="gexp" data-act="fold" title="Expand: show the nodes of this group again (or double-click)">▸</button>'+
     '<div class="gport out"></div><div class="lbl"><b></b><small></small></div></div>';
@@ -143,7 +140,8 @@ function renderGroups(){
     const col=!!g.collapsed, ns=g.nodeIds.map(byId).filter(Boolean);
     el.classList.toggle('collapsed', col);
     el.classList.toggle('picked', col && picked.size>0 && ns.every(n=>picked.has(n.id)));
-    const fb=el.querySelector('.ngroup-head [data-act=fold]'), ft=col ? '▸' : '▾';
+    const sub=el.querySelector('.ngroup-sub'), st=`${ns.length} node${ns.length===1?'':'s'}`; if(sub.textContent!==st) sub.textContent=st;
+    const fb=el.querySelector('.ngroup-fold'), ft=col ? '▸' : '▾';
     if(fb.textContent!==ft){ fb.textContent=ft; fb.title=col ? 'Expand: show the nodes of this group again (or double-click the block)' : 'Collapse: show the group as one block, like a node'; }
     if(col){
       const nt=ns.filter(n=>String(n.note||'').trim()).length, ids=new Set(ns.map(n=>n.id));

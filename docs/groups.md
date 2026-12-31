@@ -36,7 +36,8 @@ workflow without groups is exported exactly as before.
 
 * A node is in **one group at most**. Groups are not nested.
 * The frame has no stored size or position: the builder draws it around its nodes (with room for their names), so it
-  always fits them. Moving a node moves its edge of the frame.
+  always fits them. The group's name and its node count are written under the frame, like a node's name; the frame itself
+  has only the ▾ button (the rest is in the group panel). Moving a node moves its edge of the frame.
 * On import, anything unknown or invalid is ignored: a `Groups` that is not an array, entries that are not objects,
   `NodeIds` that name no node, a node listed again (it stays in the first group that lists it), a `Color` that is not
   `#rrggbb`. A group left with no node is dropped. An empty `Name` becomes `Group N`; a repeated `GroupId` gets `-2`.
@@ -52,10 +53,10 @@ workflow without groups is exported exactly as before.
 | Move a group | Drag the frame (its title or any empty part inside it). Every node in it moves, and so do the bends of the edges between them. |
 | Move one node | Drag the node as before. The frame grows or shrinks around it. |
 | Move several nodes | Drag one of the picked nodes: all picked nodes move together. |
-| Rename | Double-click the name, or ✎ in the title of the frame, or Name in the group panel (click the frame). |
-| Colour | The dot in the title cycles through gray, red, blue, green, orange and purple; the group panel has the six colours as swatches. |
-| Collapse / expand | **▾** in the title of the frame collapses the group into one block; **▸** on the block, or a double-click on the block, opens it again. See "Collapse" below. |
-| Remove the frame | **Ungroup** in the title, the **Ungroup** button (bottom right, while a frame is selected), `Ctrl`/`Cmd`+`Shift`+`G`, or `Delete` with the frame selected. Only the frame goes; the nodes stay where they are. |
+| Rename | Double-click the name under the frame, or Name in the group panel (click the frame). |
+| Colour | Color in the group panel (gray, red, blue, green, orange, purple). |
+| Collapse / expand | **▾** at the top right of the frame (on hover or when selected) collapses the group into one block; **▸** on the block, or a double-click on the block, opens it again. See "Collapse" below. |
+| Remove the frame | **Ungroup** in the group panel, the **Ungroup** button (bottom right, while a frame is selected), `Ctrl`/`Cmd`+`Shift`+`G`, or `Delete` with the frame selected. Only the frame goes; the nodes stay where they are. |
 | Take a node out | Select it and press `Ctrl`/`Cmd`+`Shift`+`G`. Grouping nodes that are already in a group moves them to the new group. |
 | Delete several nodes | Pick them, then `Delete` (one undo step). `Start` is kept. |
 
@@ -75,7 +76,7 @@ collapsed group stays collapsed after Save, reload, Import / Export and in a sha
 
 | What | How it works |
 |---|---|
-| Collapse | **▾** in the title of the frame (shows on hover or when the frame is selected). |
+| Collapse | **▾** at the top right of the frame (shows on hover or when the frame is selected), or View: Collapsed in the group panel. |
 | Expand | **▸** on the block, or double-click the block, or **View: Expanded** in the group panel. |
 | Group panel | A click (no drag) on the block, or on the frame of an open group, opens the panel on the right, like a node's: **General** (Name, Color, View Expanded / Collapsed, GroupId), **Nodes (N)** (each node with its icon, name and nodeId, 🗒 when it has a note, its run mark; click = open that node (a collapsed group expands), Take out), **Actions** (Arrange group while open, Fit view) and **Ungroup**. |
 | The block | Drawn like a node: 64 × 64 px with a group icon in the group's colour, the name under it (with "Group · N nodes" below), a badge with the number of nodes at the bottom right, a 🗒 mark at the top left when one of its nodes has a note, and a dot on the left / right where edges come in / go out. It sits at the top left corner of the group's nodes (the smallest x and y among them), so it stays where the group was. While a run is shown, a line above it counts how its nodes ran (✓ finished, ✕ failed, ● running, ■ did not finish, ↷ skipped) and its border turns red when one failed, green when they finished. Hover = the names of its nodes; ▸ at its top right (on hover) expands it. |
