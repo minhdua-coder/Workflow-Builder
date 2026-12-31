@@ -43,6 +43,7 @@ Output of this node (= context of the next node): `{ "customerId": …, "policyN
 
 ## Rules
 * `globalOutputs` is not allowed when the node is inside a Loop body.
+* Since 31 Dec 2026 every node type except Start, End and Conditional Split can have `globalOutputs` in the same shape; see [global-outputs.md](global-outputs.md).
 * `globalOutputs[].name` must not be `executionId`, a field of `Start.inputSchema`, or start with `input`; unique within the node.
 * A `sourcePath` that does not exist is an error, never a silent `null`/empty value (`GLOBAL_EXPORT_SOURCE_MISSING` for `globalOutputs`; the node fails for `mappings`).
 * One incoming and one outgoing edge, like HTTP / Tool (no special handles).

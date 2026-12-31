@@ -631,8 +631,7 @@ function buildPanel(n){
       pbody.append(
         sec('executionPolicy',h('div',{class:'grid2'},
           lbl('maxRetries',tin(m.executionPolicy,'maxRetries',{number:true,min:0})),
-          lbl('retryDelayMs',tin(m.executionPolicy,'retryDelayMs',{number:true,min:0})))),
-        globalOutputsSec(m,false));
+          lbl('retryDelayMs',tin(m.executionPolicy,'retryDelayMs',{number:true,min:0})))));
       break;
 
     case 'agent':
@@ -700,7 +699,7 @@ function buildPanel(n){
           lbl('limit (optional)',tin(m,'limit',{ph:'empty = keep all'}),'Keep at most the first N items that match, in list order. Whole number of 1 or more; empty = no limit, and the key is left out of the JSON.'),
           lbl('outputVariable',tin(m,'outputVariable',{ph:'filteredItems'}),'Field of this node\'s output that holds the filtered list — the next node reads it as context.<name>'),
           h('small',{class:'note'},'The output also has firstItem: the first matching item, or null when nothing matches. The next node reads context.firstItem, no [0] needed. When it is null, a path inside it such as context.firstItem.id does not exist, and a node that reads a missing path fails. To branch on it, put a Switch on context.firstItem with an "is null" case.'),
-          h('small',{class:'note'},'The result goes to context for the next node only. Filter has no globalOutputs of its own — keep the list for later nodes by exporting it from a Set Variable node that follows (globalOutputs).'),
+          h('small',{class:'note'},'The result goes to context for the next node only. To keep the list for every later node, write it to global with globalOutputs below (path filteredItems), or read it later as nodes.<nodeId>.filteredItems.'),
           h('small',{class:'note'},'No JSON sample exists for this node — the structure is a guess; adjust it if your backend differs.')]));
       break; }
 
@@ -817,8 +816,7 @@ function buildPanel(n){
         mappingsEditor(m.mappings),
         h('small',{class:'note'},'Each mapping sets one field (targetField) of a NEW output object, from a path (sourcePath, e.g. context.customer.id or global.policyNumber) or a constant (literal). Constants: true / false / numbers are typed, {…} / […] are parsed as JSON, wrap in double quotes to keep text ("123").'),
         h('small',{class:'note'},'The result is this node\'s output → the context of the NEXT node only. Set Variable does not write to global: to keep a value for later nodes, add it under globalOutputs below.'),
-        h('small',{class:'note'},'Structure follows the backend description (mappings: targetField + sourcePath | literal); the exact key name for constants (literal) is unconfirmed.')]),
-        globalOutputsSec(m,true));
+        h('small',{class:'note'},'Structure follows the backend description (mappings: targetField + sourcePath | literal); the exact key name for constants (literal) is unconfirmed.')]));
       break;
 
     case 'ifelse': {
@@ -849,6 +847,8 @@ function buildPanel(n){
       pbody.append(h('p',{class:'note',style:'margin:12px 0'},'Finish node — it has no config of its own (metadata: {}).'));
       break;
   }
+  if(GLOBAL_OUT_TYPES.includes(n.type)){ if(!Array.isArray(m.globalOutputs)) m.globalOutputs=[];
+    pbody.append(globalOutputsSec(n, n.type==='setvar' || m.globalOutputs.length>0)); }      // any node can write globals under an alias (docs/global-outputs.md)
   pbody.append(aiSec(n));      // AI edit: change this node with a prompt (js/ai-edit.js, docs/ai-edit.md)
   const jsonEd=h('textarea',{id:'jsonEdit',spellcheck:'false',...acAttr(n.type==='http'?'tpl':null)}), jsonErr=h('div',{id:'jsonErr',class:'note'});
   pbody.append(sec('Node JSON',[

@@ -181,6 +181,9 @@ const PALETTE_GROUPS = [
 ];
 const PALETTE = PALETTE_GROUPS.flatMap(g=>g.types);
 const PAL_KEY = 'workflow-builder-palette-v1';   // which palette groups are folded
+/** Node types that may carry metadata.globalOutputs [{name, sourcePath}]: every node except Start (its input already is global), End (nothing runs after it)
+ *  and Conditional Split (each branch gets another output, so "this node's output" has no single value). Not allowed inside a Loop body (docs/global-outputs.md). */
+const GLOBAL_OUT_TYPES=['http','agent','setvar','tool','loop','ifelse','switch','fork','merge','filter','file','aggregate','join'];
 // nodeType trong JSON (nodeCode = "workflow." + nodeType)
 const NODE_TYPE = {start:'start', end:'end', http:'http', agent:'agent', setvar:'set_variable', loop:'loop', ifelse:'if/else', switch:'switch', split:'conditional_split', fork:'fork', merge:'merge', filter:'filter', aggregate:'aggregate', join:'join', file:'file', tool:'mcp_tool'};
 for(const k in TYPES) TYPES[k].nt = NODE_TYPE[k];

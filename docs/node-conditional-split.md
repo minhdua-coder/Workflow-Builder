@@ -176,7 +176,7 @@ None of these is settled. The proposals are the builder side's suggestions.
 |---|---|---|
 | branches **come together again** in one node | settled for the [Merge node](node-merge.md): it waits for every branch that runs and keeps their results apart by name. Open for any other node | use a Merge, or let every branch end in its own End node; HTTP, Tool and Set Variable are described with one incoming edge today |
 | one branch fails | stop the whole run or finish the other branches | stop the run, as for any other failed node |
-| two branches export the same `globalOutputs` name | which value wins | reject it, or the branch that runs last ([order of the branches](#order-of-the-branches-settled-25-dec-2026)); Validate does not check this |
+| two branches export the same `globalOutputs` name | which value wins | reject it, or the branch that runs last ([order of the branches](#order-of-the-branches-settled-25-dec-2026)); Validate warns since 31 Dec 2026 ([global-outputs.md](global-outputs.md)). The Split node itself has no `globalOutputs` |
 | the node is inside a **Loop body** | when an iteration is complete, and what goes into `results[]` | wait for all branches of the iteration; the shape of the result is not proposed |
 | `collectionPath` does not exist, is `null` or is not a list | fail or treat as an empty list | fail, as proposed for Filter |
 | a condition reads a field that the item does not have | fail, or the condition is not met | the same as in Filter; do not fail the run because of one item |

@@ -99,7 +99,7 @@ Inside a Loop body, `continueOnIterationError` decides as usual: when it is true
 ## Open points for the backend
 | Case | To decide | Proposal |
 |---|---|---|
-| two branches write the same `globalOutputs` name | which value wins | `sequential`: the later branch. `parallel`: not defined, Validate should warn; until then, do not do it |
+| two branches write the same `globalOutputs` name | which value wins | `sequential`: the later branch. `parallel`: not defined; Validate warns since 31 Dec 2026 ([global-outputs.md](global-outputs.md)) |
 | a branch reaches an **End** while others still run | stop the run, or let the others finish | let the others finish; the run ends when every branch has finished |
 | an option to **go on** when one branch fails (Merge gets `null` for it) | add `onBranchError: "stop" \| "continue"` later | not now; stop the run |
 | a limit on how many branches run at the same time in `parallel` | add `maxParallel` later | not now |

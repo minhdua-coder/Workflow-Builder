@@ -3,7 +3,7 @@
  *   tpl  — text with placeholders (HTTP url, header values, body): suggests inside {{ … }} and inserts {{scope:name}}
  *   path — the field itself is one variable: suggests right away and inserts scope.name ({{ … }} works in it too)
  *   Both also suggest nodes.<nodeId>. (every node that runs before this one) and then the fields of that node's output (js/node-refs.js)
- *   own  — a path in this node's own output (globalOutputs.sourcePath) · item — the current item by its alias, or a field of it (conditions of Filter / Conditional Split, Aggregate valuePath, Join keys: data-side = left / right)
+ *   own  — a path in this node's own output, any node type (globalOutputs.sourcePath) · item — the current item by its alias, or a field of it (conditions of Filter / Conditional Split, Aggregate valuePath, Join keys: data-side = left / right)
  * {{$ (environment variables, js/environments.js) is suggested in every text field of the panel, also the ones without data-ac:
  * {{$key}} is filled in on export wherever it is written (docs/environments.md). */
 const acPop=h('div',{id:'acPop',role:'listbox'}); acPop.hidden=true; document.body.append(acPop);
@@ -85,7 +85,10 @@ function acAt(el,force){
   const lead=/^\s*(?:\$\.)?/.exec(val)[0], typed=val.slice(lead.length, Math.max(caret,lead.length));
   if(/[{}]/.test(val)) return null;
   let vars;
-  if(mode==='own') vars=n.type==='setvar' ? n.meta.mappings.filter(r=>r.targetField.trim()).map(r=>({scope:'',path:r.targetField.trim(),type:'',from:'mapping of this node'})) : [];
+  if(mode==='own'){      // globalOutputs.sourcePath: a field of this node's own output (docs/global-outputs.md)
+    const flat=(fs,pre)=>fs.filter(f=>/^[A-Za-z_$]/.test(f.name)).flatMap(f=>[{scope:'',path:pre+f.name,type:f.type,from:'output of this node'}, ...(f.type==='array' ? [] : flat(f.children||[],pre+f.name+'.'))]);
+    vars=flat(ownOutput(n).fields||[],'');
+  }
   else if(mode==='item') vars=acItemFields(n,el.dataset.side);      // Join: data-side picks the left or right list
   else vars=acVars(n);
   if(mode==='path' && n.type==='tool') vars.push({scope:'context',path:'',whole:true,type:'',from:'the whole output of the previous node'});

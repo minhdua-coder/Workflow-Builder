@@ -8,7 +8,6 @@
  *            Merge joins branches: context.<alias> = the output of that branch, null when it did not run.
  *  nodes   — the output of any node that runs before the current one, by nodeId: nodes.<nodeId>.<field> (js/node-refs.js, docs/node-references.md).
  *  JSONPath is only path syntax. Loop passes the current item / index through context; the itemAlias of Filter / Conditional Split is no separate scope (it exists only in their conditions: item.status). */
-const GLOBAL_OUT_TYPES=['http','setvar'];     // nodes known to accept globalOutputs (HTTP, Set Variable)
 const RESERVED_GLOBAL=['executionId'];
 const MATCHED_CASE='matchedCase';             // the one key a Switch adds to the context it passes on
 const lc=x=>String(x??'').trim().toLowerCase();
@@ -33,7 +32,85 @@ function ancestorsOf(n){
 function globalNamesAt(n){
   const out=new Map(RESERVED_GLOBAL.map(k=>[k,'execution']));
   startFieldNames().forEach(k=>out.set(k,'Start input'));
-  for(const a of ancestorsOf(n)) for(const o of (a.meta.globalOutputs||[])) if(o.name.trim() && !out.has(o.name.trim())) out.set(o.name.trim(),`globalOutputs of "${a.name}"`);
+  for(const w of globalWritersAt(n).values()) if(![...out.keys()].some(k=>lc(k)===lc(w.name))) out.set(w.name,writersNote(w));
+  return out;
+}
+/* ---- globalOutputs on every node (docs/global-outputs.md) ---- */
+const GLOBAL_ALIAS_RE=/^[A-Za-z_][A-Za-z0-9_]*$/;      // global.<alias>: letters without accents, digits, _ ; no dot, no dash, not starting with a digit
+/** an edge that does not always run when its node runs: a Switch / If/Else / Conditional Split picks its outputs, a Loop may run its body zero times */
+const choiceEdge=e=>{ const s=byId(e.from); return !!s && (s.type==='switch' || isIf(s) || s.type==='split' || (s.type==='loop' && inBody(s,byId(e.to)||{id:''}))); };
+/** true when every run that reaches n has run at least one of the nodes ws before (nodes before n). A Fork runs all of its branches, so a node on a
+ *  Fork branch counts as run; a Switch / If/Else whose every output is connected and leads to one of ws counts too. */
+function runsBefore(ws,n){
+  ws=[].concat(ws);
+  const use=liveFor(n), es=state.edges.filter(use), st=state.nodes.find(x=>x.type==='start');
+  if(!st) return false;
+  const F=new Set(ws.map(a=>a.id));      // nodes that make one of ws run for sure
+  const ports=x=>x.type==='switch' ? [...x.meta.cases.map((c,i)=>String(i)),'default'] : isIf(x) ? ['0','default'] : null;
+  for(let grew=true; grew;){
+    grew=false;
+    for(const x of state.nodes){
+      if(F.has(x.id)) continue;
+      const out=es.filter(e=>e.from===x.id), ps=ports(x);
+      const forced=out.some(e=>!choiceEdge(e) && F.has(e.to))
+        || (ps && out.length && ps.every(p=>out.some(e=>String(e.port)===p)) && out.every(e=>F.has(e.to)));      // one output always runs, and each one leads into F
+      if(forced){ F.add(x.id); grew=true; }
+    }
+  }
+  if(F.has(st.id)) return true;
+  const seen=new Set([st.id]), w=[st.id];      // can a run reach n without entering F?
+  while(w.length){ const c=w.shift(); for(const e of es) if(e.from===c && !seen.has(e.to)){ if(e.to===n.id) return false; if(F.has(e.to)) continue; seen.add(e.to); w.push(e.to); } }
+  return true;
+}
+/** the global aliases written before n: Map lc(alias) → {name, writers:[{node, sourcePath, sure}]}, nearest writer first. sure = that node has always run when n runs */
+function globalWritersAt(n){
+  const out=new Map();
+  for(const a of ancestorsOf(n)) for(const o of (a.meta.globalOutputs||[])){
+    const nm=String(o.name??'').trim(); if(!nm) continue;
+    if(!out.has(lc(nm))) out.set(lc(nm),{name:nm, writers:[]});
+    out.get(lc(nm)).writers.push({node:a, sourcePath:String(o.sourcePath??'').trim()});
+  }
+  for(const w of out.values()) w.sure=runsBefore(w.writers.map(x=>x.node),n);      // set for sure: every run that reaches n has run one of the writers
+  return out;
+}
+/** where a global alias comes from, for the autocomplete and the Data scopes panel */
+function writersNote(w){
+  const ws=w.writers, sure=w.sure;
+  return `globalOutputs of ${ws.map(x=>`"${x.node.name}" ← ${x.sourcePath||'?'}`).join(', ')}`
+    +(sure ? '' : ` · maybe not set: a run can reach this node without passing ${ws.length>1 ? 'any of them' : 'it'}`);
+}
+/** the output of node a as the nodes after it see it (any branch): {fields, note} */
+function ownOutput(a){ try{ return outputOf(a,{id:'\0'}); }catch(e){ return {fields:[], note:'fields are not known'}; } }
+/** the field at a dot path of a node's own output, or null when it is not known */
+function ownField(a,path){
+  let fs=ownOutput(a).fields||[], f=null;
+  for(const part of String(path??'').trim().replace(/^\$\.?/,'').split('.').filter(Boolean)){
+    f=fs.find(x=>x.name===part.replace(/\[\d+\]$/,'')); if(!f) return null;
+    fs=/\[\d+\]$/.test(part) ? (f.children||[]) : f.children||[];
+  }
+  return f;
+}
+/** two writers of one alias that can run in the same run with no order between them (neither is before the other, and no Switch / If/Else
+ *  sends them down different outputs) */
+function writeRace(a,b){
+  const anc=x=>new Set(ancestorsOf(x).map(y=>y.id)), aa=anc(a), ab=anc(b);
+  if(aa.has(b.id) || ab.has(a.id)) return false;
+  const reach=(from,to)=>{ const seen=new Set([from]), q=[from]; while(q.length){ const c=q.shift(); if(c===to) return true; for(const e of state.edges) if(e.from===c && !seen.has(e.to)){ seen.add(e.to); q.push(e.to); } } return false; };
+  for(const x of state.nodes) if((x.type==='switch' || isIf(x)) && aa.has(x.id) && ab.has(x.id)){
+    const ports=t=>new Set(state.edges.filter(e=>e.from===x.id && reach(e.to,t.id)).map(e=>String(e.port)));
+    const pa=ports(a), pb=ports(b);
+    if(pa.size && pb.size && ![...pa].some(p=>pb.has(p))) return false;      // only one of the two outputs runs
+  }
+  return true;
+}
+/** problems of the globalOutputs of the whole workflow: aliases written twice in a race (docs/global-outputs.md) */
+function globalRaceIssues(){
+  const out=[], ws=state.nodes.filter(n=>!nodeOff(n) && GLOBAL_OUT_TYPES.includes(n.type)).flatMap(n=>(n.meta.globalOutputs||[]).filter(o=>String(o.name??'').trim()).map(o=>({n, name:o.name.trim()})));
+  for(let i=0;i<ws.length;i++) for(let j=i+1;j<ws.length;j++){
+    const a=ws[i], b=ws[j];
+    if(a.n===b.n || lc(a.name)!==lc(b.name) || !writeRace(a.n,b.n)) continue;
+    out.push({n:a.n, msg:`global.${a.name} is also written by "${b.n.name}", and the two can both run in one run with no order between them (parallel or separate branches) — which value is kept is not defined; give one of them another alias`});
+  }
   return out;
 }
 /** output keys of the single node right before n: {from, keys, closed} (closed = a key outside the list cannot exist) or null when unknown */
@@ -113,11 +190,15 @@ function scopeIssues(){
   const out=[], reserved=new Set([...RESERVED_GLOBAL,...startFieldNames()].map(lc));
   for(const n of state.nodes){
     if(n.type==='start'||n.type==='end') continue;
-    const gl=globalNamesAt(n), glc=new Set([...gl.keys()].map(lc)), cx=contextAt(n), seen=new Set();
+    const wr=globalWritersAt(n), gl=globalNamesAt(n), glc=new Set([...gl.keys()].map(lc)), cx=contextAt(n), seen=new Set();
     for(const r of refTexts(n).flatMap(refsIn)){
       const key=r.scope+'.'+lc(r.name); if(seen.has(key)) continue; seen.add(key);
       if(r.scope==='global' && !glc.has(lc(r.name)))
         out.push({n,msg:`reads global.${r.name}, but it is not defined by the Start input, executionId or the globalOutputs of an earlier node`});
+      else if(r.scope==='global' && !startFieldNames().concat(RESERVED_GLOBAL).some(k=>lc(k)===lc(r.name))){
+        const w=wr.get(lc(r.name));
+        if(w && !w.sure) out.push({n,msg:`reads global.${r.name}, which may not be set when this node runs: it is written only by ${w.writers.map(x=>`"${x.node.name}"`).join(', ')}, and a run can reach this node without passing ${w.writers.length>1?'any of them':'it'} (the path is then missing and the node fails)`});
+      }
       const gm=r.scope==='context' && goneInput(mergeBefore(n),r.name);
       if(gm){ out.push({n,msg:goneMsg(`context.${r.name}`,gm)}); continue; }
       if(r.scope==='context' && cx && cx.closed && !cx.keys.some(k=>lc(k)===lc(r.name)))
@@ -126,17 +207,24 @@ function scopeIssues(){
     nodeRefIssues(n).forEach(msg=>out.push({n,msg}));
     if(n.type==='switch') for(const q of prevOf(n)) if(outputOf(q,n).fields.some(f=>isMatchedCase(f.name) && !f.bySwitch))
       out.push({n,msg:`adds ${MATCHED_CASE} to the context, which replaces the field "${MATCHED_CASE}" in the output of "${q.name}" — rename that field to keep it`});
-    const go=(n.meta.globalOutputs||[]).filter(o=>o.name.trim());
-    if(go.length && loopOf(n)) out.push({n,msg:'globalOutputs is not supported inside a Loop body'});
+    const go=(n.meta.globalOutputs||[]).filter(o=>String(o.name??'').trim());
+    if(go.length && !GLOBAL_OUT_TYPES.includes(n.type)) out.push({n,msg:`a ${TYPES[n.type].label} node cannot write globalOutputs — they are left out of the export`});
+    if(go.length && loopOf(n)) out.push({n,msg:'globalOutputs is not supported inside a Loop body — write the value after the loop (the Loop node itself can write from its results)'});
     const names=new Set();
     for(const o of go){
       const nm=o.name.trim();
-      if(reserved.has(lc(nm))) out.push({n,msg:`globalOutputs name "${nm}" is reserved (executionId or a field of the Start input)`});
-      else if(/^input(\.|$)/i.test(nm)) out.push({n,msg:`globalOutputs name "${nm}" uses the reserved prefix "input"`});
-      if(names.has(lc(nm))) out.push({n,msg:`globalOutputs name "${nm}" is listed twice`}); names.add(lc(nm));
-      if(!o.sourcePath.trim()) out.push({n,msg:`globalOutputs "${nm}" has no sourcePath`});
+      if(!GLOBAL_ALIAS_RE.test(nm)) out.push({n,msg:`globalOutputs alias "${nm}" is not a valid name (letters without accents, digits, _ ; must not start with a digit; no dot, dash or space)`});
+      else if(reserved.has(lc(nm))) out.push({n,msg:`globalOutputs alias "${nm}" is reserved (executionId or a field of the Start input)`});
+      else if(/^input/i.test(nm)) out.push({n,msg:`globalOutputs alias "${nm}" uses the reserved prefix "input"`});
+      if(names.has(lc(nm))) out.push({n,msg:`globalOutputs alias "${nm}" is listed twice`}); names.add(lc(nm));
+      if(!String(o.sourcePath??'').trim()) out.push({n,msg:`globalOutputs "${nm}" has no sourcePath (the path in this node's output)`});
+      else { const sp=o.sourcePath.trim().replace(/^\$\.?/,''), ok=outKeys(n,{id:'\0'}), first=sp.split(/[.[]/)[0];
+        if(/^(global|input|context|nodes)\./i.test(sp)) out.push({n,msg:`globalOutputs "${nm}": sourcePath "${o.sourcePath.trim()}" must be a path in THIS node's output, without a scope (e.g. ${ok.keys[0]||'data.caseId'}); to keep a value of another node, write it from that node`});
+        else if(first && ok.closed && !ok.keys.some(k=>lc(k)===lc(first))) out.push({n,msg:`globalOutputs "${nm}": sourcePath "${sp}" is not in the output of this node (${ok.keys.join(', ')||'no fields'})`});
+      }
     }
   }
+  out.push(...globalRaceIssues());
   return out;
 }
 /** all problems that Validate reports (Join lists / aliases / keys / outputVariable + Aggregate collectionPath / valuePath / outputVariable + File operation / filePath / skip / take + Set Variable rows + Filter limit / outputVariable + Conditional Split cases + Merge branches + Agent promptPaths, filePaths and outputSchema + references + globalOutputs) */
@@ -273,10 +361,10 @@ function scopeInfo(n,seen=[]){
     st.meta.inputSchema.fields.filter(f=>f.name.trim()).forEach(f=>globals.set(f.name.trim(),{type:f.type, from:'Start input'}));
     st.meta.inputDefaults.filter(r=>r.key.trim() && !globals.has(r.key.trim())).forEach(r=>globals.set(r.key.trim(),{type:'default', from:'Start inputDefaults'}));
   }
-  for(const a of ancestorsOf(n)) for(const o of (a.meta.globalOutputs||[])){
-    const nm=o.name.trim(); if(!nm || globals.has(nm)) continue;
-    const src=a.type==='setvar' ? a.meta.mappings.find(r=>r.targetField.trim()===o.sourcePath.trim()) : null;
-    globals.set(nm,{type: src ? (src.source==='literal'?litType(src.literal):'—') : '—', from:`globalOutputs of "${a.name}" ← ${o.sourcePath||'?'}`});
+  for(const w of globalWritersAt(n).values()){      // every alias an earlier node writes with globalOutputs, with its writers (docs/global-outputs.md)
+    if([...globals.keys()].some(k=>lc(k)===lc(w.name))) continue;
+    const fs=w.writers.map(x=>ownField(x.node,x.sourcePath)), f=fs.every(Boolean) ? fs[0] : null;
+    globals.set(w.name,{type: f ? [...new Set(fs.map(x=>x.type))].join(' | ') : '—', children: f && f.type!=='array' ? f.children||[] : [], maybe:!w.sure, from:writersNote(w)});
   }
   const preds=prevOf(n);
   return {globals:[...globals].map(([name,v])=>({name,...v})), ctx:preds.map(q=>({from:q, ...outputOf(q,n,seen)}))};
@@ -291,7 +379,7 @@ function varsAt(n,seen=[]){
   const info=scopeInfo(n,seen), st=state.nodes.find(x=>x.type==='start'), startTree=st ? fieldTree(st.meta.inputSchema.fields) : [];
   const flat=(fs,scope,from,pre='')=>fs.filter(f=>/^[A-Za-z_$]/.test(f.name)).flatMap(f=>[{scope,path:pre+f.name,type:f.type,item:f.item||'',from,children:f.children},
     ...(f.type==='array' ? [] : flat(f.children||[],scope,from,pre+f.name+'.'))]);
-  const out=info.globals.flatMap(g=>flat([{...g,...(g.from==='Start input' ? startTree.find(f=>f.name===g.name) : {children:[]})}],'global',g.from));
+  const out=info.globals.flatMap(g=>flat([{...g,...(g.from==='Start input' ? startTree.find(f=>f.name===g.name) : {children:g.children||[]})}],'global',g.from));
   const prev=info.ctx.filter(c=>!inBody(n,c.from));      // the edge that closes a loop is not a source of the Loop node's own input
   prev.forEach(c=>out.push(...flat(c.fields,'context',`output of "${c.from.name}"`)));
   const unknown=prev.map(unknownIn).find(Boolean);
@@ -365,9 +453,12 @@ function fillScopes(d,n){
         : [h('small',{class:'note'},'No node leads here yet, so the context is empty.')]),
     nodeScopeRows(n));
 }
-/** globalOutputs editor: copies values of this node's output (context) into global for the nodes after it */
-function globalOutputsSec(m,open){
-  return sec('globalOutputs',[
-    listEditor(m.globalOutputs,[{key:'name',ph:'caseId'},{key:'sourcePath',ph:'data.caseId',ac:'own'}],()=>({name:'',sourcePath:''}),'Add output'),
-    h('small',{class:'note'},'Saves values from THIS node\'s output into global, so later nodes can read global.name. Not supported inside a Loop body; the name must not be executionId, a field of the Start input, or start with "input".')],open);
+/** globalOutputs editor: copies values of this node's output into global, under an alias, for every node after it (docs/global-outputs.md) */
+function globalOutputsSec(n,open){
+  const m=n.meta, inLoop=loopOf(n);
+  return sec(`globalOutputs — write to global${m.globalOutputs.length ? ` (${m.globalOutputs.length})` : ''}`,[
+    h('div',{class:'grid2',style:'font-size:11px;color:var(--muted,#666);margin-bottom:2px'},h('span',{},'alias → global.<alias>'),h('span',{},'path in this node\'s output')),
+    listEditor(m.globalOutputs,[{key:'name',ph:'caseId'},{key:'sourcePath',ph:'data.caseId',ac:'own'}],()=>({name:'',sourcePath:''}),'Add global'),
+    inLoop ? h('small',{class:'note err'},`⚠ This node is inside the body of Loop "${inLoop.name}": globalOutputs is not allowed there. Write the value after the loop.`) : null,
+    h('small',{class:'note'},'Every node that comes after this one on the canvas (a path of edges leads from here to it, also through a Merge) can read the value as global.<alias>; type global. for suggestions. A node on another branch cannot. The path is read in THIS node\'s output, without context. (e.g. data.caseId). A later write of the same alias replaces the value. Alias: letters, digits, _ ; not executionId, a Start input field or input….')],open);
 }

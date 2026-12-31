@@ -15,7 +15,6 @@ function nodeToJson(n){
       }
       md.responsePath=m.responsePath;
       md.executionPolicy={maxRetries:Number(m.executionPolicy.maxRetries)||0, retryDelayMs:Number(m.executionPolicy.retryDelayMs)||0};
-      if(m.globalOutputs.length) md.globalOutputs=m.globalOutputs.filter(o=>o.name.trim()).map(o=>({name:o.name,sourcePath:o.sourcePath}));
       break;
     case 'agent':
       md={...(m.outputSchemaOn ? {outputSchema:schemaOut(m.outputSchema,true)} : {}),      // optional: switched off → no key at all
@@ -74,8 +73,8 @@ function nodeToJson(n){
       if(m.defaultCase) md.defaultCase=m.defaultCase;
       break;
   }
-  if(n.type!=='http' && GLOBAL_OUT_TYPES.includes(n.type)){
-    const go=(m.globalOutputs||[]).filter(o=>o.name.trim()).map(o=>({name:o.name,sourcePath:o.sourcePath}));
+  if(GLOBAL_OUT_TYPES.includes(n.type)){      // any node may write globals (docs/global-outputs.md); no entries → no key at all
+    const go=globalOutsOut(m);
     if(go.length) md.globalOutputs=go;
   }
   const j={nodeId:n.id, nodeCode:'workflow.'+cfg.nt, nodeType:cfg.nt, displayName:n.name, metadata:md};
@@ -86,6 +85,10 @@ function nodeToJson(n){
   return j;
 }
 
+/** globalOutputs → JSON: [{name, sourcePath}], rows without an alias are left out. `name` is the alias the later nodes read as global.<name> */
+const globalOutsOut=m=>(m.globalOutputs||[]).filter(o=>String(o.name??'').trim()).map(o=>({name:String(o.name).trim(), sourcePath:String(o.sourcePath??'').trim()}));
+/** JSON → internal globalOutputs; `alias` is accepted as another spelling of `name`, `path` of `sourcePath` (the export always writes name / sourcePath) */
+const globalOutsIn=list=>(Array.isArray(list)?list:[]).filter(o=>o && typeof o==='object').map(o=>({name:String(o.name??o.alias??''), sourcePath:String(o.sourcePath??o.path??'')}));
 /** metadata JSON → internal meta (node = the whole node JSON, only needed for the older promptPaths position) */
 function metaFromJson(type,md,node){
   const d=defaultMeta(type); md=md||{};
@@ -99,8 +102,7 @@ function metaFromJson(type,md,node){
         queryBindings:objToKv(md.queryBindings),
         body: md.body==null ? '' : JSON.stringify(md.body,null,2),
         responsePath: md.responsePath ?? '$',
-        executionPolicy:{maxRetries:md.executionPolicy?.maxRetries??0, retryDelayMs:md.executionPolicy?.retryDelayMs??0},
-        globalOutputs:(md.globalOutputs||[]).map(o=>({name:o.name||'',sourcePath:o.sourcePath||''}))
+        executionPolicy:{maxRetries:md.executionPolicy?.maxRetries??0, retryDelayMs:md.executionPolicy?.retryDelayMs??0}
       }); break;
     case 'agent':
       Object.assign(d,{outputSchemaOn:md.outputSchema!=null, outputSchema:schemaIn(md.outputSchema,d.outputSchema), bindingMode:md.bindingMode||'reference',
@@ -145,7 +147,7 @@ function metaFromJson(type,md,node){
     case 'switch':
       Object.assign(d,{expressionPath:md.expressionPath||'', cases:(md.cases||[]).map(c=>({label:c.label||'',value:String(c.value??''),...(caseOp(c)==='equals' ? {} : {operator:caseOp(c)})})), defaultCase:md.defaultCase||''}); break;
   }
-  if(type!=='http' && GLOBAL_OUT_TYPES.includes(type)) d.globalOutputs=(md.globalOutputs||[]).map(o=>({name:o.name||'',sourcePath:o.sourcePath||''}));
+  if(GLOBAL_OUT_TYPES.includes(type)) d.globalOutputs=globalOutsIn(md.globalOutputs);
   return d;
 }
 

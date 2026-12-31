@@ -111,7 +111,7 @@ None of these is settled. The proposals are the builder side's suggestions.
 | the next node reads a **field of a branch that did not run** (`context.customer.id`) | fail, or resolve to `null` | not proposed; today's rule for missing paths says fail. The same question exists for `context.firstItem.id` |
 | **no branch ran** (empty list in the Conditional Split; that the run then ends normally is settled) | skip the Merge, or run it with only `null` values | skip it and the nodes after it |
 | one branch **fails** | stop the run, or merge the others | stop the run, the Merge does not start; in a Loop body `continueOnIterationError` decides as usual |
-| two branches export the same `globalOutputs` name | which value wins | the same question as in [node-conditional-split.md](node-conditional-split.md#open-points-for-the-backend); a Merge does not solve it |
+| two branches export the same `globalOutputs` name | which value wins | the same question as in [node-conditional-split.md](node-conditional-split.md#open-points-for-the-backend); a Merge does not solve it; Validate warns when both can run ([global-outputs.md](global-outputs.md)). The Merge itself can write `globalOutputs` from `<alias>.<field>` |
 | one ordinary node with several outgoing edges (no Switch or Conditional Split) | whether both paths run | the builder allows such edges; not confirmed for the backend |
 | other nodes with several incoming edges | what their `context` is when several branches run | not described; use a Merge wherever more than one incoming branch can run |
 

@@ -23,7 +23,7 @@ nodes.<nodeId>.*       : output of any node that ran before, by nodeId; kept for
 
 * `input.*` is only an old alias of `global.*` (it is not read-only and not a separate scope).
 * `$.data…` is JSONPath syntax, not a scope. `$.global.x` is valid.
-* **Set Variable** is a mapping node: `mappings[]` `{ targetField, sourcePath | literal }` build a **new output** that becomes the context of the next node. It does not write to global. To keep a value, use `globalOutputs` (allowed on Set Variable and HTTP).
+* **Set Variable** is a mapping node: `mappings[]` `{ targetField, sourcePath | literal }` build a **new output** that becomes the context of the next node. It does not write to global. To keep a value, use `globalOutputs`.
 * **Loop** has no scope of its own. The first node of the body gets `context = { itemAlias, indexAlias, accumulator? }` (defaults `currentItem`, `currentIndex`); `global` is untouched. Output: `results[]`, plus `accumulator` for Reduce / DoUntil. Loops cannot be nested.
 * **Filter** uses its `itemAlias` (default `item`) only in its own conditions: `item.status`; see [Condition paths](#condition-paths-and-itemalias-filter-and-conditional-split). Its output is the filtered list plus `firstItem`; see [Filter output](#filter-output-limit-and-firstitem).
 * **Switch** passes its context on and adds `matchedCase`; see [Switch output](#switch-output-matchedcase).
@@ -35,8 +35,10 @@ nodes.<nodeId>.*       : output of any node that ran before, by nodeId; kept for
 * **Output of any earlier node** by its `nodeId`: `nodes.<nodeId>.<field>` in paths, `{{nodes:<nodeId>.<field>}}` in placeholders. Defined 22 Dec 2026, the backend still has to implement it; see [node-references.md](node-references.md). `globalOutputs` keeps working.
 
 ## Rules and errors
+* **Every node except Start, End and Conditional Split** can have `globalOutputs` `[{ name, sourcePath }]`: `name` is the alias read as `global.<name>`, `sourcePath` a path in that node's own output. Since 31 Dec 2026, before only Set Variable and HTTP; see [global-outputs.md](global-outputs.md).
 * `globalOutputs` is not allowed in a Loop body.
-* `globalOutputs[].name` must not be `executionId` or a field of `Start.inputSchema` (reserved names such as `item`, `index`, `$`, `_` are not checked yet).
+* `globalOutputs[].name` must not be `executionId`, a field of `Start.inputSchema` or start with `input`; letters, digits and `_` only (reserved names such as `item`, `index` are not checked yet).
+* Two writers of one name with no order between them (parallel branches): which value is kept is not defined; Validate warns ([global-outputs.md](global-outputs.md)).
 * A missing path in `globalOutputs` fails the node with `GLOBAL_EXPORT_SOURCE_MISSING`; a missing path in an Agent's `metadata.promptPaths` fails with `NODE_EXECUTION_FAILED`. Unset values are never silently `null` / empty.
 
 ## Switch output (`matchedCase`)

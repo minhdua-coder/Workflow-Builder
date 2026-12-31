@@ -274,7 +274,13 @@ function joinIssues(n){
 }
 function uniqueId(base){ let id=base,i=1; while(byId(id)) id=`${base}-${++i}`; return id; }
 
+/** default meta of a new node; every type in GLOBAL_OUT_TYPES gets an empty globalOutputs list */
 function defaultMeta(type){
+  const d=defaultMetaOf(type);
+  if(GLOBAL_OUT_TYPES.includes(type) && !Array.isArray(d.globalOutputs)) d.globalOutputs=[];
+  return d;
+}
+function defaultMetaOf(type){
   switch(type){
     case 'start' : return {inputSchema:newSchema('workflow.input'), inputDefaults:[]};
     case 'http'  : return {url:'', method:'GET', headers:[], queryBindings:[], body:'', responsePath:'$',
@@ -299,6 +305,7 @@ function normalizeNode(n){
   n.name = n.name || TYPES[n.type].label;
   const oldPaths = (n.type==='filter' || n.type==='split') && n.meta && !n.meta.aliasPaths;      // aliasPaths is internal, never exported
   n.meta = Object.assign(defaultMeta(n.type), n.meta||{});
+  if(GLOBAL_OUT_TYPES.includes(n.type) && !Array.isArray(n.meta.globalOutputs)) n.meta.globalOutputs=[];      // saved before every node could write globals
   if(oldPaths) aliasPathsIn(n.meta);
   delete n.meta.defaultOff; if(Array.isArray(n.meta.cases)) n.meta.cases.forEach(c=>{ if(c) delete c.off; });      // "Disable branch" is gone (js/branches.js offFlagsToBlocks)
   if(n.type==='agent'){ n.meta.promptPaths=promptPathsIn(n.meta,n); delete n.promptPaths;   // saved before promptPaths moved into metadata
