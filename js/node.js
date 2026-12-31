@@ -131,11 +131,11 @@ function pasteNodes(){ if(nodeClip) placeClip(nodeClip, 40*++clipPastes); }
 function duplicateMany(ids){ const c=clipOf(ids); if(!c.nodes.length) return toast('There is only one Start — it cannot be duplicated','err'); placeClip(c,40); }
 /** Add copies of clip's nodes (moved by d px) and of the edges between them. The copies get new nodeIds; references between them
  *  (nodes.<nodeId>), Loop bodies and Merge branches follow the new ids. The copies end up picked. One undo step. */
-function placeClip(clip,d){
-  const map=new Map(), made=[];
+function placeClip(clip,d,opts={}){      // d: px, or {x,y}; opts.keep: no selection / save / message (the caller does them: duplicateGroup)
+  const map=new Map(), made=[], dx=typeof d==='object' ? d.x : d, dy=typeof d==='object' ? d.y : d;
   for(const o of clip.nodes){
     if(!TYPES[o.type]) continue;
-    const c=addNode(o.type, o.x+d, o.y+d);
+    const c=addNode(o.type, o.x+dx, o.y+dy);
     c.name=o.name+' (copy)'; c.meta=JSON.parse(JSON.stringify(o.meta)); if(o.sides) c.sides={...o.sides}; if(o.size){ c.size={...o.size}; applySize(c); } if(noteOf(o)) setNote(c,o.note);
     els.get(c.id).querySelector('b').textContent=c.name;
     map.set(o.id,c.id); made.push(c);
@@ -159,6 +159,8 @@ function placeClip(clip,d){
   }
   state.edges.push(...edges);
   for(const c of made){ if(hasInputs(c)) ensureInputs(c); if(hasCases(c)){ ensureCases(c); trimCases(c); } }
+  made.idMap=map;      // old nodeId → new nodeId
+  if(opts.keep) return made;
   picked.clear(); made.forEach(c=>picked.add(c.id));
   select(null,'hide'); save();
   toast(`Pasted ${made.length} node${made.length>1?'s':''}${edges.length?` and ${edges.length} edge${edges.length>1?'s':''}`:''}${clip.hadStart?' (Start is not copied)':''}`,'ok');

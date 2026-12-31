@@ -296,7 +296,8 @@ window.addEventListener('keydown', ev=>{
   if((ev.ctrlKey||ev.metaKey) && !ev.altKey && ev.key.toLowerCase()==='d'){   // Ctrl/Cmd+D: duplicate the selected node, or the picked nodes with the edges between them
     ev.preventDefault();
     if(drag||conn||pan||ed||mq) return;
-    if(picked.size>1) duplicateMany([...picked]);
+    if(selGroup() && picked.size<2) duplicateGroup(selGroup().id);      // a group frame or a collapsed block is selected: the whole group (groups.js)
+    else if(picked.size>1) duplicateMany([...picked]);
     else if(selected && selected.kind==='node') duplicateNode(selected.id);
     else if(picked.size) duplicateNode([...picked][0]);
     return;
