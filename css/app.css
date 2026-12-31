@@ -934,3 +934,27 @@ body.connecting .node .rsz{display:none}
 .sizerow input{width:76px}
 .sizerow span{color:var(--muted)}
 .node.t-end .rsz{right:9px; bottom:9px}      /* round corner */
+
+/* node notes (js/node-note.js, docs/node-note.md) */
+.node .nnote{position:absolute; top:-10px; left:-10px; width:22px; height:22px; padding:0; border-radius:7px; z-index:4;
+  border:1px solid #e0b100; background:#fff4b8; font-size:12px; line-height:20px; text-align:center; cursor:pointer;
+  box-shadow:0 2px 5px -2px rgba(120,90,0,.45); transition:transform .12s}
+.node .nnote:hover{transform:scale(1.15); background:#ffe97a}
+.node.t-start .nnote{top:-6px; left:-6px}
+body.connecting .node .nnote{pointer-events:none}
+#panel details.notesec > summary{color:#8a6a00}
+#panel details.notesec textarea{background:#fffbe6; border-color:#f0dc8a; resize:vertical; min-height:64px; font-family:inherit; line-height:1.45}
+#btnNotes #noteCnt{display:inline-block; min-width:16px; padding:0 5px; border-radius:9px; font-size:11px; line-height:16px; background:#fff4b8; color:#7a5c00; border:1px solid #e0b100}
+#btnNotes #noteCnt:empty{display:none}
+#notes{position:fixed; inset:0; z-index:100; background:rgba(20,25,45,.45); display:grid; place-items:center; padding:16px}
+#notes[hidden]{display:none}
+#notes .notesCard{width:min(640px,100%); max-height:min(720px,90vh)}
+#notes .actTools{display:flex; gap:8px; padding:10px 16px; border-bottom:1px solid var(--line)}
+#notes .actTools input{flex:1; font:inherit; font-size:12.5px; padding:5px 8px; border:1px solid var(--line); border-radius:8px; background:#fff}
+#notesList{overflow:auto; padding:6px 16px 12px; flex:1; min-height:120px}
+#notes .noteRow{border:1px solid var(--line); border-left:4px solid var(--c); border-radius:10px; margin-top:6px; padding:8px 10px; background:#fffdf3; cursor:pointer}
+#notes .noteRow:hover{border-color:var(--c); background:#fff8d6}
+#notes .noteHead{display:flex; gap:8px; align-items:baseline; flex-wrap:wrap}
+#notes .noteHead code{color:var(--muted); font-size:11.5px}
+#notes .noteIc{font-size:11px; color:var(--c); border:1px solid currentColor; border-radius:5px; padding:0 5px}
+#notes .noteTxt{margin-top:4px; white-space:pre-wrap; word-break:break-word; font-size:13px; line-height:1.45}

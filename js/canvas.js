@@ -21,6 +21,9 @@ canvas.addEventListener('pointerdown', ev=>{
   // 0b) the grip at the bottom right corner of a node: resize it (js/node-size.js)
   const grip=t.closest('.rsz');
   if(grip && !ev.shiftKey && !ev.ctrlKey && !ev.metaKey){ resizeStart(ev,byId(grip.closest('.node').dataset.id)); return; }
+  // 0c) the 🗒 mark of a node with a note: open the node at its Note box (js/node-note.js)
+  const nm=t.closest('.nnote');
+  if(nm && !ev.shiftKey && !ev.ctrlKey && !ev.metaKey){ openNote(nm.closest('.node').dataset.id); ev.preventDefault(); return; }
   // 1) start connecting from a dot
   const port=t.closest('.port');
   if(port){

@@ -38,7 +38,7 @@ function mountNode(n){
   el.append(h('div',{class:'rsz',title:'Drag to resize · double-click: default size'}));      // js/node-size.js
   layer.appendChild(el);
   els.set(n.id,el);
-  placeNode(n); applySize(n);
+  placeNode(n); applySize(n); applyNote(n);      // the 🗒 mark of a note (js/node-note.js)
   if(hasCases(n)) syncSwitch(n);
   if(hasInputs(n)) syncInputs(n);
 }
@@ -77,6 +77,7 @@ function duplicateNode(id){
   c.meta=JSON.parse(JSON.stringify(n.meta));
   if(n.sides) c.sides={...n.sides};                   // dot sides chosen in the panel (js/port-sides.js)
   if(n.size){ c.size={...n.size}; applySize(c); }      // size changed by hand (js/node-size.js)
+  if(noteOf(n)) setNote(c,n.note);                     // the note goes with the copy (js/node-note.js)
   if(c.type==='loop') c.meta.bodyNodeIds=[];          // the nodes in the loop body are not copied along
   if(hasInputs(c)) c.meta.inputs=[];                  // branches belong to edges, which are not copied
   els.get(c.id).querySelector('b').textContent=c.name;
@@ -135,7 +136,7 @@ function placeClip(clip,d){
   for(const o of clip.nodes){
     if(!TYPES[o.type]) continue;
     const c=addNode(o.type, o.x+d, o.y+d);
-    c.name=o.name+' (copy)'; c.meta=JSON.parse(JSON.stringify(o.meta)); if(o.sides) c.sides={...o.sides}; if(o.size){ c.size={...o.size}; applySize(c); }
+    c.name=o.name+' (copy)'; c.meta=JSON.parse(JSON.stringify(o.meta)); if(o.sides) c.sides={...o.sides}; if(o.size){ c.size={...o.size}; applySize(c); } if(noteOf(o)) setNote(c,o.note);
     els.get(c.id).querySelector('b').textContent=c.name;
     map.set(o.id,c.id); made.push(c);
   }

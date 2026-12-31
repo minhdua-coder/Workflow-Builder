@@ -104,7 +104,7 @@ function actRows(a,b,path,out,name){
   if(JSON.stringify(a)===JSON.stringify(b)) return;
   out.list.push({path, before:actShow(a,name), after:actShow(b,name)});
 }
-const ACT_NODE_SKIP=new Set(['x','y','ctxFrom','size']);
+const ACT_NODE_SKIP=new Set(['x','y','ctxFrom','size','note']);
 const ACT_EDGE_PATH=new Set(['points','route','run','lane']);
 const actEdgeKey=e=>e.id || `${e.from}>${e.to}:${e.fromPort??e.port??''}:${e.inPort??''}`;
 function actEnvName(id){ if(!id) return '(none)'; const e=typeof envs!=='undefined' && envs.items[id]; return e ? e.name : '(deleted environment)'; }
@@ -119,6 +119,7 @@ function actStateDiff(sa,sb){
   const editNode=(a,b)=>{
     if(a.x!==b.x || a.y!==b.y){ cats.add('node.move'); push({kind:'node', op:'move', id:b.id, name:b.name, before:`${a.x},${a.y}`, after:`${b.x},${b.y}`}); }
     if(JSON.stringify(a.size||null)!==JSON.stringify(b.size||null)){ const sz=s=>s ? `${s.w}×${s.h}` : 'default'; cats.add('node.resize'); push({kind:'node', op:'resize', id:b.id, name:b.name, before:sz(a.size), after:sz(b.size)}); }      // docs/node-size.md
+    if((a.note||'')!==(b.note||'')){ cats.add('node.note'); push({kind:'node', op:'note', id:b.id, name:b.name, path:'note', before:a.note ? actShow(a.note,'note') : '(none)', after:b.note ? actShow(b.note,'note') : '(none)'}); }      // docs/node-note.md
     const r={list:[], more:0}, strip=n=>Object.fromEntries(Object.entries(n).filter(([k])=>!ACT_NODE_SKIP.has(k) && k!=='id'));
     actRows(strip(a),strip(b),'',r);
     if(r.list.length || r.more) cats.add('node.edit');
@@ -156,7 +157,7 @@ function actStateDiff(sa,sb){
   for(const x of r.list){ cats.add('workflow.edit'); push({kind:'workflow', op:'edit', path:x.path, before:x.before, after:x.after}); }
   return {changes, more:out.more+r.more, cats};
 }
-const ACT_ORDER=['node.add','node.delete','node.edit','edge.connect','edge.delete','edge.block','edge.label','edge.style','edge.edit','edge.reshape','group','workflow.env','workflow.edit','node.resize','node.move'];
+const ACT_ORDER=['node.add','node.delete','node.edit','edge.connect','edge.delete','edge.block','edge.label','edge.style','edge.edit','edge.reshape','group','workflow.env','workflow.edit','node.note','node.resize','node.move'];
 function actSummary(d){
   const ch=d.changes, q=s=>`"${s}"`, cnt=(k,op)=>ch.filter(c=>c.kind===k && c.op===op);
   const parts=[];
@@ -171,6 +172,7 @@ function actSummary(d){
   if(ee.length){ const e0=cnt('edge','edit').find(c=>c.id===ee[0]); parts.push(ee.length===1 ? `Edge ${e0.name}: ${[...new Set(cnt('edge','edit').filter(c=>c.id===ee[0]).map(c=>c.path.split(/[.[]/)[0]))].join(', ')}` : `Changed ${ee.length} edges`); }
   const gr=ch.filter(c=>c.kind==='group'); if(gr.length) parts.push(gr.length===1 ? `Group ${q(gr[0].name)}: ${gr[0].op==='edit'?gr[0].path:gr[0].op}` : `Changed groups`);
   const env=ch.find(c=>c.kind==='workflow' && c.path==='environment'); if(env) parts.push(`Environment ${env.before} → ${env.after}`);
+  const no=cnt('node','note'); if(no.length) parts.push(no.length===1 ? (no[0].after==='(none)' ? `Deleted the note of ${q(no[0].name)}` : no[0].before==='(none)' ? `Note on ${q(no[0].name)}` : `Edited the note of ${q(no[0].name)}`) : `Notes on ${no.length} nodes`);
   const rs=cnt('node','resize'); if(rs.length) parts.push(rs.length===1 ? `Resized ${q(rs[0].name)} (${rs[0].after})` : `Resized ${rs.length} nodes`);
   if(mv.length && !parts.length) parts.push(mv.length===1 ? `Moved ${q(mv[0].name)}` : `Moved ${mv.length} nodes`);
   else if(mv.length) parts.push(`moved ${mv.length}`);

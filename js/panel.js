@@ -247,6 +247,7 @@ function applyNodeJson(n,text){
     const pos=j.position||{}, x=pos.X??pos.x, y=pos.Y??pos.y;
     if(Number.isFinite(x) && Number.isFinite(y)){ n.x=Math.round(x); n.y=Math.round(y); placeNode(n); }
     if('size' in j || 'Size' in j) sizeFromJson(n,j);      // size: null = default size; left out = kept as it is (docs/node-size.md)
+    if('note' in j || 'Note' in j) setNote(n,noteIn(j));      // note: null or "" = no note; left out = kept as it is (docs/node-note.md)
   }
   if(n.type==='loop'){      // body nodes must exist, be regular nodes, and belong to a single Loop
     n.meta.bodyNodeIds=[...new Set(n.meta.bodyNodeIds)].filter(b=>b!==n.id && byId(b) && byId(b).type!=='loop' && !TYPES[byId(b).type].fixed);
@@ -584,6 +585,7 @@ function buildPanel(n){
     if(!NODE_ID_RE.test(v)){ toast(`nodeId "${v}" is not valid: use letters without accents, digits, _ and - (no spaces or dots), so that ${NODES}.<nodeId> can read it`,'err'); idIn.value=n.id; return; }
     renameNode(n.id,v);
   });
+  pbody.append(noteSection(n));      // Note to oneself, first so it is seen when the node is opened (js/node-note.js)
   pbody.append(sec('General',[
     lbl('nodeId',idIn,`Unique identifier — used in edges, bodyNodeIds and by later nodes to read this node's output: ${NODES}.${n.id}.<field>. Renaming it updates those references.`),
     lbl('displayName',tin(n,'name')),

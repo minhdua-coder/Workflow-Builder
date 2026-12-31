@@ -82,6 +82,7 @@ function nodeToJson(n){
   j.position={X:n.x, Y:n.y};
   const ps=sidesOut(n); if(ps) j.portSides=ps;      // only dots moved by hand (docs/port-sides.md)
   const sz=sizeOut(n); if(sz) j.size=sz;      // only a size changed by hand (docs/node-size.md)
+  const nt=noteOut(n); if(nt) j.note=nt;      // a note to oneself, only when there is one; the backend ignores it (docs/node-note.md)
   return j;
 }
 
@@ -241,6 +242,7 @@ function importWorkflow(obj){
       x:Math.round(x??0), y:Math.round(y??0), meta:metaFromJson(type,j.metadata,j) };
     const sd=sidesIn(j); if(sd) n.sides=sd;
     const sz=sizeIn(j); if(sz) n.size=sz;      // docs/node-size.md
+    const nt=noteIn(j); if(nt) n.note=nt;      // docs/node-note.md
     state.counters[type]=(state.counters[type]||0)+1;
     state.nodes.push(n); mountNode(n);
   }

@@ -10,6 +10,7 @@ function persist(){
 function updateStat(){
   const t = lastSaved ? ' · saved '+new Date(lastSaved).toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit'}) : '';
   $('#stat').textContent = `${state.nodes.length} nodes · ${state.edges.length} edges${t}`;
+  if(typeof noteCount==='function') noteCount();      // 🗒 Notes (count) in the top bar (js/node-note.js)
 }
 /** Auto-save the open workflow. viewOnly=true: only pan/zoom changed, so "last edited" is not updated. */
 function save(viewOnly){
